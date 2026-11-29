@@ -1161,8 +1161,10 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
   };
 
   // Central Marketplace URL, Share, Poster
-  const centralMarketUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/#/market` : '/#/market';
+  const publicOrigin =
+    ((typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_PUBLIC_APP_URL) ||
+      (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+  const centralMarketUrl = `${publicOrigin}/market`;
 
   const handleCopyMarketUrl = () => {
     navigator.clipboard.writeText(centralMarketUrl);
@@ -1256,8 +1258,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
   };
 
   // Suppliers B2B Marketplace URL, Share, Poster
-  const suppliersMarketUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/#/suppliers-market` : '/#/suppliers-market';
+  const suppliersMarketUrl = `${publicOrigin}/suppliers-market`;
 
   const handleCopySuppliersMarketUrl = () => {
     navigator.clipboard.writeText(suppliersMarketUrl);

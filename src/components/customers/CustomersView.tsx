@@ -29,7 +29,10 @@ import {
   Globe,
   ShieldCheck,
   BookmarkPlus,
+  Link2,
 } from 'lucide-react';
+import { buildClientPortalUrl } from '../../lib/appRoutes';
+import { generateCleanStoreSlug } from '../../utils/slugify';
 
 export type CustomerSourceFilter = 'all' | 'direct_store' | 'marketplace' | 'external';
 type ClientOriginTag = 'direct_store' | 'marketplace' | 'external';
@@ -1035,6 +1038,26 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                         <span>واتساب</span>
                       </a>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rawSlug =
+                          (c.editableRecord as any)?.portal_slug ||
+                          generateCleanStoreSlug(c.name || c.key) +
+                            (c.editableRecord?.id ? `-${String(c.editableRecord.id).slice(0, 6)}` : '');
+                        const clientUrl = buildClientPortalUrl(rawSlug);
+                        navigator.clipboard
+                          .writeText(clientUrl)
+                          .then(() => showToast(`تم نسخ الرابط الفرعي للعميل ${c.name} بنجاح`))
+                          .catch(() => showToast(clientUrl));
+                      }}
+                      title="نسخ الرابط الفرعي الخاص بالعميل لمتابعة طلباته"
+                      className="px-2.5 py-1.5 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#132040] hover:border-[#EA580C] text-[#0C1427] dark:text-[#F7F3EA] text-[11px] font-black inline-flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <Link2 className="w-3.5 h-3.5 text-[#EA580C]" />
+                      <span>رابط العميل</span>
+                    </button>
 
                     {!c.editableRecord && !c.isPrivacyHidden && (
                       <button

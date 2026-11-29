@@ -29,6 +29,8 @@ import { playButtonClickSound, playSuccessSound } from '../../lib/sounds';
 import { MemberPersonalProfileView } from '../profile/MemberPersonalProfileView';
 import { extractEmbeddedMediaFromContent } from '../../types/artisanGrowth';
 import { EmbeddedSocialMediaCard } from '../common/EmbeddedSocialMediaCard';
+import { resolveWsUrl } from '../../lib/runtimeConfig';
+import { navigateCleanPath } from '../../lib/appRoutes';
 
 export type FamilyReactionType = 'like' | 'dislike' | 'love' | 'clap' | 'rose';
 
@@ -614,8 +616,9 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
       try {
         const { data: sessionData } = await supabase.auth.getSession();
         const token = sessionData?.session?.access_token || '';
-        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = `${wsProtocol}//${window.location.host}/ws/family?token=${encodeURIComponent(token)}&email=${encodeURIComponent(myEmail)}&workshopId=${encodeURIComponent(myWorkshopId)}`;
+        const url = resolveWsUrl(
+          `/ws/family?token=${encodeURIComponent(token)}&email=${encodeURIComponent(myEmail)}&workshopId=${encodeURIComponent(myWorkshopId)}`
+        );
 
         ws = new WebSocket(url);
         ws.onopen = () => {
@@ -2001,9 +2004,12 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
             if (onOpenMemberStore) {
               onOpenMemberStore(slug, role);
             } else {
-              window.location.hash = role === 'supplier'
-                ? `#/supplier/${encodeURIComponent(slug)}`
-                : `#/store/${encodeURIComponent(slug)}`;
+              navigateCleanPath(
+                role === 'supplier'
+                  ? `/supplier/${encodeURIComponent(slug)}`
+                  : `/store/${encodeURIComponent(slug)}`
+              );
+              window.dispatchEvent(new PopStateEvent('popstate'));
             }
           }}
         />

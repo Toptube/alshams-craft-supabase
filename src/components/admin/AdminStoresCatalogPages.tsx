@@ -176,8 +176,10 @@ export const AdminStoresPage: React.FC<AdminStoresPageProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredStores.map((ws) => {
             const slug = getWorkshopCleanSlug(ws);
-            const storeUrl =
-              typeof window !== 'undefined' ? `${window.location.origin}/#/store/${encodeURIComponent(slug)}` : `/#/store/${slug}`;
+            const publicOrigin =
+              ((typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_PUBLIC_APP_URL) ||
+                (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+            const storeUrl = `${publicOrigin}/store/${encodeURIComponent(slug)}`;
             const statusMeta = getWorkshopStatusLabel(ws);
             const statusKey = getWorkshopStatusKey(ws);
             const showcaseCount = approvedCountByWs.get(ws.id) ?? ws.marketplaceProductsCount ?? 0;

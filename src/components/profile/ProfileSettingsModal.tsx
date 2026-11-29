@@ -1786,7 +1786,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   </label>
                   <div className="flex items-center gap-2" dir="ltr">
                     <span className="text-xs font-mono font-bold text-stone-500 shrink-0">
-                      {isSupplier ? '/#/supplier/' : '/#/store/'}
+                      {isSupplier ? '/supplier/' : '/store/'}
                     </span>
                     <input
                       type="text"
@@ -1809,16 +1809,26 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 </div>
 
                 {(() => {
-                  const routePrefix = isSupplier ? '/#/supplier/' : '/#/store/';
+                  const routePrefix = isSupplier ? '/supplier/' : '/store/';
+                  const loginPrefix = isSupplier ? '/supplier/' : '/w/';
                   const resolvedSlug = storeSlug || generateCleanStoreSlug(brandName || artistName || profile.id || 'my-store');
-                  const relPath = `${routePrefix}${resolvedSlug}`;
-                  const fullUrl =
-                    typeof window !== 'undefined' ? `${window.location.origin}${relPath}` : `https://alshamsawiyah.ai.studio${relPath}`;
+                  const relPath = `${routePrefix}${encodeURIComponent(resolvedSlug)}`;
+                  const loginRelPath = `${loginPrefix}${encodeURIComponent(resolvedSlug)}/login`;
+                  const baseOrigin =
+                    ((typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_PUBLIC_APP_URL) ||
+                      (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+                  const fullUrl = `${baseOrigin}${relPath}`;
+                  const personalLoginUrl = `${baseOrigin}${loginRelPath}`;
                   return (
                     <>
                       <div className="pt-2 border-t border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-[11px] font-mono font-bold text-amber-900 dark:text-amber-200 break-all select-all">
-                          {fullUrl}
+                        <div className="space-y-0.5">
+                          <div className="text-[10px] font-bold text-stone-500 dark:text-stone-400">
+                            الرابط الفرعي العام لمتجرك:
+                          </div>
+                          <div className="text-[11px] font-mono font-bold text-amber-900 dark:text-amber-200 break-all select-all" dir="ltr">
+                            {fullUrl}
+                          </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <button
@@ -1843,6 +1853,30 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                             <span>معاينة المتجر</span>
                           </a>
                         </div>
+                      </div>
+
+                      {/* Personal Direct Login Sub-URL */}
+                      <div className="pt-2 border-t border-amber-200/70 dark:border-amber-800/40 flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="text-[10px] font-bold text-stone-500 dark:text-stone-400">
+                            رابط تسجيل الدخول المباشر لحسابك:
+                          </div>
+                          <div className="text-[11px] font-mono font-bold text-stone-700 dark:text-stone-300 break-all select-all" dir="ltr">
+                            {personalLoginUrl}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(personalLoginUrl);
+                            setCopiedStoreLink(true);
+                            setTimeout(() => setCopiedStoreLink(false), 2000);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-white dark:text-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>نسخ رابط الدخول</span>
+                        </button>
                       </div>
 
                       {/* Personal Store QR Code Card */}

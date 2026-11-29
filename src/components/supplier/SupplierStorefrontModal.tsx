@@ -245,10 +245,10 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
   if (!isOpen) return null;
 
   const effectiveSlug = (storeSlug || profile.id || '').trim();
-  const storeUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/#/supplier/${encodeURIComponent(effectiveSlug)}`
-      : `/#/supplier/${encodeURIComponent(effectiveSlug)}`;
+  const publicOrigin =
+    ((typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_PUBLIC_APP_URL) ||
+      (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+  const storeUrl = `${publicOrigin}/supplier/${encodeURIComponent(effectiveSlug)}`;
 
   const toLegacyCoupons = (list: MarketCouponConfig[]): SupplierStoreCoupon[] =>
     list.map((c) => ({

@@ -315,7 +315,10 @@ export const AdminSuppliersPage: React.FC<AdminSuppliersPageProps> = ({
             const isBlocked = Boolean(sup.isFrozen || sup.status === 'suspended' || sup.status === 'banned');
             const waPhone = formatWhatsAppPhone(sup.phone);
             const slug = sup.storeSlug || sup.id;
-            const storeUrl = typeof window !== 'undefined' ? `${window.location.origin}/#/supplier/${encodeURIComponent(slug)}` : `/#/supplier/${slug}`;
+            const publicOrigin =
+              ((typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_PUBLIC_APP_URL) ||
+                (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+            const storeUrl = `${publicOrigin}/supplier/${encodeURIComponent(slug)}`;
             return (
               <div
                 key={sup.id}

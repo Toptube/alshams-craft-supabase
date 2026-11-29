@@ -1,8 +1,10 @@
 import { supabase } from './supabase';
+import { resolveApiUrl } from './runtimeConfig';
 
 /**
  * دالة استدعاء مشتركة للمسارات الخلفية /api/*
  * تُضيف ترويسة Authorization: Bearer <session.access_token> تلقائياً
+ * وتدعم التشغيل المحلي أو الاستضافة الخارجية عبر VITE_API_BASE_URL
  * عند الرد 401، تجدد الجلسة بـ supabase.auth.refreshSession() وتعيد المحاولة لمرة واحدة فقط
  * إذا لم يكن هناك مستخدم مسجل ترفض الطلب برسالة "سجّل دخولك الأول"
  */
@@ -17,10 +19,13 @@ export async function authedFetch(
     throw new Error('سجّل دخولك الأول');
   }
 
+  const resolvedInput: RequestInfo | URL =
+    typeof input === 'string' ? resolveApiUrl(input) : input;
+
   const headers = new Headers(init.headers || {});
   headers.set('Authorization', `Bearer ${token}`);
 
-  let response = await fetch(input, {
+  let response = await fetch(resolvedInput, {
     ...init,
     headers,
   });
@@ -34,7 +39,7 @@ export async function authedFetch(
         token = refreshData.session.access_token;
         const retryHeaders = new Headers(init.headers || {});
         retryHeaders.set('Authorization', `Bearer ${token}`);
-        response = await fetch(input, {
+        response = await fetch(resolvedInput, {
           ...init,
           headers: retryHeaders,
         });

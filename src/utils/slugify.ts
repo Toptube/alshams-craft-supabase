@@ -126,14 +126,19 @@ export function getWorkshopCleanSlug(workshop: WorkshopSlugSource | null | undef
 }
 
 /**
- * Returns the public URL for the artisan's store
+ * Returns the public clean URL for the artisan's store
  */
 export function getWorkshopStoreUrl(workshop: WorkshopSlugSource | null | undefined): string {
   const slug = getWorkshopCleanSlug(workshop);
-  if (typeof window !== 'undefined') {
-    return `${window.location.origin}/#/store/${slug}`;
+  const configured =
+    (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_PUBLIC_APP_URL) || '';
+  if (typeof configured === 'string' && configured.trim()) {
+    return `${configured.trim().replace(/\/+$/, '')}/store/${encodeURIComponent(slug)}`;
   }
-  return `https://alshamsawiyah.ai.studio/#/store/${slug}`;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/store/${encodeURIComponent(slug)}`;
+  }
+  return `/store/${encodeURIComponent(slug)}`;
 }
 
 /**

@@ -36,6 +36,8 @@ import {
   Clock,
 } from 'lucide-react';
 
+import { navigateCleanPath } from '../../lib/appRoutes';
+
 interface AuthGatewayProps {
   onAuthenticated: (profile: UserProfile) => void;
   onNeedsWorkshopDetails?: (email: string) => void;
@@ -43,7 +45,9 @@ interface AuthGatewayProps {
   onClearRecoveryError?: () => void;
   initialMode?: 'login' | 'signup';
   initialRegisterRole?: 'artisan' | 'supplier';
+  portalAccountSlug?: string;
   onBackToLanding?: () => void;
+  onOpenClientPortal?: () => void;
 }
 
 const PENDING_SUPPLIER_REG_KEY = 'alshams_pending_supplier_reg';
@@ -54,13 +58,21 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
   onClearRecoveryError,
   initialMode = 'login',
   initialRegisterRole = 'artisan',
+  portalAccountSlug,
   onBackToLanding,
+  onOpenClientPortal,
 }) => {
   const flags = useFeatureFlags();
   const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
   const [accountRole, setAccountRole] = useState<'artisan' | 'supplier'>(
     flags.supplierRegistrationEnabled ? initialRegisterRole : 'artisan'
   );
+  const [portalMeta, setPortalMeta] = useState<{
+    brandName: string;
+    logoUrl?: string | null;
+    role: 'artisan' | 'supplier';
+    slug: string;
+  } | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [brandName, setBrandName] = useState('');
@@ -133,6 +145,44 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
       setErrorMsg(recoveryError);
     }
   }, [recoveryError]);
+
+  useEffect(() => {
+    if (!portalAccountSlug) {
+      setPortalMeta(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(
+      `/api/public/account-login-meta?role=${encodeURIComponent(accountRole)}&slug=${encodeURIComponent(portalAccountSlug)}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.account?.brandName) {
+          setPortalMeta(data.account);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [portalAccountSlug, accountRole]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      if (portalMeta?.brandName) {
+        document.title = `دخول ${portalMeta.brandName} | منظومة الشمساوية`;
+      } else {
+        document.title =
+          mode === 'signup'
+            ? accountRole === 'supplier'
+              ? 'تسجيل مورد جديد | منظومة الشمساوية'
+              : 'فتح ورشة جديدة | منظومة الشمساوية'
+            : accountRole === 'supplier'
+            ? 'تسجيل دخول الموردين | منظومة الشمساوية'
+            : 'تسجيل الدخول | منظومة الشمساوية';
+      }
+    }
+  }, [mode, accountRole, portalMeta?.brandName]);
 
   useEffect(() => {
     let timer: any = null;
@@ -690,6 +740,27 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
       >
         <div className="absolute -top-16 -right-16 w-40 h-40 bg-gradient-to-br from-[#EA580C]/20 to-[#F59E0B]/10 rounded-full blur-2xl pointer-events-none" />
 
+        {/* Branded Personal Login Sub-URL Banner (/w/:slug/login or /supplier/:slug/login) */}
+        {portalMeta && (
+          <div className="p-3.5 rounded-2xl bg-gradient-to-l from-amber-500/15 via-[#EA580C]/10 to-transparent border border-[#EA580C]/30 flex items-center gap-3">
+            {portalMeta.logoUrl && (
+              <img
+                src={portalMeta.logoUrl}
+                alt={portalMeta.brandName}
+                className="w-11 h-11 rounded-xl object-cover border border-[#D4CCBC] dark:border-[#22355E] shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <div className="text-[11px] font-extrabold text-[#C2410C] dark:text-amber-400">
+                {portalMeta.role === 'supplier' ? 'بوابة الدخول الخاصة بالمورد' : 'بوابة الدخول الخاصة بالورشة'}
+              </div>
+              <div className="text-sm font-black text-[#0C1427] dark:text-white truncate">
+                {portalMeta.brandName}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Tabs: Login / Signup Switcher */}
         <div className="flex items-center gap-1.5 rounded-2xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] p-1.5 text-xs font-black">
           <button
@@ -699,6 +770,9 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
               setErrorMsg('');
               setSuccessMsg('');
               onClearRecoveryError?.();
+              if (!portalAccountSlug) {
+                navigateCleanPath(accountRole === 'supplier' ? '/login/supplier' : '/login', true);
+              }
             }}
             className={`flex-1 py-2 rounded-xl transition cursor-pointer ${
               mode === 'login'
@@ -715,6 +789,7 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
               setErrorMsg('');
               setSuccessMsg('');
               onClearRecoveryError?.();
+              navigateCleanPath(accountRole === 'supplier' ? '/signup/supplier' : '/signup', true);
             }}
             className={`flex-1 py-2 rounded-xl transition cursor-pointer ${
               mode === 'signup'
@@ -725,6 +800,18 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
             {flags.supplierRegistrationEnabled ? 'فتح حساب جديد' : 'فتح ورشة جديدة'}
           </button>
         </div>
+
+        {onOpenClientPortal && (
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={onOpenClientPortal}
+              className="text-[11px] font-extrabold text-[#475569] dark:text-[#CBD5E1] hover:text-[#EA580C] dark:hover:text-amber-400 underline underline-offset-4 transition cursor-pointer"
+            >
+              هل أنت عميل وتريد متابعة طلباتك؟ ادخل بوابة العملاء من هنا
+            </button>
+          </div>
+        )}
 
         {/* Success Notice */}
         {successMsg && (

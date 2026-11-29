@@ -121,10 +121,10 @@ export const SupplierHomeScreen: React.FC<SupplierHomeScreenProps> = ({
 
   const currencySymbol = profile.currencySymbol || 'ج.م';
   const slug = profile.storeSlug || profile.store_slug || profile.id;
-  const storeUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/#/supplier/${encodeURIComponent(slug)}`
-      : `/#/supplier/${encodeURIComponent(slug)}`;
+  const publicOrigin =
+    ((typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_PUBLIC_APP_URL) ||
+      (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+  const storeUrl = `${publicOrigin}/supplier/${encodeURIComponent(slug)}`;
 
   useEffect(() => {
     let mounted = true;

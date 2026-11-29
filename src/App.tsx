@@ -24,7 +24,13 @@ import { syncPlatformSettingsFromCloud } from './services/marketplaceCartService
 import { getStoredLandingCmsConfig, syncBrandFaviconFromCms } from './types/landingCms';
 import { useFeatureFlags } from './types/featureFlags';
 import { useUiLayoutConfig } from './types/uiLayoutConfig';
-import { getPathForView, resolveViewFromPath } from './lib/appRoutes';
+import {
+  getPathForView,
+  resolveViewFromPath,
+  resolveAuthRoute,
+  navigateCleanPath,
+  buildAuthUrl,
+} from './lib/appRoutes';
 import { getCurrentSupplierFromSupabase } from './db/supplierService';
 import { getMainSectionForCraft } from './registry/craftsRegistry';
 import type { StructuredCalculatorExport } from './components/ai/FalconAIAgent';
@@ -49,6 +55,11 @@ import { Navbar } from './components/layout/Navbar';
 import { OfflineIndicator } from './components/pwa/OfflineIndicator';
 
 // Lazy-loaded Views, Gateways & Dashboards
+const ClientPublicPortalView = lazy(() =>
+  import('./components/client/ClientPublicPortalView').then((m) => ({
+    default: m.ClientPublicPortalView,
+  }))
+);
 const AccessGate = lazy(() =>
   import('./components/gate/AccessGate').then((m) => ({ default: m.AccessGate }))
 );
@@ -562,15 +573,35 @@ export const App: React.FC = () => {
     return false;
   });
   const [suspensionNotice, setSuspensionNotice] = useState<string | null>(null);
-  const [showAuthGateway, setShowAuthGateway] = useState<boolean>(false);
-  const [authGatewayMode, setAuthGatewayMode] = useState<'login' | 'signup'>('login');
-  const [authRegisterRole, setAuthRegisterRole] = useState<'artisan' | 'supplier'>('artisan');
+  const initialAuthRoute =
+    typeof window !== 'undefined'
+      ? resolveAuthRoute(
+          window.location.pathname || '/',
+          window.location.search || '',
+          window.location.hash || ''
+        )
+      : null;
+  const [showAuthGateway, setShowAuthGateway] = useState<boolean>(Boolean(initialAuthRoute));
+  const [authGatewayMode, setAuthGatewayMode] = useState<'login' | 'signup'>(
+    initialAuthRoute?.mode || 'login'
+  );
+  const [authRegisterRole, setAuthRegisterRole] = useState<'artisan' | 'supplier'>(
+    initialAuthRoute?.role || 'artisan'
+  );
+  const [portalAuthSlug, setPortalAuthSlug] = useState<string | undefined>(
+    initialAuthRoute?.accountSlug
+  );
   const [oauthIntendedRole, setOauthIntendedRole] = useState<'artisan' | 'supplier'>('artisan');
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
+    const pathname = window.location.pathname || '';
     const search = window.location.search || '';
     const hash = window.location.hash || '';
-    return /[?&](recovery=1|type=recovery)/i.test(search) || /type=recovery/i.test(hash);
+    return (
+      /^\/(?:reset-password|recovery)(?:\/|$)/i.test(pathname) ||
+      /[?&](recovery=1|type=recovery)/i.test(search) ||
+      /type=recovery/i.test(hash)
+    );
   });
   const [pendingGoogleSessionUser, setPendingGoogleSessionUser] = useState<{
     email: string;
@@ -2047,13 +2078,52 @@ export const App: React.FC = () => {
 
   // Comprehensive Hash and Path routing for Public Storefronts, Shareable Product Landings, and Central Marketplaces
   const parseAppRoute = (): {
-    type: 'app' | 'market' | 'store' | 'product' | 'suppliers_market' | 'supplier_store';
+    type:
+      | 'app'
+      | 'market'
+      | 'store'
+      | 'product'
+      | 'suppliers_market'
+      | 'supplier_store'
+      | 'client_portal';
     slug?: string;
     productId?: string;
   } => {
     if (typeof window === 'undefined') return { type: 'app' };
     const pathname = window.location.pathname || '';
     const hash = window.location.hash || '';
+
+    // 0. Dedicated Personal/Role Auth Routes (/login, /signup, /w/:slug/login, /supplier/:slug/login)
+    if (
+      /^\/(?:w|store|s|artist|supplier|sup)\/[^/?#]+\/login(?:\/|$)/i.test(pathname) ||
+      /^\/(?:login|signup|register|auth)(?:\/(?:artisan|workshop|supplier))?(?:\/|$)/i.test(pathname)
+    ) {
+      return { type: 'app' };
+    }
+
+    // 00. Dedicated Client Portal & Login Sub-URL (/c/:slug, /client/:slug, /c/:slug/login, /login/client)
+    const clientPathMatch = pathname.match(/^\/(?:c|client)\/([^/?#]+)(?:\/login)?(?:\/|$)/i);
+    if (clientPathMatch) {
+      try {
+        return { type: 'client_portal', slug: decodeURIComponent(clientPathMatch[1]) };
+      } catch {
+        return { type: 'client_portal', slug: clientPathMatch[1] };
+      }
+    }
+    const clientHashMatch = hash.match(/^#\/?(?:c|client)\/([^/?#]+)(?:\/login)?(?:\/|$)/i);
+    if (clientHashMatch) {
+      try {
+        return { type: 'client_portal', slug: decodeURIComponent(clientHashMatch[1]) };
+      } catch {
+        return { type: 'client_portal', slug: clientHashMatch[1] };
+      }
+    }
+    if (
+      /^\/(?:login\/client|client-portal|clients-portal|track-order)(?:\/|$)/i.test(pathname) ||
+      /^#\/?(?:login\/client|client-portal)(?:\/|$)/i.test(hash)
+    ) {
+      return { type: 'client_portal' };
+    }
 
     // 0a. Standalone Shareable Product Landing Page (/product/:id, /p/:id, #/product/:id)
     const prodPathMatch = pathname.match(/^\/(?:product|p)\/([^/?#]+)/i);
@@ -2073,7 +2143,7 @@ export const App: React.FC = () => {
       }
     }
 
-    // 0. Suppliers B2B Marketplace (/suppliers-market, /#/suppliers-market)
+    // 0b. Suppliers B2B Marketplace (/suppliers-market, /#/suppliers-market)
     if (
       /^\/suppliers-market(?:\/|$)/i.test(pathname) ||
       /^#\/?suppliers-market(?:\/|$)/i.test(hash)
@@ -2081,8 +2151,8 @@ export const App: React.FC = () => {
       return { type: 'suppliers_market' };
     }
 
-    // 0b. Direct Supplier Public Storefront (/supplier/:slug or /#/supplier/:slug)
-    const supPathMatch = pathname.match(/^\/supplier\/([^/?#]+)/i);
+    // 0c. Direct Supplier Public Storefront (/supplier/:slug, /sup/:slug or /#/supplier/:slug)
+    const supPathMatch = pathname.match(/^\/(?:supplier|sup)\/([^/?#]+)/i);
     if (supPathMatch) {
       try {
         return { type: 'supplier_store', slug: decodeURIComponent(supPathMatch[1]) };
@@ -2090,7 +2160,7 @@ export const App: React.FC = () => {
         return { type: 'supplier_store', slug: supPathMatch[1] };
       }
     }
-    const supHashMatch = hash.match(/^#\/?supplier\/([^/?#]+)/i);
+    const supHashMatch = hash.match(/^#\/?(?:supplier|sup)\/([^/?#]+)/i);
     if (supHashMatch) {
       try {
         return { type: 'supplier_store', slug: decodeURIComponent(supHashMatch[1]) };
@@ -2107,8 +2177,8 @@ export const App: React.FC = () => {
       return { type: 'market' };
     }
 
-    // 2. Individual Artisan Store via Path (/store/:slug or /s/:slug)
-    const pathMatch = pathname.match(/^\/(?:store|s)\/([^/?#]+)/i);
+    // 2. Individual Artisan Store via Path (/store/:slug, /w/:slug, /artist/:slug, /s/:slug)
+    const pathMatch = pathname.match(/^\/(?:store|w|artist|s)\/([^/?#]+)/i);
     if (pathMatch) {
       try {
         return { type: 'store', slug: decodeURIComponent(pathMatch[1]) };
@@ -2117,8 +2187,8 @@ export const App: React.FC = () => {
       }
     }
 
-    // 3. Individual Artisan Store via Hash (/#/store/:slug or #store/:slug)
-    const hashMatch = hash.match(/^#\/?(?:store|s)\/([^/?#]+)/i);
+    // 3. Individual Artisan Store via Hash (/#/store/:slug, #/w/:slug or #store/:slug)
+    const hashMatch = hash.match(/^#\/?(?:store|w|artist|s)\/([^/?#]+)/i);
     if (hashMatch) {
       try {
         return { type: 'store', slug: decodeURIComponent(hashMatch[1]) };
@@ -2127,11 +2197,19 @@ export const App: React.FC = () => {
       }
     }
 
-    // 4. Query Params Support (?product=..., ?market=1, ?tab=market, ?store=..., ?supplier=...)
+    // 4. Query Params Support (?product=..., ?market=1, ?tab=market, ?store=..., ?supplier=..., ?client=...)
     const search = window.location.search || '';
     if (search) {
       try {
         const params = new URLSearchParams(search);
+        const clientParam = params.get('client') || params.get('c');
+        if (clientParam) {
+          try {
+            return { type: 'client_portal', slug: decodeURIComponent(clientParam) };
+          } catch {
+            return { type: 'client_portal', slug: clientParam };
+          }
+        }
         const productParam = params.get('product');
         if (productParam) {
           try {
@@ -2178,6 +2256,18 @@ export const App: React.FC = () => {
       const parsed = parseAppRoute();
       setActiveRoute(parsed);
       if (parsed.type === 'app' && typeof window !== 'undefined') {
+        const authMatch = resolveAuthRoute(
+          window.location.pathname || '/',
+          window.location.search || '',
+          window.location.hash || ''
+        );
+        if (authMatch) {
+          setAuthGatewayMode(authMatch.mode);
+          setAuthRegisterRole(authMatch.role);
+          setPortalAuthSlug(authMatch.accountSlug);
+          setShowAuthGateway(true);
+          return;
+        }
         const resolved = resolveViewFromPath(
           window.location.pathname || '/',
           window.location.search || '',
@@ -2198,6 +2288,39 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  // Render Dedicated Client Portal Sub-URL (/c/:slug, /client/:slug, /login/client)
+  if (activeRoute.type === 'client_portal') {
+    return (
+      <Suspense fallback={<AppScreenFallback />}>
+        <ClientPublicPortalView
+          slug={activeRoute.slug}
+          onOpenStore={(slug) => {
+            navigateCleanPath(`/store/${encodeURIComponent(slug)}`);
+            setActiveRoute({ type: 'store', slug });
+          }}
+          onOpenMarket={() => {
+            navigateCleanPath('/market');
+            setActiveRoute({ type: 'market' });
+          }}
+          onOpenLogin={(role) => {
+            const targetRole = role === 'supplier' ? 'supplier' : 'artisan';
+            setAuthRegisterRole(targetRole);
+            setAuthGatewayMode('login');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath(targetRole === 'supplier' ? '/login/supplier' : '/login');
+            setActiveRoute({ type: 'app' });
+          }}
+          onGoHome={() => {
+            navigateCleanPath('/');
+            setActiveRoute({ type: 'app' });
+            setActiveView('home');
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   // Render Standalone Shareable Product Landing Page (/product/:id or /p/:id)
   if (activeRoute.type === 'product' && activeRoute.productId) {
     return (
@@ -2205,21 +2328,15 @@ export const App: React.FC = () => {
         <PublicProductLandingView
           productId={activeRoute.productId}
           onOpenStore={(slug) => {
-            try {
-              window.history.pushState({}, '', `/store/${encodeURIComponent(slug)}`);
-            } catch {}
+            navigateCleanPath(`/store/${encodeURIComponent(slug)}`);
             setActiveRoute({ type: 'store', slug });
           }}
           onOpenMarketplace={() => {
-            try {
-              window.history.pushState({}, '', '/market');
-            } catch {}
+            navigateCleanPath('/market');
             setActiveRoute({ type: 'market' });
           }}
           onGoHome={() => {
-            try {
-              window.history.pushState({}, '', '/');
-            } catch {}
+            navigateCleanPath('/');
             setActiveRoute({ type: 'app' });
             setActiveView('home');
           }}
@@ -2235,22 +2352,20 @@ export const App: React.FC = () => {
         <SuppliersMarketView
           profile={profile}
           onNavigateBack={() => {
-            if (window.location.hash) window.location.hash = '';
-            if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
+            navigateCleanPath('/');
             setActiveRoute({ type: 'app' });
           }}
           onNavigateToMyOrders={() => {
-            if (window.location.hash) window.location.hash = '';
-            if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
+            navigateCleanPath('/suppliers');
             setActiveRoute({ type: 'app' });
             setActiveView('suppliers');
           }}
           onOpenSupplierStore={(slug) => {
-            window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+            navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
             setActiveRoute({ type: 'supplier_store', slug });
           }}
           onNavigateToCentralMarket={() => {
-            window.location.hash = '#/market';
+            navigateCleanPath('/market');
             setActiveRoute({ type: 'market' });
           }}
         />
@@ -2258,7 +2373,7 @@ export const App: React.FC = () => {
     );
   }
 
-  // Render Public Supplier Storefront if requested via /supplier/:slug or #/supplier/:slug
+  // Render Public Supplier Storefront if requested via /supplier/:slug or /sup/:slug
   if (activeRoute.type === 'supplier_store' && activeRoute.slug) {
     return (
       <Suspense fallback={<AppScreenFallback />}>
@@ -2266,18 +2381,17 @@ export const App: React.FC = () => {
           slug={activeRoute.slug}
           profile={profile}
           onNavigateToSuppliersMarket={() => {
-            window.location.hash = '#/suppliers-market';
+            navigateCleanPath('/suppliers-market');
             setActiveRoute({ type: 'suppliers_market' });
           }}
           onNavigateToCentralMarket={() => {
-            window.location.hash = '#/market';
+            navigateCleanPath('/market');
             setActiveRoute({ type: 'market' });
           }}
           onNavigateToApp={
             profile
               ? () => {
-                  if (window.location.hash) window.location.hash = '';
-                  if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
+                  navigateCleanPath('/');
                   setActiveRoute({ type: 'app' });
                 }
               : undefined
@@ -2294,20 +2408,19 @@ export const App: React.FC = () => {
         <MarketplaceView
           profile={profile}
           onNavigateHome={() => {
-            if (window.location.hash) window.location.hash = '';
-            if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
+            navigateCleanPath('/');
             setActiveRoute({ type: 'app' });
           }}
           onOpenStoreModal={() => {
             setArtisanStoreInitialTab('products');
             setActiveView('my_store');
-            if (window.location.hash) window.location.hash = '';
+            navigateCleanPath('/my-store');
             setActiveRoute({ type: 'app' });
           }}
           onNavigateToSuppliersMarket={
             featureFlags.suppliersMarketplaceEnabled
               ? () => {
-                  window.location.hash = '#/suppliers-market';
+                  navigateCleanPath('/suppliers-market');
                   setActiveRoute({ type: 'suppliers_market' });
                 }
               : undefined
@@ -2317,19 +2430,18 @@ export const App: React.FC = () => {
     );
   }
 
-  // Render Public Artisan Store if requested via direct link or hash
+  // Render Public Artisan Store if requested via /store/:slug, /w/:slug, /artist/:slug
   if (activeRoute.type === 'store' && activeRoute.slug) {
     return (
       <Suspense fallback={<AppScreenFallback />}>
         <PublicStorefrontView
           slug={activeRoute.slug}
           onNavigateToApp={() => {
-            if (window.location.hash) window.location.hash = '';
-            if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
+            navigateCleanPath('/');
             setActiveRoute({ type: 'app' });
           }}
           onNavigateToMarket={() => {
-            window.location.hash = '#/market';
+            navigateCleanPath('/market');
             setActiveRoute({ type: 'market' });
           }}
         />
@@ -2438,18 +2550,29 @@ export const App: React.FC = () => {
           <AuthGateway
             initialMode={authGatewayMode}
             initialRegisterRole={authRegisterRole}
+            portalAccountSlug={portalAuthSlug}
             onBackToLanding={() => {
               setSuspensionNotice(null);
+              setPortalAuthSlug(undefined);
               setShowAuthGateway(false);
+              navigateCleanPath('/');
+            }}
+            onOpenClientPortal={() => {
+              setShowAuthGateway(false);
+              setPortalAuthSlug(undefined);
+              navigateCleanPath('/login/client');
+              setActiveRoute({ type: 'client_portal' });
             }}
             recoveryError={suspensionNotice}
             onClearRecoveryError={() => setSuspensionNotice(null)}
             onAuthenticated={(p) => {
               setSuspensionNotice(null);
               setPendingGoogleSessionUser(null);
+              setPortalAuthSlug(undefined);
               setShowAuthGateway(false);
               setProfile(p);
               localStorage.setItem('alshams_profile', JSON.stringify(p));
+              navigateCleanPath('/', true);
             }}
           />
         </Suspense>
@@ -2462,32 +2585,38 @@ export const App: React.FC = () => {
           onOpenLogin={() => {
             setAuthRegisterRole('artisan');
             setAuthGatewayMode('login');
+            setPortalAuthSlug(undefined);
             setShowAuthGateway(true);
+            navigateCleanPath('/login');
           }}
           onOpenRegister={() => {
             setAuthRegisterRole('artisan');
             setAuthGatewayMode('signup');
+            setPortalAuthSlug(undefined);
             setShowAuthGateway(true);
+            navigateCleanPath('/signup');
           }}
           onOpenRegisterSupplier={() => {
             setAuthRegisterRole('supplier');
             setAuthGatewayMode('signup');
+            setPortalAuthSlug(undefined);
             setShowAuthGateway(true);
+            navigateCleanPath('/signup/supplier');
           }}
           onOpenMarketplace={() => {
-            window.location.hash = '#/market';
+            navigateCleanPath('/market');
             setActiveRoute({ type: 'market' });
           }}
           onOpenSuppliersMarket={() => {
-            window.location.hash = '#/suppliers-market';
+            navigateCleanPath('/suppliers-market');
             setActiveRoute({ type: 'suppliers_market' });
           }}
           onOpenStore={(slug) => {
-            window.location.hash = `#/store/${encodeURIComponent(slug)}`;
+            navigateCleanPath(`/store/${encodeURIComponent(slug)}`);
             setActiveRoute({ type: 'store', slug });
           }}
           onOpenSupplierStore={(slug) => {
-            window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+            navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
             setActiveRoute({ type: 'supplier_store', slug });
           }}
           isDarkMode={isDarkMode}
@@ -2591,9 +2720,6 @@ export const App: React.FC = () => {
         onOpenArtisanStore={() => handleOpenArtisanStore('products')}
         onOpenLiveStoreStudio={() => navigateTo('my_store_studio')}
         onNavigateToFamily={() => {
-          if (window.location.hash !== '#/family') {
-            window.location.hash = '#/family';
-          }
           navigateTo('family');
         }}
         onNavigateToExecutiveBrief={() =>
@@ -2815,7 +2941,7 @@ export const App: React.FC = () => {
                 onNavigateToSuppliersMarket={() => navigateTo('suppliers_market')}
                 onNavigateToUnifiedMaterials={handleNavigateToUnifiedMaterials}
                 onPreviewPublicStore={(slug) => {
-                  window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+                  navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
                   setActiveRoute({ type: 'supplier_store', slug });
                 }}
               />
@@ -2921,7 +3047,7 @@ export const App: React.FC = () => {
             onOpenWhatsAppShare={handleOpenWhatsAppShare}
             onOpenMyStore={() => handleOpenArtisanStore('products')}
             onOpenMarketplace={() => {
-              window.location.hash = '#/market';
+              navigateCleanPath('/market');
               setActiveRoute({ type: 'market' });
             }}
           />
@@ -3011,7 +3137,7 @@ export const App: React.FC = () => {
             onNavigateBack={navigateBack}
             onNavigateToMyOrders={() => navigateTo('suppliers')}
             onOpenSupplierStore={(slug) => {
-              window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+              navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
               setActiveRoute({ type: 'supplier_store', slug });
             }}
             onNavigateToCentralMarket={() => navigateTo('marketplace')}
@@ -3241,10 +3367,10 @@ export const App: React.FC = () => {
             isSwitchedWorkshop={Boolean(switchedWorkshopContext)}
             onOpenMemberStore={(slug, role) => {
               if (role === 'supplier') {
-                window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+                navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
                 setActiveRoute({ type: 'supplier_store', slug });
               } else {
-                window.location.hash = `#/store/${encodeURIComponent(slug)}`;
+                navigateCleanPath(`/store/${encodeURIComponent(slug)}`);
                 setActiveRoute({ type: 'store', slug });
               }
             }}
@@ -3260,10 +3386,10 @@ export const App: React.FC = () => {
             onGoHome={goHome}
             onOpenStore={(slug, role) => {
               if (role === 'supplier') {
-                window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+                navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
                 setActiveRoute({ type: 'supplier_store', slug });
               } else {
-                window.location.hash = `#/store/${encodeURIComponent(slug)}`;
+                navigateCleanPath(`/store/${encodeURIComponent(slug)}`);
                 setActiveRoute({ type: 'store', slug });
               }
             }}
@@ -3495,7 +3621,7 @@ export const App: React.FC = () => {
                         profile.workshopId ||
                         profile.id ||
                         'supplier';
-                      window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+                      navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
                       setActiveRoute({ type: 'supplier_store', slug });
                     }}
                     className="min-h-[42px] px-4 py-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5 cursor-pointer transition"
@@ -3950,7 +4076,7 @@ export const App: React.FC = () => {
           }}
           onPreviewPublicStore={(slug) => {
             setIsSupplierStoreModalOpen(false);
-            window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+            navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
             setActiveRoute({ type: 'supplier_store', slug });
           }}
         />

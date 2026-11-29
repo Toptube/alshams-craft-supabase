@@ -5,8 +5,10 @@ import { ErrorBoundary } from './components/common/ErrorBoundary.tsx';
 import { SuperAdminUiCustomizer } from './components/admin/SuperAdminUiCustomizer.tsx';
 import { initGlobalButtonFeedback } from './lib/sounds';
 import { capturePendingReferralCodeFromUrl } from './services/referralSystemService';
+import { installRuntimeApiInterceptor } from './lib/runtimeConfig';
 import './index.css';
 
+installRuntimeApiInterceptor();
 initGlobalButtonFeedback();
 capturePendingReferralCodeFromUrl();
 

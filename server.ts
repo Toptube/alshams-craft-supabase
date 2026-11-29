@@ -44,6 +44,11 @@ import { synthesizePersonaSpeech } from './server/neuralTtsService.js';
 import { translateFieldsBatch } from './server/translationService.js';
 import { registerSupplierErpRoutes } from './server/supplierErpRoutes.js';
 import {
+  configureCloudflareAndCors,
+  registerPublicPortalRoutes,
+  injectDynamicOpenGraphHtml,
+} from './server/cloudflareAndPublicRoutes.js';
+import {
   loadUnifiedMaterialsState,
   buildMergedUnifiedSnapshot,
   loadUnifiedMaterialsSnapshotFromSupabase,
@@ -326,9 +331,12 @@ function savePersistentPlatformSettings(cfg: any): void {
 let viteDevServer: any = null;
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const isProduction = process.env.NODE_ENV === 'production';
+
+// Cloudflare proxy trust + strict dynamic CORS allowlist + security headers
+configureCloudflareAndCors(app);
 
 // Enable gzip compression for fast JSON, HTML, and bundle delivery
 app.use(
@@ -367,6 +375,9 @@ export const supabaseAdminClient = createClient(supabaseServerUrl, supabaseServi
     persistSession: false,
   },
 });
+
+// Register public per-role login meta, client portal (/c/:slug), order tracking, and Cloudflare hosting status routes
+registerPublicPortalRoutes(app, supabaseAdminClient);
 
 // Performance caches (JWT verification, platform settings, decoded media)
 const verifiedJwtCache = new Map<string, { user: any; expiresAt: number }>();
@@ -13968,7 +13979,7 @@ async function startServer() {
       return next();
     });
 
-    // Explicit SPA Catch-all Fallback for Development:
+    // Explicit SPA Catch-all Fallback for Development (with Dynamic OpenGraph Meta Injection):
     app.use('*', async (req: Request, res: Response, next: NextFunction) => {
       if (req.originalUrl.startsWith('/api/') || req.originalUrl.includes('.')) {
         return next();
@@ -13978,8 +13989,9 @@ async function startServer() {
         const indexPath = path.resolve(__dirname, 'index.html');
         if (!fs.existsSync(indexPath)) return next();
         let html = fs.readFileSync(indexPath, 'utf-8');
+        html = await injectDynamicOpenGraphHtml(html, req, supabaseAdminClient);
         html = await srv.transformIndexHtml(req.originalUrl, html);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
       } catch (err: any) {
         if (viteDevServer) viteDevServer.ssrFixStacktrace(err);
         next(err);
@@ -13987,9 +13999,44 @@ async function startServer() {
     });
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distPath, 'index.html'));
+    const prodIndexPath = path.resolve(distPath, 'index.html');
+    app.use(
+      '/assets',
+      express.static(path.resolve(distPath, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js') || filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
+        },
+      })
+    );
+    app.get('*', async (req: Request, res: Response, next: NextFunction) => {
+      if (req.originalUrl.startsWith('/api/')) {
+        return next();
+      }
+      try {
+        if (!fs.existsSync(prodIndexPath)) {
+          return res.status(503).send('Build output not found. Run npm run build.');
+        }
+        let html = fs.readFileSync(prodIndexPath, 'utf-8');
+        html = await injectDynamicOpenGraphHtml(html, req, supabaseAdminClient);
+        res
+          .status(200)
+          .set({
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+          })
+          .end(html);
+      } catch {
+        res.sendFile(prodIndexPath);
+      }
     });
   }
 
@@ -14045,14 +14092,9 @@ async function startServer() {
             user.user_metadata?.tenant_id ||
             user.id;
         }
-      } else if (queryEmail && isSuperAdmin(queryEmail)) {
-        userId = 'super_admin_hossam';
-        email = queryEmail;
-        superAdmin = true;
-        workshopId = queryWid || 'super_admin';
       }
 
-      if (!userId && !superAdmin) {
+      if (!userId) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
         return;
