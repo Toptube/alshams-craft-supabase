@@ -59,19 +59,19 @@ export default defineConfig(() => {
             {
               name: 'متجري وطلبات العملاء',
               short_name: 'متجري',
-              url: '/?view=catalog&tab=store',
+              url: '/my-store',
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'سوق الشمساوية',
               short_name: 'السوق',
-              url: '/#/market',
+              url: '/market',
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'مجتمع عيلة الشمساوية',
               short_name: 'العيلة',
-              url: '/#/family',
+              url: '/family',
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
           ],
