@@ -12,8 +12,17 @@ installRuntimeApiInterceptor();
 initGlobalButtonFeedback();
 capturePendingReferralCodeFromUrl();
 
-// Silent background PWA auto-update (no manual reinstall needed on deploys)
+// Instant background PWA auto-update (refreshes automatically the moment a new Cloudflare deploy activates)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  let hasReloadedForNewSw = false;
+  const hadControllerInitially = Boolean(navigator.serviceWorker.controller);
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadControllerInitially || hasReloadedForNewSw) return;
+    hasReloadedForNewSw = true;
+    window.location.reload();
+  });
+
   const updateSW = registerSW({
     immediate: true,
     onNeedRefresh() {
@@ -21,14 +30,18 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     },
     onRegisteredSW(_swUrl, r) {
       if (!r) return;
+      // Check immediately after mount and periodically so new deployments propagate fast
+      r.update().catch(() => {});
       setInterval(() => {
         r.update().catch(() => {});
-      }, 20 * 60 * 1000);
-      document.addEventListener('visibilitychange', () => {
+      }, 60 * 1000);
+      const triggerUpdate = () => {
         if (document.visibilityState === 'visible') {
           r.update().catch(() => {});
         }
-      });
+      };
+      document.addEventListener('visibilitychange', triggerUpdate);
+      window.addEventListener('focus', triggerUpdate);
     },
   });
 }

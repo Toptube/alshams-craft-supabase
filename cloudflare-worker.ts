@@ -1584,6 +1584,149 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
   );
 }
 
+function escapeHtmlAttr(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+async function resolveDynamicOgForPath(
+  url: URL,
+  env: CloudflareEnv
+): Promise<{ title: string; description: string; image: string; pageUrl: string }> {
+  const defaultTitle = 'منظومة الشمساوية | Al-Shamsawiyah Platform';
+  const defaultDesc =
+    'منظومة سحابية متكاملة لفناني الحرف اليدوية والموردين لإدارة التكاليف والمخزون والمتاجر الذكية.';
+  const defaultImage = `${url.origin}/pwa-512x512.png`;
+  const pageUrl = `${url.origin}${url.pathname}`;
+
+  // Detect workshop / supplier public store links: /s/:slug, /w/:slug, /store/:slug, /supplier/:slug
+  const storeMatch = url.pathname.match(/^\/(s|w|store|supplier)\/([^/]+)/i);
+  if (!storeMatch) {
+    return { title: defaultTitle, description: defaultDesc, image: defaultImage, pageUrl };
+  }
+
+  const prefix = storeMatch[1].toLowerCase();
+  const slug = sanitizeSlug(decodeURIComponent(storeMatch[2]));
+  if (!slug) {
+    return { title: defaultTitle, description: defaultDesc, image: defaultImage, pageUrl };
+  }
+
+  try {
+    const isSupplier = prefix === 'supplier';
+    const table = isSupplier ? 'platform_suppliers' : 'workshops';
+    const cols = isSupplier
+      ? 'brand_name,owner_name,logo_url,status'
+      : 'brand_name,artist_name,logo_url,status';
+    const res = await supabaseRestFetch(
+      env,
+      `${table}?select=${cols}&store_slug=ilike.${encodeURIComponent(slug)}&limit=1`
+    );
+    if (res && res.ok) {
+      const rows: any = await res.json().catch(() => []);
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (row && row.status !== 'banned') {
+        const name = String(row.brand_name || row.artist_name || row.owner_name || '').trim();
+        const rawLogo = String(row.logo_url || '').trim();
+        const safeLogo =
+          rawLogo.startsWith('https://') || rawLogo.startsWith('http://')
+            ? rawLogo
+            : rawLogo.startsWith('/') && !rawLogo.startsWith('//')
+            ? `${url.origin}${rawLogo}`
+            : defaultImage;
+        if (name) {
+          return {
+            title: `${name} | منظومة الشمساوية`,
+            description: isSupplier
+              ? `تصفح خامات وأسعار ${name} على منظومة الشمساوية للموردين والورش.`
+              : `تصفح أحدث المشغولات اليدوية من متجر ${name} على منظومة الشمساوية.`,
+            image: safeLogo,
+            pageUrl,
+          };
+        }
+      }
+    }
+  } catch {
+    // Graceful default OG fallback
+  }
+
+  return { title: defaultTitle, description: defaultDesc, image: defaultImage, pageUrl };
+}
+
+async function serveEdgeAssetWithFreshnessAndOg(
+  request: Request,
+  url: URL,
+  env: CloudflareEnv
+): Promise<Response> {
+  // Ultra-short convenience shortcut: /m -> /market
+  if (url.pathname === '/m') {
+    return Response.redirect(`${url.origin}/market`, 302);
+  }
+
+  const assetRes = await env.ASSETS.fetch(request);
+  const pathname = url.pathname.toLowerCase();
+  const contentType = (assetRes.headers.get('Content-Type') || '').toLowerCase();
+
+  // Never let browser or edge CDN cache Service Worker or Manifest across deploys
+  if (
+    pathname === '/sw.js' ||
+    pathname === '/registerSW.js'.toLowerCase() ||
+    pathname === '/manifest.webmanifest'
+  ) {
+    const headers = new Headers(assetRes.headers);
+    headers.set('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    headers.set('CDN-Cache-Control', 'no-store');
+    headers.set('Pragma', 'no-cache');
+    return applySecurityHeaders(
+      new Response(assetRes.body, {
+        status: assetRes.status,
+        statusText: assetRes.statusText,
+        headers,
+      })
+    );
+  }
+
+  // For HTML responses: enforce instant zero-stale caching + inject dynamic absolute OpenGraph URLs
+  if (contentType.includes('text/html')) {
+    const html = await assetRes.text();
+    const og = await resolveDynamicOgForPath(url, env);
+    const safeTitle = escapeHtmlAttr(og.title);
+    const safeDesc = escapeHtmlAttr(og.description);
+    const safeImg = escapeHtmlAttr(og.image);
+    const safeUrl = escapeHtmlAttr(og.pageUrl);
+
+    const updatedHtml = html
+      .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${safeUrl}" />`)
+      .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${safeUrl}" />`)
+      .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`)
+      .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`)
+      .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${safeImg}" />`)
+      .replace(/<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image:secure_url" content="${safeImg}" />`)
+      .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${safeTitle}" />`)
+      .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`)
+      .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImg}" />`);
+
+    const headers = new Headers(assetRes.headers);
+    headers.set('Content-Type', 'text/html; charset=utf-8');
+    headers.set('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    headers.set('CDN-Cache-Control', 'no-store');
+    headers.set('Pragma', 'no-cache');
+    headers.delete('Content-Length');
+
+    return applySecurityHeaders(
+      new Response(updatedHtml, {
+        status: assetRes.status,
+        statusText: assetRes.statusText,
+        headers,
+      })
+    );
+  }
+
+  return applySecurityHeaders(assetRes);
+}
+
 export default {
   async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -1619,8 +1762,7 @@ export default {
       return applySecurityHeaders(edgeRes);
     }
 
-    // Serve SPA & static assets directly from Cloudflare edge
-    const assetRes = await env.ASSETS.fetch(request);
-    return applySecurityHeaders(assetRes);
+    // Serve SPA, Service Worker & dynamic OpenGraph HTML directly from Cloudflare edge
+    return serveEdgeAssetWithFreshnessAndOg(request, url, env);
   },
 };
