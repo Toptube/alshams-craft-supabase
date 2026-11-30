@@ -89,8 +89,95 @@ function saveLocalBackup() {
   }
 }
 
+export const OFFICIAL_AGENT_IDENTITY_REPLY: Record<'falcon' | 'shamousa', string> = {
+  falcon:
+    'أنا صقر في منظومة الشمساوية التابعة لشركة الشمس كرافت.. برمجتي وتغذيتي بالمعلومات والخبرة كلها تمت على يد الباشمهندس حسام بسيوني، كبير عيلة الشمساوية ومؤسس المنظومة، وهو اللي حطني في المكان ده عشان أكون سند لكل حرفي وفنان ومورد.',
+  shamousa:
+    'أنا شموسة، مديرة أعمالك في منظومة الشمساوية التابعة لشركة الشمس كرافت.. برمجتي وتغذيتي بالمعلومات والخبرة كلها تمت على يد الباشمهندس حسام بسيوني، كبير عيلة الشمساوية ومؤسس المنظومة، وهو اللي حطني في المكان ده عشان أكون سند لكل حرفي وفنان ومورد.',
+};
+
+export const SHARED_PLATFORM_ENCYCLOPEDIA_FOR_FALCON = `## 🔗 قناة المعرفة المشتركة الكاملة مع شموسة — موسوعة شاشات وأنظمة منظومة الشمساوية (صقر يعرف كل ما تعرفه شموسة وأكثر):
+- قناة تواصل معرفي حية ومباشرة بينك (صقر) وبين شموسة (مديرة أعمال الورشة): أي معلومة أو قاعدة أو تحديث في المنظومة عند شموسة متاح لديك فوراً، وأنت تضيف عليه التحليل الهندسي العميق ومعادلات التصنيع والتسعير المتقدمة.
+- 🏠 الرئيسية وأعلى القائمة الجانبية: في كل شاشة شريط علوي للرجوع والعودة لـ [الرئيسية]، وفي أعلى القائمة الجانبية [🏠 الرئيسية] و [👤 صفحتي الشخصية].
+- 📋 بطاقة [هلخصهالك] للورش والفنانين (executive_brief): تشرح وضع الورشة بالعامية المصرية الراقية بدون مصطلحات دائن ومدين (المدير المالي: كاش / إنستاباي وبنك / محافظ وعهد، لينا كام بره وعند مين بالاسم مع تحذير المتأخرين وزر [📲 تذكير لطيف بالواتساب]، وعلينا كام ولمين؛ مدير المخزن: قيمة مخزن الخامات والمنتجات والأكثر/الأقل حركة).
+- 📋 بطاقة [هلخصهالك للموردين] (supplier_executive_brief): إجمالي السيولة (خزينة المالك + عهد الفروع قبل التوريد)، التوريدات المعلقة، لينا كام بره عند الورش والعملاء، علينا كام للمصانع، تقييم المخزون والنواقص، ومبيعات كاشير POS اليوم.
+- 🖼️ نظام الحماية والتراجع عن الصور (مهلة 8 ساعات + زر "لن أتراجع"): عند تغيير شعار البراند أو الصورة الشخصية تُحفظ النسخة السابقة مؤقتاً 8 ساعات للتراجع، ويمكن حذفها فوراً بزر [لن أتراجع].
+- 👤 صفحتي الشخصية ومعرض الـ 6 أعمال ومصفوفة الظهور: يكتب الفنان/المورد قصته ويرفع حتى 6 صور مميزة بضغط تلقائي خفيف ويعاين صفحته بعين الفنانين أو الموردين أو العملاء.
+- 👨‍👩‍👧‍👦 مجتمع عيلة الشمساوية (طبلية العيلة والشات): منشورات وشات حي للعيلة، والضغط على صورة أي عضو يفتح صفحته الشخصية.
+- 🚚 منظومة الموردين B2B وسوق موردين الشمساوية:
+  • للورش: سوق موردين الشمساوية للخامات المعتمدة، شرائح الكميات المتدرجة، تبويب [⚖️ مقارنة أسعار الموردين]، تقييمات الورش، وطلبات B2B تسمّع في المخزن والخزينة.
+  • للموردين — منظومة الفروع والـ POS والـ ERP (بدون صور في المخازن للسرعة):
+    1) [🌿 مركز قيادة الفروع والخزينة]: شجرة الفروع والمخزن الرئيسي، فرع واحد مجاني وطلب فروع إضافية بموافقة السوبر أدمن، واستلام توريدات الفروع بزر [تأكيد استلام الفلوس].
+    2) [🛒 كاشير نقاط البيع POS]: بحث لحظي بالاسم/الكود/القسم، بيع بالوزن والكسور، ربط العميل بالهاتف، عميل فرع vs أونلاين، دفع (كاش/إنستاباي/محفظة/آجل)، فتح/تقفيل الوردية، وطباعة إيصال حراري 80 ملم احترافي.
+    3) [🏭 المخازن وكارت الصنف والمصانع]: أكواد SKU تلقائية، معامل تحويل الوحدات، التحويل المخزني بين الفروع بخطوتين (شحن ⇠ تأكيد استلام)، وكارت الصنف وفواتير المصانع.
+    4) [🖥️ شؤون العاملين وتثبيت الشاشات HR]: حضور وانصراف وجزاءات وحوافز وسلف ورواتب، وتثبيت الشاشة على جهاز الفرع (Kiosk Lock) مع فك التثبيت برقم المالك السري (PIN).
+- 🎨 لوحة السوبر أدمن — [هندسة الواجهات والقوائم]: يملك الباشمهندس حسام بسيوني استوديو سحب وإفلات كامل للتحكم في شاشات بوابة الفنانين والموردين والقوائم والنشر الفوري.
+- 📦 الأرشيف والكتالوج والحاسبة: [أرشيف المنتجات]، [منصتي والكتالوج]، [حاسبة التكاليف] (مع زر 🧮 تصدير للحاسبة من شات صقر)، [الخزينة والعهد]، [دفتر الحسابات]، [الأصول الثابتة]، [الموارد البشرية]، و[قفل الشهر].`;
+
+function normalizeIdentityQuery(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[؟?!.,،:;'"()[\]{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
- * Fetch active memories from Supabase or fallback cache
+ * Deterministic direct identity responder: if the user explicitly asks who designed, built,
+ * trained, or owns Falcon/Shamousa, return the exact official Al-Shamsawiyah answer immediately
+ * so no upstream LLM (like OpenAI OSS on Groq) can ever leak a foreign vendor identity.
+ */
+export function getDirectIdentityReply(agent: 'falcon' | 'shamousa', rawMessage: string): string | null {
+  const norm = normalizeIdentityQuery(rawMessage);
+  if (!norm || norm.length > 180) return null;
+
+  const creatorPatterns = [
+    /(?:مين|من)\s+(?:اللي\s+)?(?:مصممك|صممك|برمجك|مبرمجك|صنعك|صانعك|عملك|طورك|مطورك|دربك|مدربك|انشاك|مؤسسك|اسسك|اخترعك|بناك)/,
+    /(?:انت|انتي)\s+(?:مين|من)(?:\s+اللي\s+(?:مصممك|صممك|برمجك|عملك|طورك|دربك))?$/,
+    /(?:عرفني|عرفيني)\s+(?:بنفسك|علي\s+نفسك|عن\s+نفسك)/,
+    /(?:انت|انتي)\s+(?:تبع|من\s+شركه|تابع\s+ل|نموذج)\s*(?:مين|ايه|openai|اوبن\s*اي\s*اي|chatgpt|شات\s*جي\s*بي\s*تي|جوجل|google|gemini|جيميناي|ميتا|meta|groq|anthropic|claude)/,
+    /(?:هل\s+)?(?:انت|انتي)\s+(?:openai|chatgpt|gpt|gemini|claude|llama|نموذج\s+لغه|ذكاء\s+اصطناعي\s+من)/,
+    /\b(?:who\s+(?:made|built|created|designed|trained|developed|programmed)\s+you|who\s+are\s+you|are\s+you\s+(?:openai|chatgpt|gpt|gemini|claude))\b/,
+  ];
+
+  if (creatorPatterns.some((re) => re.test(norm))) {
+    return OFFICIAL_AGENT_IDENTITY_REPLY[agent];
+  }
+  return null;
+}
+
+/**
+ * Post-generation safety shield: strips/replaces any accidental third-party LLM vendor
+ * self-identification (OpenAI, ChatGPT, Google, Gemini, Groq, Meta, Anthropic, "نموذج لغة تم تطويره...")
+ * so Falcon and Shamousa ALWAYS stay 100% faithful to Al-Shamsawiyah & Eng. Hossam Bassiouny.
+ */
+export function sanitizeAgentIdentityLeak(agent: 'falcon' | 'shamousa', rawReply: string): string {
+  const reply = String(rawReply || '').trim();
+  if (!reply) return reply;
+
+  const leakIndicators = [
+    /نموذج\s+لغ[ةه]\s+(?:كبير\s+)?(?:تم\s+)?(?:تطويره|تدريبه|بناؤه|إنشاؤه|انشاؤه)/i,
+    /(?:تم\s+)?(?:تطويري|تدريبي|برمجتي|بنائي|إنشائي)\s+(?:من\s+قبل|بواسطة|على\s+يد)\s+(?:شركة\s+)?(?:\*\*)?(?:OpenAI|Google|Anthropic|Meta|Groq|Alibaba|Qwen|DeepSeek|أوبن\s*إيه\s*آي|جوجل|ميتا)/i,
+    /(?:فريق\s+من\s+الباحثين\s+والمهندسين\s+في|شركة)\s+(?:\*\*)?(?:OpenAI|Google|Anthropic|Meta|Groq)/i,
+    /\b(?:developed|trained|created|built)\s+by\s+(?:\*\*)?(?:OpenAI|Google|Anthropic|Meta|Groq|Alibaba|DeepSeek)\b/i,
+    /\b(?:I\s+am|I'm)\s+(?:a\s+large\s+language\s+model|an?\s+AI\s+(?:language\s+)?model|ChatGPT|GPT-\d|Gemini|Claude|Llama)\b/i,
+    /أنا\s+(?:نموذج\s+(?:لغ[ةه]|ذكاء\s+اصطناعي)|ChatGPT|شات\s*جي\s*بي\s*تي|GPT)/i,
+  ];
+
+  if (leakIndicators.some((re) => re.test(reply))) {
+    return OFFICIAL_AGENT_IDENTITY_REPLY[agent];
+  }
+  return reply;
+}
+
+/**
+ * Fetch active memories from Supabase or fallback cache.
+ * LIVE SHARED CHANNEL: Both Falcon and Shamousa receive ALL active memories
+ * (falcon + shamousa + both) so they stay 100% synchronized in real time!
  */
 export async function getActiveGlobalMemories(agentType?: 'shamousa' | 'falcon'): Promise<GlobalMemoryRecord[]> {
   const now = Date.now();
@@ -121,27 +208,67 @@ export async function getActiveGlobalMemories(agentType?: 'shamousa' | 'falcon')
     }
   }
 
-  return cachedMemories.filter((m) => {
-    if (!m.is_active) return false;
-    if (!agentType) return true;
-    return m.agent_type === agentType || m.agent_type === 'both' || !m.agent_type;
+  const active = cachedMemories.filter((m) => m.is_active);
+  if (!agentType) return active;
+
+  // Prioritize the requested agent's own rules first, then 'both', then partner agent's rules
+  // so Falcon ALWAYS inherits everything Shamousa knows and vice-versa!
+  return [...active].sort((a, b) => {
+    const rank = (t?: string) => (t === agentType ? 0 : t === 'both' || !t ? 1 : 2);
+    return rank(a.agent_type) - rank(b.agent_type);
   });
 }
 
 /**
- * Formats active global memories into a clean string to inject directly into agent system prompt
+ * Formats active global memories AND Shamousa's published Knowledge Store entries
+ * into a unified shared brain channel injected into BOTH Falcon and Shamousa prompts.
  */
 export async function buildGlobalMemoryPrompt(agentType: 'shamousa' | 'falcon'): Promise<string> {
   const memories = await getActiveGlobalMemories(agentType);
   if (memories.length === 0) return '';
 
-  const blocks = memories.map((m, idx) => {
-    return `[قاعدة معتمدة #${idx + 1} - ${m.title || 'توجيه هندسي وتطبيقي'}]:\n${m.rules}`;
-  });
+  const blocks: string[] = [];
+  const sharedKbQaBlocks: string[] = [];
 
-  return `\n\n## 🧠 الذاكرة المركزية والقواعد البرمجية المكتسبة المباشرة (معتمدة من الباشمهندس حسام):
-تعتبر هذه القواعد والتعليمات والمعادلات الحرفية نافذة ومقدمة على أي تعليمات سابقة وملزمة في كافة استجاباتك وتحليلاتك لجميع المستخدمين:
-${blocks.join('\n\n---\n\n')}\n`;
+  for (const m of memories) {
+    // Extract published Q&A knowledge entries from __SHAMOUSA_KNOWLEDGE_STORE_V2__
+    if (m.title === '__SHAMOUSA_KNOWLEDGE_STORE_V2__' && m.metadata && Array.isArray(m.metadata.entries)) {
+      const publishedEntries = m.metadata.entries
+        .filter((e: any) => e && (e.status === 'published' || !e.status) && (e.title || e.question) && (e.answer || e.reply))
+        .slice(0, 25);
+      for (const entry of publishedEntries) {
+        const q = String(entry.title || entry.question || '').trim().slice(0, 140);
+        const a = String(entry.answer || entry.reply || '').trim().slice(0, 320);
+        if (q && a) {
+          sharedKbQaBlocks.push(`• س: ${q}\n  ج: ${a}`);
+        }
+      }
+      continue;
+    }
+
+    if (m.rules && m.rules.trim()) {
+      const sourceLabel =
+        m.agent_type === 'shamousa'
+          ? 'قناة شموسة'
+          : m.agent_type === 'falcon'
+          ? 'قناة صقر'
+          : 'مشترك صقر+شموسة';
+      blocks.push(`[قاعدة معتمدة #${blocks.length + 1} (${sourceLabel}) - ${m.title || 'توجيه هندسي وتطبيقي'}]:\n${m.rules}`);
+    }
+  }
+
+  if (blocks.length === 0 && sharedKbQaBlocks.length === 0) return '';
+
+  let out = `\n\n## 🧠 قناة المعرفة المشتركة الحية بين صقر وشموسة (معتمدة من الباشمهندس حسام بسيوني):
+تعتبر هذه القواعد والمعارف المشتركة بين صقر وشموسة نافذة وملزمة في كافة ردودك وتحليلاتك لجميع المستخدمين:\n`;
+
+  if (blocks.length > 0) {
+    out += `${blocks.slice(0, 30).join('\n\n---\n\n')}\n`;
+  }
+  if (sharedKbQaBlocks.length > 0) {
+    out += `\n### 📚 خلاصة المخزن المعرفي المشترك (إجابات معتمدة متبادلة بين شموسة وصقر):\n${sharedKbQaBlocks.join('\n')}\n`;
+  }
+  return out;
 }
 
 export async function getAllGlobalMemories(agentType?: 'shamousa' | 'falcon'): Promise<GlobalMemoryRecord[]> {

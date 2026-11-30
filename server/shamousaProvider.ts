@@ -4,6 +4,8 @@ import {
   isSuperAdmin,
   processTrainingInteraction,
   buildGlobalMemoryPrompt,
+  getDirectIdentityReply,
+  sanitizeAgentIdentityLeak,
 } from './aiGlobalMemory.js';
 import {
   resolveAgentGeminiKey,
@@ -833,6 +835,27 @@ export async function handleShamousaChat(
   searchEntryPoint?: string;
   inTrainingMode?: boolean;
 }> {
+  const result = await handleShamousaChatInternal(userMessage, history, ctx, images);
+  return {
+    ...result,
+    reply: sanitizeAgentIdentityLeak('shamousa', result.reply),
+  };
+}
+
+async function handleShamousaChatInternal(
+  userMessage: string,
+  history: any[],
+  ctx: ShamousaContext,
+  images?: Array<{ base64: string; mimeType?: string; name?: string }>
+): Promise<{
+  reply: string;
+  handoffToFalcon?: boolean;
+  provider: string;
+  sources?: GroundedSource[];
+  searchUsed?: boolean;
+  searchEntryPoint?: string;
+  inTrainingMode?: boolean;
+}> {
   const userEmail = ctx.userEmail || '';
   const superAdmin = Boolean(ctx.isSuperAdmin || isSuperAdmin(userEmail));
 
@@ -848,7 +871,23 @@ export async function handleShamousaChat(
         reply: trainingResult.reply,
         handoffToFalcon: false,
         provider: 'superadmin_engine',
+        sources: [],
+        searchUsed: false,
         inTrainingMode: trainingResult.inTrainingMode,
+      };
+    }
+  }
+
+  // 0.5 حماية الهوية الحصرية لشموسة ومنظومة الشمساوية
+  if (userMessage && (!Array.isArray(images) || images.length === 0)) {
+    const directIdentity = getDirectIdentityReply('shamousa', userMessage);
+    if (directIdentity) {
+      return {
+        reply: directIdentity,
+        handoffToFalcon: false,
+        provider: 'shamousa_identity',
+        sources: [],
+        searchUsed: false,
       };
     }
   }

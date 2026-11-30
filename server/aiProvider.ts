@@ -3,6 +3,9 @@ import {
   isSuperAdmin,
   processTrainingInteraction,
   buildGlobalMemoryPrompt,
+  getDirectIdentityReply,
+  sanitizeAgentIdentityLeak,
+  SHARED_PLATFORM_ENCYCLOPEDIA_FOR_FALCON,
 } from './aiGlobalMemory.js';
 import {
   resolveAgentGeminiKey,
@@ -570,6 +573,14 @@ export class GeminiAIProvider {
 }
 
   async chatWithAgent(input: AIChatPromptInput): Promise<AIChatResult> {
+    const result = await this.chatWithAgentInternal(input);
+    return {
+      ...result,
+      reply: sanitizeAgentIdentityLeak('falcon', result.reply),
+    };
+  }
+
+  private async chatWithAgentInternal(input: AIChatPromptInput): Promise<AIChatResult> {
     const { message, actionChip, chatHistory, workshopContext, images } = input;
     const userEmail = input.userEmail || workshopContext?.userEmail || '';
     const superAdmin = Boolean(input.isSuperAdmin || workshopContext?.isSuperAdmin || isSuperAdmin(userEmail));
@@ -587,6 +598,18 @@ export class GeminiAIProvider {
           sources: [],
           searchUsed: false,
           inTrainingMode: trainingResult.inTrainingMode,
+        };
+      }
+    }
+
+    // 0.5 حماية الهوية الحصرية لصقر الشمساوية (منع أي تسريب لهوية نماذج خارجية مثل OpenAI/Google)
+    if (message && (!Array.isArray(images) || images.length === 0)) {
+      const directIdentity = getDirectIdentityReply('falcon', String(message));
+      if (directIdentity) {
+        return {
+          reply: directIdentity,
+          sources: [],
+          searchUsed: false,
         };
       }
     }
@@ -677,7 +700,9 @@ export class GeminiAIProvider {
    - لا تحل المستخدم إلى شاشة الحاسبة أو تجبره على مغادرة الشات، فالتحليل يُكتب بالكامل هنا أولاً، وزر التصدير للحاسبة يظل خياراً يدوياً للمستخدم.
 
 الحرف المفعّلة في الحساب: [${safeSelectedCrafts.join('، ')}] | الدولة: ${safeCountry} | العملة: ${safeCurrency} | التصنيف: ${safeCategory}.${workshopMetricsText}
-- دائماً خاطب المستخدم باسمه: ${firstName}.${memoryPrompt ? `\n\n${memoryPrompt}` : ''}`;
+- دائماً خاطب المستخدم باسمه: ${firstName}.
+
+${SHARED_PLATFORM_ENCYCLOPEDIA_FOR_FALCON}${memoryPrompt ? `\n\n${memoryPrompt}` : ''}`;
 
     const userPromptText = actionChip ? `استفسار حول [${actionChip}]: ${message || 'يرجى تقديم التوجيه الهندسي ودراسة السوق.'}` : (message || '');
     const groqKeys = getGroqApiKeys();

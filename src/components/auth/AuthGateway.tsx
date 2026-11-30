@@ -579,6 +579,10 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
     }
   };
 
+  // Temporary non-destructive visibility flag while Meta Business Portfolio verification is pending.
+  // Flip back to `true` to restore the Facebook Login/Register button immediately with zero code changes.
+  const SHOW_FACEBOOK_AUTH_BUTTON = false;
+
   // 1.6 Facebook OAuth Sign-In / Sign-Up (Supabase)
   const handleFacebookSignIn = async () => {
     setErrorMsg('');
@@ -833,7 +837,7 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
             onSubmit={handleEmailAuth}
             onGoogleLogin={handleGoogleSignIn}
             googleLoading={googleLoading}
-            onFacebookLogin={handleFacebookSignIn}
+            onFacebookLogin={SHOW_FACEBOOK_AUTH_BUTTON ? handleFacebookSignIn : undefined}
             facebookLoading={facebookLoading}
             skillLevel={skillLevel}
             onSkillLevelChange={(lvl, score) => {
@@ -893,7 +897,7 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
             onSubmit={handleEmailAuth}
             onGoogleLogin={handleGoogleSignIn}
             googleLoading={googleLoading}
-            onFacebookLogin={handleFacebookSignIn}
+            onFacebookLogin={SHOW_FACEBOOK_AUTH_BUTTON ? handleFacebookSignIn : undefined}
             facebookLoading={facebookLoading}
           />
         )}
