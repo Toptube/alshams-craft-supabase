@@ -1596,10 +1596,10 @@ async function resolveDynamicOgForPath(
   url: URL,
   env: CloudflareEnv
 ): Promise<{ title: string; description: string; image: string; pageUrl: string }> {
-  const defaultTitle = 'منظومة الشمساوية | Al-Shamsawiyah Platform';
+  const defaultTitle = 'منظومة الشمساوية';
   const defaultDesc =
     'منظومة سحابية متكاملة لفناني الحرف اليدوية والموردين لإدارة التكاليف والمخزون والمتاجر الذكية.';
-  const defaultImage = `${url.origin}/pwa-512x512.png`;
+  const defaultImage = `${url.origin}/og-image.jpg`;
   const pageUrl = `${url.origin}${url.pathname}`;
 
   // Detect workshop / supplier public store links: /s/:slug, /w/:slug, /store/:slug, /supplier/:slug
@@ -1704,6 +1704,7 @@ async function serveEdgeAssetWithFreshnessAndOg(
       .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`)
       .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${safeImg}" />`)
       .replace(/<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image:secure_url" content="${safeImg}" />`)
+      .replace(/<meta\s+itemprop="image"\s+content="[^"]*"\s*\/?>/i, `<meta itemprop="image" content="${safeImg}" />`)
       .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${safeTitle}" />`)
       .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`)
       .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImg}" />`);
