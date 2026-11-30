@@ -1,7 +1,7 @@
 # دليل تشغيل منظومة الشمساوية على استضافة خارجية + Cloudflare
 **(مع استمرار التطوير والتعديل الكامل هنا في مطبخ AI Studio)**
 
-- **رابط النشر الفعلي على Cloudflare Workers:** `https://alshamsawya.hmb-top-tube.workers.dev`
+- **رابط النشر الفعلي على Cloudflare Workers:** `https://alshamsawya.egcraft.workers.dev`
 - **مستودع GitHub المرتبط:** `Toptube/alshamsawya`
 - **أمر البناء (Build command):** `npm run build && rm -f dist/_redirects dist/_headers`
 - **أمر النشر (Deploy command):** `npx wrangler deploy`
@@ -10,7 +10,7 @@
 
 ## 1. هيكل الروابط الفرعية المستقلة تحت الدومين الخاص بك
 
-بعد ربط الدومين الخاص بك (أو على الرابط الحالي `https://alshamsawya.hmb-top-tube.workers.dev`)، تعمل جميع الروابط بشكل نظيف وتفاعلي بالكامل (بدون `#/`، مع دعم تلقائي للروابط القديمة):
+بعد ربط الدومين الخاص بك (أو على الرابط الحالي `https://alshamsawya.egcraft.workers.dev`)، تعمل جميع الروابط بشكل نظيف وتفاعلي بالكامل (بدون `#/`، مع دعم تلقائي للروابط القديمة):
 
 | الجهة / الصفحة | الرابط الفرعي النظيف | رابط تسجيل الدخول المباشر |
 |---|---|---|

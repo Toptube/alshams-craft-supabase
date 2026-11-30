@@ -43,7 +43,7 @@ function buildAllowedOriginChecker() {
   };
 
   // Official deployed Cloudflare Workers production origin
-  addCandidate('https://alshamsawya.hmb-top-tube.workers.dev');
+  addCandidate('https://alshamsawya.egcraft.workers.dev');
   addCandidate(process.env.ALLOWED_ORIGINS);
   addCandidate(process.env.PUBLIC_APP_URL);
   addCandidate(process.env.VITE_PUBLIC_APP_URL);
