@@ -4,8 +4,8 @@ FROM node:22-slim AS builder
 WORKDIR /app
 
 # Install dependencies cleanly
-COPY package.json package-lock.json* ./
-RUN npm ci --include=dev || npm install
+COPY package.json package-lock.json* .npmrc* ./
+RUN npm install --legacy-peer-deps
 
 # Copy application source
 COPY . .
