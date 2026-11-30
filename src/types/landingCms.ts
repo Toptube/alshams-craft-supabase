@@ -270,10 +270,20 @@ export interface LandingCmsConfig {
 }
 
 export const DEFAULT_LANDING_MEDIA = {
-  heroImageUrl: '/src/assets/images/landing_hero_artisan_studio_1795374648503.jpg',
-  materialsImageUrl: '/src/assets/images/landing_craft_gallery_1795374648333.jpg',
-  supplierImageUrl: '/src/assets/images/landing_suppliers_warehouse_1795374647537.jpg',
+  heroImageUrl: '/images/landing/landing_hero_artisan_studio_1795374648503.jpg',
+  materialsImageUrl: '/images/landing/landing_craft_gallery_1795374648333.jpg',
+  supplierImageUrl: '/images/landing/landing_suppliers_warehouse_1795374647537.jpg',
 };
+
+export function normalizeLandingMediaUrl(rawUrl: string | undefined, fallbackUrl: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return fallbackUrl;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.includes('179509526')) return fallbackUrl;
+  if (trimmed.startsWith('/src/assets/images/')) {
+    return trimmed.replace('/src/assets/images/', '/images/landing/');
+  }
+  return trimmed;
+}
 
 export const DEFAULT_BRAND_ASSETS = {
   platformLogo: {
@@ -721,9 +731,9 @@ export function normalizeLandingCmsConfig(raw?: Partial<LandingCmsConfig> | null
     designConfig: {
       activePreset: rawDesign?.activePreset || DEFAULT_DESIGN_CONFIG.activePreset,
       accentTheme: rawDesign?.accentTheme || DEFAULT_DESIGN_CONFIG.accentTheme,
-      heroImageUrl: rawDesign?.heroImageUrl || DEFAULT_LANDING_MEDIA.heroImageUrl,
-      materialsImageUrl: rawDesign?.materialsImageUrl || DEFAULT_LANDING_MEDIA.materialsImageUrl,
-      supplierImageUrl: rawDesign?.supplierImageUrl || DEFAULT_LANDING_MEDIA.supplierImageUrl,
+      heroImageUrl: normalizeLandingMediaUrl(rawDesign?.heroImageUrl, DEFAULT_LANDING_MEDIA.heroImageUrl),
+      materialsImageUrl: normalizeLandingMediaUrl(rawDesign?.materialsImageUrl, DEFAULT_LANDING_MEDIA.materialsImageUrl),
+      supplierImageUrl: normalizeLandingMediaUrl(rawDesign?.supplierImageUrl, DEFAULT_LANDING_MEDIA.supplierImageUrl),
       injectedTemplate: {
         enabled: Boolean(rawDesign?.injectedTemplate?.enabled),
         name: rawDesign?.injectedTemplate?.name || DEFAULT_DESIGN_CONFIG.injectedTemplate.name,

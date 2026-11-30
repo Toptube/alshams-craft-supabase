@@ -9,9 +9,11 @@ import {
   LandingCmsConfig,
   DEFAULT_LANDING_MEDIA,
   getStoredLandingCmsConfig,
+  normalizeLandingMediaUrl,
 } from '../../types/landingCms';
 import { useFeatureFlags } from '../../types/featureFlags';
 import { syncPlatformSettingsFromCloud } from '../../services/marketplaceCartService';
+import { supabase } from '../../lib/supabase';
 import { AlShamsWelcomeGate } from './AlShamsWelcomeGate';
 import { AlShamsAudioPlayer, AlShamsAudioPlayerHandle } from './AlShamsAudioPlayer';
 import { InjectedLandingRenderer } from './InjectedLandingRenderer';
@@ -168,16 +170,42 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           fetch('/api/public/suppliers?limit=6').then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]);
         if (!active) return;
-        const prods = Array.isArray(prodRes?.products)
+        let prods = Array.isArray(prodRes?.products)
           ? prodRes.products
           : Array.isArray(prodRes?.items)
           ? prodRes.items
           : [];
-        const sups = Array.isArray(supRes?.suppliers)
+        let sups = Array.isArray(supRes?.suppliers)
           ? supRes.suppliers
           : Array.isArray(supRes?.items)
           ? supRes.items
           : [];
+
+        // Direct Supabase fallback if API proxy is unavailable
+        if (prods.length === 0) {
+          const { data: sbProds } = await supabase
+            .from('marketplace_products')
+            .select('id, product_name, craft_name, category, retail_price, store_price, image_url, brand_name, store_slug')
+            .eq('is_active', true)
+            .order('created_at', { ascending: false })
+            .limit(6);
+          if (Array.isArray(sbProds) && sbProds.length > 0) {
+            prods = sbProds;
+          }
+        }
+        if (sups.length === 0) {
+          const { data: sbSups } = await supabase
+            .from('platform_suppliers')
+            .select('id, brand_name, owner_name, governorate, store_slug, logo_url')
+            .eq('status', 'active')
+            .order('created_at', { ascending: false })
+            .limit(6);
+          if (Array.isArray(sbSups) && sbSups.length > 0) {
+            sups = sbSups;
+          }
+        }
+
+        if (!active) return;
         setLiveProducts(prods.slice(0, 6));
         setLiveSuppliers(sups.slice(0, 6));
       } finally {
@@ -236,18 +264,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     }
   };
 
-  const heroImageSrc =
-    design?.heroImageUrl && !design.heroImageUrl.includes('179509526')
-      ? design.heroImageUrl
-      : DEFAULT_LANDING_MEDIA.heroImageUrl;
-  const galleryImageSrc =
-    design?.materialsImageUrl && !design.materialsImageUrl.includes('179509526')
-      ? design.materialsImageUrl
-      : DEFAULT_LANDING_MEDIA.materialsImageUrl;
-  const supplierImageSrc =
-    design?.supplierImageUrl && !design.supplierImageUrl.includes('179509526')
-      ? design.supplierImageUrl
-      : DEFAULT_LANDING_MEDIA.supplierImageUrl;
+  const heroImageSrc = normalizeLandingMediaUrl(design?.heroImageUrl, DEFAULT_LANDING_MEDIA.heroImageUrl);
+  const galleryImageSrc = normalizeLandingMediaUrl(design?.materialsImageUrl, DEFAULT_LANDING_MEDIA.materialsImageUrl);
+  const supplierImageSrc = normalizeLandingMediaUrl(design?.supplierImageUrl, DEFAULT_LANDING_MEDIA.supplierImageUrl);
+
+  useEffect(() => {
+    setHeroImgFailed(false);
+  }, [heroImageSrc]);
+  useEffect(() => {
+    setGalleryImgFailed(false);
+  }, [galleryImageSrc]);
+  useEffect(() => {
+    setSupplierImgFailed(false);
+  }, [supplierImageSrc]);
 
   const isCenteredHero = theme.heroVariant === 'centered_monument';
   const isSwissHero = theme.heroVariant === 'swiss_grid';
