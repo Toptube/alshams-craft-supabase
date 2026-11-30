@@ -42,6 +42,26 @@ function resolveSafeBackendOrigin(raw?: string): string | null {
   }
 }
 
+function applySecurityHeaders(response: Response): Response {
+  // WebSocket 101 responses must be returned unmodified
+  if (response.status === 101) return response;
+  const headers = new Headers(response.headers);
+  if (!headers.has('X-Content-Type-Options')) {
+    headers.set('X-Content-Type-Options', 'nosniff');
+  }
+  if (!headers.has('Referrer-Policy')) {
+    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
+  if (!headers.has('Permissions-Policy')) {
+    headers.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -64,6 +84,7 @@ export default {
             headers: {
               'Content-Type': 'application/json; charset=utf-8',
               'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff',
             },
           }
         );
@@ -83,10 +104,12 @@ export default {
         redirect: 'manual',
       });
 
-      return fetch(proxyRequest);
+      const upstreamRes = await fetch(proxyRequest);
+      return applySecurityHeaders(upstreamRes);
     }
 
     // Serve SPA & static assets directly from Cloudflare edge
-    return env.ASSETS.fetch(request);
+    const assetRes = await env.ASSETS.fetch(request);
+    return applySecurityHeaders(assetRes);
   },
 };
