@@ -1,6 +1,0 @@
-# Cloudflare Pages SPA & API Proxy Routing
-# For split hosting (Cloudflare Pages static frontend + External Node API):
-# Uncomment the line below and replace with your API server domain:
-# /api/*  https://api.yourdomain.com/api/:splat  200
-
-/*  /index.html  200
