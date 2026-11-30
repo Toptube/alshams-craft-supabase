@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build",
+    "build": "vite build && node -e \"import('fs').then(m=>m.rmSync('dist/_redirects',{force:true}))\"",
     "start": "tsx server.ts",
     "lint": "tsc --noEmit"
   },
