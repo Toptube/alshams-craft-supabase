@@ -169,6 +169,7 @@ export interface ArtisanStoreConfig {
   portfolioItems: ArtisanPortfolioGalleryItem[];
   sectionOrder?: StorefrontSectionId[];
   hiddenSections?: StorefrontSectionId[];
+  layoutCols?: 1 | 2 | 3;
   updatedAt?: string;
 }
 

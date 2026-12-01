@@ -274,7 +274,7 @@ export const ARTISAN_ACTION_CATALOG: UiActionCatalogEntry[] = [
   { actionKey: 'modal_inv_products', defaultLabel: 'المنتجات الجاهزة بالمخزن', defaultIcon: 'PackagePlus', audience: 'artisan', description: 'مخزن المنتج النهائي' },
   { actionKey: 'nav_archive', defaultLabel: 'أرشيف المشغولات والتصاميم', defaultIcon: 'FolderArchive', audience: 'artisan', description: 'أرشيف المنتجات' },
   { actionKey: 'nav_catalog', defaultLabel: 'الكتالوج', defaultIcon: 'BookOpen', audience: 'artisan', description: 'كتالوج الورشة وعروض الأسعار' },
-  { actionKey: 'open_artisan_store_products', defaultLabel: 'لوحة التحكم بالمتجر', defaultIcon: 'Store', audience: 'artisan', description: 'إدارة المتجر الخاص' },
+  { actionKey: 'open_artisan_store_products', defaultLabel: 'لوحة تحكم واستوديو المتجر', defaultIcon: 'Store', audience: 'artisan', description: 'إدارة واستوديو المتجر الخاص' },
   { actionKey: 'open_theme_store', defaultLabel: 'متجر السمات 🎨', defaultIcon: 'Palette', audience: 'artisan', description: 'تصفح ومعاينة وتفعيل 74 سمة احترافية لمتجرك' },
   { actionKey: 'open_artisan_store_orders', defaultLabel: 'أوردراتي', defaultIcon: 'ShoppingBag', audience: 'artisan', description: 'أوردرات المتجر والسوق' },
   { actionKey: 'nav_marketplace', defaultLabel: 'سوق الشمساوية', defaultIcon: 'ShoppingBag', audience: 'artisan', description: 'سوق الشمساوية المركزي' },
@@ -320,7 +320,7 @@ export const SUPPLIER_ACTION_CATALOG: UiActionCatalogEntry[] = [
   { actionKey: 'sup_catalog', defaultLabel: 'كتالوج الخامات والمخزون', defaultIcon: 'Boxes', audience: 'supplier', description: 'الكتالوج وشرائح الكميات' },
   { actionKey: 'sup_unified_materials', defaultLabel: 'منظومة الخامات الموحدة', defaultIcon: 'Layers', audience: 'supplier', description: 'دليل الأكواد الموحدة وربط خامات الكتالوج' },
   { actionKey: 'sup_orders', defaultLabel: 'أوردراتي وطلبات التوريد', defaultIcon: 'Package', audience: 'supplier', description: 'طلبات الورش والأونلاين' },
-  { actionKey: 'sup_storefront', defaultLabel: 'لوحة تحكم متجر المورد', defaultIcon: 'Store', audience: 'supplier', description: 'إعدادات المتجر والكوبونات وQR' },
+  { actionKey: 'sup_storefront', defaultLabel: 'لوحة تحكم واستوديو متجر المورد', defaultIcon: 'Store', audience: 'supplier', description: 'إدارة واستوديو المتجر والكوبونات وQR' },
   { actionKey: 'sup_theme_store', defaultLabel: 'متجر السمات 🎨', defaultIcon: 'Palette', audience: 'supplier', description: 'تصفح ومعاينة وتفعيل 74 سمة احترافية لمتجر التوريد' },
   { actionKey: 'sup_customers', defaultLabel: 'عملائي (الورش والأفراد)', defaultIcon: 'Users', audience: 'supplier', description: 'دليل العملاء والمديونيات' },
   { actionKey: 'sup_finance', defaultLabel: 'الخزائن والمصروفات والتدفقات', defaultIcon: 'Wallet', audience: 'supplier', description: 'الخزائن والمصروفات' },
@@ -561,7 +561,7 @@ export const DEFAULT_ARTISAN_UI_LAYOUT: RoleUiLayoutConfig = {
         visible: true,
         items: [
           { id: 'plat_cat', actionKey: 'nav_catalog', label: 'الكتالوج', iconKey: 'BookOpen', visible: true },
-          { id: 'plat_store', actionKey: 'open_artisan_store_products', label: 'لوحة التحكم بالمتجر', iconKey: 'Store', visible: true },
+          { id: 'plat_store', actionKey: 'open_artisan_store_products', label: 'لوحة تحكم واستوديو المتجر', iconKey: 'Store', visible: true },
           { id: 'plat_theme_store', actionKey: 'open_theme_store', label: 'متجر السمات 🎨', iconKey: 'Palette', visible: true },
           { id: 'plat_orders', actionKey: 'open_artisan_store_orders', label: 'أوردراتي', iconKey: 'ShoppingBag', visible: true },
           { id: 'plat_profile', actionKey: 'nav_personal_profile', label: 'صفحتي الشخصية ومعرضي', iconKey: 'User', visible: true },
@@ -748,7 +748,7 @@ export const DEFAULT_ARTISAN_UI_LAYOUT: RoleUiLayoutConfig = {
         visible: true,
         items: [
           { id: 'catalog', label: 'منصتي والكتالوج', iconKey: 'Globe', visible: true },
-          { id: 'store', label: 'لوحة التحكم بالمتجر', iconKey: 'Store', visible: true },
+          { id: 'store', label: 'لوحة تحكم واستوديو المتجر', iconKey: 'Store', visible: true },
           { id: 'my_orders', label: 'أوردراتي', iconKey: 'Package', visible: true },
           { id: 'marketplace', label: 'سوق الشمساوية', iconKey: 'ShoppingBag', visible: true },
           { id: 'sales', label: 'تسجيل مبيعات الورشة', iconKey: 'ShoppingCart', visible: true },
@@ -892,7 +892,7 @@ export const DEFAULT_SUPPLIER_UI_LAYOUT: RoleUiLayoutConfig = {
       },
       {
         id: 'storefront',
-        label: 'لوحة تحكم متجر المورد',
+        label: 'لوحة تحكم واستوديو متجر المورد',
         subtitle: 'المظهر، رابط المتجر، رمز QR، كوبونات الخصم، وإعدادات الواتساب',
         iconKey: 'Store',
         colorPreset: 'emerald',
@@ -986,7 +986,7 @@ export const DEFAULT_SUPPLIER_UI_LAYOUT: RoleUiLayoutConfig = {
         titleAr: 'المتجر والعملاء والسوق',
         visible: true,
         items: [
-          { id: 'supplier_store', label: 'لوحة تحكم متجر المورد', iconKey: 'Store', visible: true },
+          { id: 'supplier_store', label: 'لوحة تحكم واستوديو متجر المورد', iconKey: 'Store', visible: true },
           { id: 'suppliers_market', label: 'موردين الشمساوية (السوق العام)', iconKey: 'ShoppingBag', visible: true },
           { id: 'supplier_customers', label: 'عملائي (الورش والأفراد)', iconKey: 'Users', visible: true },
         ],
@@ -1088,12 +1088,22 @@ function mergeRoleLayout(raw: Partial<RoleUiLayoutConfig> | undefined, fallback:
       const canonicalAction = normalizeActionGroup(it.actionKey);
       if (canonicalAction && seenActions.has(canonicalAction)) continue;
       if (canonicalAction) seenActions.add(canonicalAction);
+      const upgradedLabel =
+        it.label === 'لوحة التحكم بالمتجر' || it.label === 'لوحة تحكم متجري'
+          ? 'لوحة تحكم واستوديو المتجر'
+          : it.label === 'لوحة تحكم متجر المورد'
+            ? 'لوحة تحكم واستوديو متجر المورد'
+            : it.label;
       cleanedItems.push({
         ...it,
+        label: upgradedLabel,
         actionKey: canonicalAction || it.actionKey,
         // Drop legacy workforce subGroup tabs now that workforce has 2 crisp unique buttons
         subGroup: card.id === 'workforce' ? undefined : it.subGroup,
       });
+    }
+    if (card.label === 'لوحة تحكم متجر المورد') {
+      card.label = 'لوحة تحكم واستوديو متجر المورد';
     }
     card.items = cleanedItems;
   }
@@ -1137,12 +1147,21 @@ function mergeRoleLayout(raw: Partial<RoleUiLayoutConfig> | undefined, fallback:
           titleAr: String(g.titleAr || 'قسم'),
           visible: typeof g.visible === 'boolean' ? g.visible : true,
           items: Array.isArray(g.items)
-            ? g.items.map((it) => ({
-                id: String(it.id),
-                label: String(it.label),
-                iconKey: String(it.iconKey || 'Sparkles'),
-                visible: typeof it.visible === 'boolean' ? it.visible : true,
-              }))
+            ? g.items.map((it) => {
+                const rawLbl = String(it.label);
+                const upgradedLbl =
+                  rawLbl === 'لوحة التحكم بالمتجر' || rawLbl === 'لوحة تحكم متجري'
+                    ? 'لوحة تحكم واستوديو المتجر'
+                    : rawLbl === 'لوحة تحكم متجر المورد'
+                      ? 'لوحة تحكم واستوديو متجر المورد'
+                      : rawLbl;
+                return {
+                  id: String(it.id),
+                  label: upgradedLbl,
+                  iconKey: String(it.iconKey || 'Sparkles'),
+                  visible: typeof it.visible === 'boolean' ? it.visible : true,
+                };
+              })
             : [],
         }))
       : fallback.sidebar.groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i })) }));

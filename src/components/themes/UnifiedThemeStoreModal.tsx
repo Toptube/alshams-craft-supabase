@@ -264,22 +264,24 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[120] bg-[#F7F3EA] dark:bg-[#060C1A] text-[#0C1427] dark:text-[#F7F3EA] flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[120] bg-[#F7F3EA] dark:bg-[#060C1A] text-[#0C1427] dark:text-[#F7F3EA] flex flex-col overflow-hidden overscroll-x-none touch-pan-y"
     >
-      {/* Slim Full-Screen Page Header (54px — Clean, Breathable, Zero Clutter) */}
-      <header className="h-[54px] px-3 sm:px-6 bg-[#FFFDF8] dark:bg-[#0B1326] border-b border-[#D4CCBC] dark:border-[#1E2E52] flex items-center justify-between gap-2 shrink-0">
-        {/* Right: Back + Home + Clean Page Title */}
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Slim Full-Screen Page Header (54px — Full 'متجر السمات' Title Always Visible on Every Phone Width) */}
+      <header className="h-[54px] px-2.5 sm:px-6 bg-[#FFFDF8] dark:bg-[#0B1326] border-b border-[#D4CCBC] dark:border-[#1E2E52] flex items-center justify-between gap-1.5 sm:gap-2 shrink-0">
+        {/* Right: Back + Home + Non-Truncating Page Title */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => {
               playButtonClickSound();
               onClose();
             }}
-            className="h-9 px-2.5 sm:px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition whitespace-nowrap"
+            aria-label="رجوع"
+            title="رجوع"
+            className="h-8 w-8 sm:h-9 sm:w-auto sm:px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition whitespace-nowrap"
           >
             <ArrowRight className="w-4 h-4" />
-            <span>رجوع</span>
+            <span className="hidden sm:inline">رجوع</span>
           </button>
 
           {onGoHome && (
@@ -291,23 +293,25 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
               }}
               aria-label="الرئيسية"
               title="الرئيسية"
-              className="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition"
+              className="h-8 w-8 sm:h-9 sm:w-auto sm:px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition"
             >
               <Home className="w-4 h-4" />
               <span className="hidden sm:inline">الرئيسية</span>
             </button>
           )}
 
-          <div className="flex items-baseline gap-2 min-w-0 pr-1">
-            <h1 className="text-sm sm:text-base font-black truncate">{pageTitle}</h1>
-            <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] tabular-nums shrink-0">
-              {filteredThemes.length}
+          <div className="flex items-baseline gap-1.5 pr-0.5 shrink-0">
+            <h1 className="text-[13px] sm:text-base font-black whitespace-nowrap leading-none">
+              {pageTitle}
+            </h1>
+            <span className="text-[10px] sm:text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] tabular-nums shrink-0">
+              ({filteredThemes.length})
             </span>
           </div>
         </div>
 
         {/* Left: Compact Search + Compact Tone Toggle */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {/* Desktop Search Input */}
           <div className="relative hidden md:block w-56 lg:w-72">
             <Search className="w-3.5 h-3.5 text-[#64748B] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -325,13 +329,13 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
             type="button"
             onClick={() => setSearchOpen((v) => !v)}
             aria-label="بحث"
-            className={`md:hidden h-9 w-9 rounded-xl border flex items-center justify-center cursor-pointer transition ${
+            className={`md:hidden h-8 w-8 rounded-xl border flex items-center justify-center cursor-pointer transition ${
               searchOpen || searchQuery
                 ? 'bg-[#EA580C] text-white border-[#EA580C]'
                 : 'bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E]'
             }`}
           >
-            <Search className="w-4 h-4" />
+            <Search className="w-3.5 h-3.5" />
           </button>
 
           {/* Compact Light / Dark Segmented Control */}
@@ -339,7 +343,7 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
             <button
               type="button"
               onClick={() => setToneFilter('all')}
-              className={`px-2 py-1.5 rounded-lg text-[11px] font-black cursor-pointer transition ${
+              className={`px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black cursor-pointer transition ${
                 toneFilter === 'all'
                   ? 'bg-[#0C1427] text-[#FBBF24] dark:bg-[#EA580C] dark:text-white'
                   : 'text-[#475569] dark:text-[#CBD5E1]'
@@ -352,7 +356,7 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
               onClick={() => setToneFilter('light')}
               aria-label="السمات الفاتحة"
               title="السمات الفاتحة"
-              className={`px-2 py-1.5 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
+              className={`px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
                 toneFilter === 'light'
                   ? 'bg-[#0C1427] text-[#FBBF24] dark:bg-[#EA580C] dark:text-white'
                   : 'text-[#475569] dark:text-[#CBD5E1]'
@@ -366,7 +370,7 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
               onClick={() => setToneFilter('dark')}
               aria-label="السمات الداكنة"
               title="السمات الداكنة"
-              className={`px-2 py-1.5 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
+              className={`px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
                 toneFilter === 'dark'
                   ? 'bg-[#0C1427] text-[#FBBF24] dark:bg-[#EA580C] dark:text-white'
                   : 'text-[#475569] dark:text-[#CBD5E1]'

@@ -157,7 +157,7 @@ export const FullScreenThemePreview: React.FC<FullScreenThemePreviewProps> = ({
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[130] flex flex-col bg-[#0C1427] text-[#F7F3EA] overflow-hidden"
+      className="fixed inset-0 z-[130] flex flex-col bg-[#0C1427] text-[#F7F3EA] overflow-hidden overscroll-x-none touch-pan-y"
     >
       {/* Slim Top Preview Toolbar (52px, zero clutter, single-line controls) */}
       <header className="h-[54px] px-3 sm:px-5 bg-[#0C1427] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">

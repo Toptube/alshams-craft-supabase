@@ -45,6 +45,7 @@ export interface SupplierStoreConfig {
   sectionOrder?: StorefrontSectionId[];
   hiddenSections?: StorefrontSectionId[];
   layoutCols?: 1 | 2 | 3;
+  coverImageUrl?: string;
   defaultLanguage?: PublicLocaleCode;
   enabledLanguages?: PublicLocaleCode[];
   logoArUrl?: string;

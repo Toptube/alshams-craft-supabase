@@ -39,18 +39,29 @@ import {
   Play,
   Package,
   Globe,
+  ChevronDown,
+  Layers,
+  Save,
+  Sliders,
 } from 'lucide-react';
 
-import { StorefrontThemeGrid, ThemePreviewDecisionBar } from '../store/StorefrontThemeStudio';
+import { ThemePreviewDecisionBar } from '../store/StorefrontThemeStudio';
 import { StorePromoBannerDisplay } from '../store/StorePromoBannerDisplay';
 import { SupplierPublicStoreView } from './SupplierPublicStoreView';
 import {
+  StoreThemeOverrides,
   StorefrontThemeId,
   WORLD_STOREFRONT_THEMES_LIST,
   normalizeStorefrontThemeId,
+  resolveStorefrontTheme,
 } from '../../lib/storefrontThemes';
+import { StorefrontSectionId } from '../../types/artisanStoreBuilder';
+import { compressImageFileToDataUrl } from '../../types/marketplaceBuilder';
 import { MultilingualContentStudio } from '../common/MultilingualContentStudio';
 import { PublicLocaleCode } from '../../lib/publicLocale';
+import { StoreVisualStudioCanvas } from '../store/StoreVisualStudioCanvas';
+import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
+import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 
 interface SupplierStorefrontModalProps {
   isOpen: boolean;
@@ -107,7 +118,7 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
   const currencySymbol = profile.currencySymbol || 'ج.م';
   const currencyCode = profile.currency || 'EGP';
 
-  const [tab, setTab] = useState<'appearance' | 'promotions' | 'languages' | 'order' | 'qr'>('appearance');
+  const [tab, setTab] = useState<'studio' | 'appearance' | 'promotions' | 'languages' | 'order' | 'qr'>('studio');
   const [brandName, setBrandName] = useState(profile.brandName || '');
   const [storeSlug, setStoreSlug] = useState(profile.storeSlug || profile.store_slug || '');
   const [phone, setPhone] = useState(profile.phoneNumber || '');
@@ -118,6 +129,20 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
   const [themePreset, setThemePreset] = useState<StorefrontThemeId>(
     normalizeStorefrontThemeId(initialCfg.themePreset)
   );
+  const [customThemeOverrides, setCustomThemeOverrides] = useState<StoreThemeOverrides | undefined>(
+    initialCfg.customThemeOverrides
+  );
+  const [sectionOrder, setSectionOrder] = useState<StorefrontSectionId[]>(
+    initialCfg.sectionOrder || ['promo_banner', 'hero_header', 'products_grid', 'contact_footer']
+  );
+  const [hiddenSections, setHiddenSections] = useState<StorefrontSectionId[]>(
+    initialCfg.hiddenSections || []
+  );
+  const [layoutCols, setLayoutCols] = useState<1 | 2 | 3>(initialCfg.layoutCols || 2);
+  const [coverImageUrl, setCoverImageUrl] = useState<string>(initialCfg.coverImageUrl || '');
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [isStudioMenuOpen, setIsStudioMenuOpen] = useState(false);
+  const [isThemeStoreOpen, setIsThemeStoreOpen] = useState(false);
   const [previewThemeId, setPreviewThemeId] = useState<StorefrontThemeId | null>(null);
   const [whatsappNumber, setWhatsappNumber] = useState(
     initialCfg.whatsappNumber || profile.phoneNumber || ''
@@ -186,6 +211,11 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     setTagline(cfg.tagline || '');
     setDescription(cfg.description || '');
     setThemePreset(normalizeStorefrontThemeId(cfg.themePreset));
+    setCustomThemeOverrides(cfg.customThemeOverrides);
+    setSectionOrder(cfg.sectionOrder || ['promo_banner', 'hero_header', 'products_grid', 'contact_footer']);
+    setHiddenSections(cfg.hiddenSections || []);
+    setLayoutCols(cfg.layoutCols || 2);
+    setCoverImageUrl(cfg.coverImageUrl || '');
     setWhatsappNumber(cfg.whatsappNumber || profile.phoneNumber || '');
     setInstagramUrl(cfg.instagramUrl || '');
     setFacebookUrl(cfg.facebookUrl || '');
@@ -265,11 +295,19 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
       showInBanner: c.showInBanner,
     }));
 
-  const buildCurrentConfig = (themeOverride?: StorefrontThemeId): SupplierStoreConfig => ({
+  const buildCurrentConfig = (
+    themeOverride?: StorefrontThemeId,
+    overridesParam?: StoreThemeOverrides
+  ): SupplierStoreConfig => ({
     ...initialCfg,
     tagline: tagline.trim(),
     description: description.trim(),
     themePreset: themeOverride || themePreset,
+    customThemeOverrides: overridesParam !== undefined ? overridesParam : customThemeOverrides,
+    sectionOrder,
+    hiddenSections,
+    layoutCols,
+    coverImageUrl,
     whatsappNumber: whatsappNumber.trim(),
     instagramUrl: instagramUrl.trim(),
     facebookUrl: facebookUrl.trim(),
@@ -287,10 +325,13 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     translations: translations as any,
   });
 
-  const handleSave = async (themeOverride?: StorefrontThemeId): Promise<boolean> => {
+  const handleSave = async (
+    themeOverride?: StorefrontThemeId,
+    overridesParam?: StoreThemeOverrides
+  ): Promise<boolean> => {
     setSaving(true);
     setFeedback(null);
-    const nextConfig = buildCurrentConfig(themeOverride);
+    const nextConfig = buildCurrentConfig(themeOverride, overridesParam);
 
     const res = await updateSupplierStoreConfig(nextConfig, {
       brandName: brandName.trim(),
@@ -307,6 +348,9 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
 
     if (themeOverride) {
       setThemePreset(themeOverride);
+    }
+    if (overridesParam !== undefined) {
+      setCustomThemeOverrides(overridesParam);
     }
 
     const updatedProfile: UserProfile = {
@@ -439,96 +483,251 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     );
   }
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5" dir="rtl">
-      <div className="w-full max-w-5xl bg-[#F7F3EA] dark:bg-[#0D162E] rounded-3xl border border-[#D4CCBC] dark:border-[#22355E] shadow-2xl max-h-[94vh] flex flex-col overflow-hidden text-right">
-        {/* Ultra-Slim Compact Header: Store Name + Sleek Inline "معاينة" Button */}
-        <div className="px-4 py-2.5 border-b border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-black cursor-pointer shrink-0"
-            >
-              <ArrowRight className="w-3.5 h-3.5 text-[#EA580C]" />
-              <span>رجوع</span>
-            </button>
-            <Store className="w-4 h-4 text-[#EA580C] shrink-0" />
-            <h2 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
-              متجر {brandName || profile.brandName}
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                if (onPreviewPublicStore) {
-                  setPreviewThemeId(themePreset);
-                } else {
-                  setPreviewThemeId(themePreset);
-                }
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#0C1427] dark:bg-[#132040] hover:bg-[#EA580C] text-[#FBBF24] hover:text-white border border-[#22355E] text-[11px] font-black cursor-pointer shrink-0 transition"
-              title="معاينة المتجر العام"
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>معاينة</span>
-            </button>
-          </div>
+  const activeTheme = resolveStorefrontTheme(themePreset, customThemeOverrides);
+  const supplierDockItems: Array<{
+    id: 'studio' | 'appearance' | 'order' | 'promotions' | 'languages' | 'qr';
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'studio', label: 'الواجهة', icon: Layers },
+    { id: 'appearance', label: 'المظهر', icon: Palette },
+    { id: 'order', label: 'الخامات', icon: GripVertical },
+    { id: 'promotions', label: 'العروض', icon: Megaphone },
+    { id: 'languages', label: 'الهوية', icon: Globe },
+    { id: 'qr', label: 'المشاركة', icon: QrCode },
+  ];
 
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#F2ECE1] dark:bg-[#060C1A] flex flex-col overflow-hidden overscroll-x-none touch-pan-y text-right"
+      dir="rtl"
+    >
+      {/* Ultra-Slim Unified Supplier Studio Top Bar: Back + Store Name + Active Theme + Dropdown Menu */}
+      <header className="h-[56px] px-3 sm:px-5 bg-[#FFFDF8] dark:bg-[#0B1326] border-b border-[#D4CCBC] dark:border-[#1E2E52] flex items-center justify-between gap-2 shrink-0 relative z-30">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             type="button"
             onClick={onClose}
-            aria-label="إغلاق"
-            className="w-8 h-8 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] flex items-center justify-center cursor-pointer shrink-0"
+            aria-label="رجوع"
+            className="h-8 w-8 sm:w-auto sm:px-2.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-black inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <ArrowRight className="w-4 h-4 text-[#EA580C]" />
+            <span className="hidden sm:inline">رجوع</span>
           </button>
-        </div>
 
-        {/* Visible Settings Control Grid */}
-        <div className="p-3 bg-[#E9E2D4]/70 dark:bg-[#060B18] border-b border-[#D4CCBC] dark:border-[#22355E]">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            {[
-              { id: 'appearance' as const, label: `السمات (${WORLD_STOREFRONT_THEMES_LIST.length})`, icon: Palette },
-              { id: 'promotions' as const, label: 'البانر والأكواد', icon: Megaphone },
-              { id: 'languages' as const, label: 'اللغات والشعار', icon: Globe },
-              { id: 'order' as const, label: `ترتيب الخامات (${catalogItems.length})`, icon: GripVertical },
-              { id: 'qr' as const, label: 'الرابط و QR', icon: QrCode },
-            ].map((t) => {
-              const Icon = t.icon;
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id)}
-                  className={`p-2.5 rounded-2xl border-2 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                    active
-                      ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-sm'
-                      : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{t.label}</span>
-                </button>
-              );
-            })}
+          <div className="min-w-0">
+            <h2 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate leading-tight">
+              {brandName || profile.brandName || 'متجر المورد'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setIsThemeStoreOpen(true)}
+              className="text-[10px] font-bold text-[#EA580C] dark:text-amber-400 hover:underline truncate flex items-center gap-1 cursor-pointer max-w-full"
+            >
+              <Palette className="w-3 h-3 shrink-0" />
+              <span className="truncate">السمة: {activeTheme.nameAr}</span>
+            </button>
           </div>
         </div>
 
-        {/* Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1">
-          {feedback && (
-            <div
-              className={`p-3 rounded-xl font-bold flex items-center gap-2 ${
-                feedback.isError
-                  ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-300'
-                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300'
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPreviewThemeId(themePreset)}
+            className="h-8 px-2.5 rounded-xl bg-[#0C1427] dark:bg-[#132040] hover:bg-[#EA580C] text-[#FBBF24] hover:text-white border border-[#22355E] text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition"
+            title="معاينة المتجر العام"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span className="hidden xs:inline">معاينة</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => handleSave()}
+            className="h-8 px-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{saving ? 'حفظ...' : 'حفظ'}</span>
+          </button>
+
+          {/* Compact Dropdown Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsStudioMenuOpen((v) => !v)}
+              className={`h-8 px-2.5 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
+                isStudioMenuOpen
+                  ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                  : 'bg-[#EFE9DC] dark:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] border-[#D4CCBC] dark:border-[#22355E]'
               }`}
             >
-              {feedback.isError ? <AlertCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-              <span>{feedback.text}</span>
-            </div>
-          )}
+              <Sliders className="w-3.5 h-3.5" />
+              <span>الأدوات</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  isStudioMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isStudioMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setIsStudioMenuOpen(false)}
+                />
+                <div className="absolute left-0 mt-1.5 w-64 rounded-2xl bg-[#FFFDF8] dark:bg-[#0B1326] border border-[#D4CCBC] dark:border-[#22355E] shadow-2xl p-2 z-50 space-y-1 text-right">
+                  <div className="px-2.5 py-2 rounded-xl bg-[#EFE9DC]/80 dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] mb-1">
+                    <span className="text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8] block">
+                      السمة المفعّلة لمتجر المورد
+                    </span>
+                    <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] block truncate">
+                      {activeTheme.nameAr}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsStudioMenuOpen(false);
+                      setIsThemeStoreOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Palette className="w-4 h-4" />
+                      <span>متجر السمات ({WORLD_STOREFRONT_THEMES_LIST.length})</span>
+                    </span>
+                    <span className="text-[10px] opacity-90">تغيير</span>
+                  </button>
+
+                  <div className="h-px bg-[#D4CCBC] dark:bg-[#1E2E52] my-1" />
+
+                  {[
+                    { id: 'studio' as const, label: 'الواجهة والترتيب المباشر', icon: Layers, meta: 'سحب وإفلات' },
+                    { id: 'appearance' as const, label: 'المظهر والبيانات والتواصل', icon: Palette, meta: activeTheme.nameAr },
+                    { id: 'order' as const, label: 'ترتيب الخامات', icon: GripVertical, meta: `${catalogItems.length}` },
+                    { id: 'promotions' as const, label: 'البانر وأكواد الخصم', icon: Megaphone, meta: `${richCoupons.length}` },
+                    { id: 'languages' as const, label: 'اللغات والشعار', icon: Globe, meta: `${enabledLanguages.length}` },
+                    { id: 'qr' as const, label: 'رابط المتجر و QR', icon: QrCode, meta: 'مشاركة' },
+                  ].map((item) => {
+                    const ItemIcon = item.icon;
+                    const isCur = tab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setTab(item.id);
+                          setIsStudioMenuOpen(false);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition ${
+                          isCur
+                            ? 'bg-[#F5DFC6]/70 dark:bg-[#132040] text-[#C2410C] dark:text-amber-300 font-black'
+                            : 'hover:bg-[#EFE9DC] dark:hover:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <ItemIcon className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] shrink-0 truncate max-w-[70px]">
+                          {item.meta}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Feedback Banner */}
+      {feedback && (
+        <div
+          className={`px-4 py-2 font-bold text-xs flex items-center justify-center gap-2 border-b ${
+            feedback.isError
+              ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-300'
+              : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300'
+          }`}
+        >
+          {feedback.isError ? <AlertCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* TAB 0 (DEFAULT): Live Interactive Supplier Visual Studio Canvas */}
+      {tab === 'studio' ? (
+        <StoreVisualStudioCanvas
+          role="supplier"
+          storeName={brandName || profile.brandName || 'متجر المورد'}
+          storeLogo={
+            logoArUrl ||
+            (profile as any)?.logo_url ||
+            profile.logoUrl ||
+            profile.logoBase64
+          }
+          currencySymbol={currencySymbol}
+          themeId={themePreset}
+          customOverrides={customThemeOverrides}
+          onChangeOverrides={setCustomThemeOverrides}
+          sectionOrder={sectionOrder}
+          hiddenSections={hiddenSections}
+          onChangeSectionOrder={setSectionOrder}
+          onToggleSectionVisibility={(secId) =>
+            setHiddenSections((prev) =>
+              prev.includes(secId) ? prev.filter((x) => x !== secId) : [...prev, secId]
+            )
+          }
+          layoutCols={layoutCols}
+          onChangeLayoutCols={setLayoutCols}
+          coverUrl={coverImageUrl}
+          uploadingCover={uploadingCover}
+          onUploadCoverFile={async (file) => {
+            setUploadingCover(true);
+            try {
+              const dataUrl = await compressImageFileToDataUrl(file, 1200, 0.78);
+              setCoverImageUrl(dataUrl);
+              setFeedback({ text: 'تم تحديث صورة غلاف المتجر — اضغط «حفظ» للنشر السحابي' });
+            } catch {
+              setFeedback({ text: 'تعذر قراءة الصورة', isError: true });
+            } finally {
+              setUploadingCover(false);
+            }
+          }}
+          onRemoveCover={() => setCoverImageUrl('')}
+          headline={tagline}
+          onChangeHeadline={setTagline}
+          subtitle={description}
+          onChangeSubtitle={setDescription}
+          promoBannerText={promoBanner.text}
+          promoBannerEnabled={promoBanner.enabled}
+          items={catalogItems.map((it) => ({
+            id: it.id,
+            name: it.name,
+            price: Number(it.retailPrice || it.wholesalePrice || 0),
+            unit: it.unit,
+            category: it.sectionId,
+            imageUrl: it.images?.[0],
+            isVisible: it.inStore !== false,
+          }))}
+          onReorderItems={handleReorderDrop}
+          onMoveItemStep={handleMoveItemStep}
+          contactPhone={whatsappNumber || phone}
+          saving={saving}
+          onSaveCloud={async () => {
+            await handleSave();
+          }}
+          onOpenThemeStore={() => setIsThemeStoreOpen(true)}
+          onOpenFullPreview={() => setPreviewThemeId(themePreset)}
+          onJumpToTab={(t) => setTab(t as any)}
+        />
+      ) : (
+        /* Other Studio Tabs Scrollable Container */
+        <div className="p-4 sm:p-5 pb-24 overflow-y-auto overscroll-x-none touch-pan-y space-y-4 text-xs flex-1 max-w-5xl w-full mx-auto">
 
           {tab === 'appearance' && (
             <div className="space-y-3.5">
@@ -609,13 +808,31 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
                 />
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-[#EFE9DC]/60 dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E]">
-                <StorefrontThemeGrid
-                  activeThemeId={themePreset}
-                  audience="supplier"
-                  onSelectTheme={(id) => setThemePreset(id)}
-                  onPreviewTheme={(id) => setPreviewThemeId(id)}
-                />
+              <div className="p-3.5 rounded-2xl bg-[#EFE9DC]/60 dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-24 aspect-[16/10] rounded-xl overflow-hidden border border-[#D4CCBC] dark:border-[#22355E] shrink-0">
+                    <ThemeArchitectureThumbnail theme={activeTheme} />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black text-[#EA580C] dark:text-amber-400 block">
+                      السمة المفعّلة حالياً · {activeTheme.craftCategory}
+                    </span>
+                    <h5 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+                      {activeTheme.nameAr}
+                    </h5>
+                    <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                      {activeTheme.architectureTagAr} — {WORLD_STOREFRONT_THEMES_LIST.length} سمة احترافية
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsThemeStoreOpen(true)}
+                  className="h-10 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 shadow-sm"
+                >
+                  <Palette className="w-4 h-4" />
+                  <span>فتح متجر السمات ({WORLD_STOREFRONT_THEMES_LIST.length})</span>
+                </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1254,26 +1471,66 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
             </div>
           )}
         </div>
+      )}
 
-        {/* Footer */}
-        <div className="px-4 py-3 border-t border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold cursor-pointer"
-          >
-            إغلاق
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => handleSave()}
-            className="px-5 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black cursor-pointer disabled:opacity-50"
-          >
-            {saving ? 'جاري الحفظ...' : 'حفظ التغييرات'}
-          </button>
+      {/* Persistent Fixed Bottom Supplier Studio Dock (Matching Artisan Studio 1-for-1) */}
+      <nav
+        aria-label="أدوات استوديو متجر المورد"
+        className="fixed bottom-0 inset-x-0 z-40 bg-[#FFFDF8]/95 dark:bg-[#0B1326]/95 backdrop-blur-md border-t border-[#D4CCBC] dark:border-[#1E2E52] px-1.5 pt-1.5 pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
+      >
+        <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1">
+          {supplierDockItems.map((dock) => {
+            const DockIcon = dock.icon;
+            const isActive = tab === dock.id;
+            return (
+              <button
+                key={dock.id}
+                type="button"
+                onClick={() => setTab(dock.id)}
+                className={`py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
+                  isActive
+                    ? 'bg-[#EA580C] text-white shadow-xs'
+                    : 'text-[#475569] dark:text-[#94A3B8] hover:bg-[#EFE9DC] dark:hover:bg-[#132040]'
+                }`}
+              >
+                <DockIcon className="w-4 h-4 shrink-0" />
+                <span className="text-[10px] font-black leading-none whitespace-nowrap">
+                  {dock.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </nav>
+
+      {/* Full-Screen Unified Theme Store for Supplier */}
+      <UnifiedThemeStoreModal
+        isOpen={isThemeStoreOpen}
+        onClose={() => setIsThemeStoreOpen(false)}
+        activeThemeId={themePreset}
+        initialOverrides={customThemeOverrides}
+        storeName={brandName || profile.brandName || 'متجر المورد'}
+        storeLogo={
+          logoArUrl ||
+          (profile as any)?.logo_url ||
+          profile.logoUrl ||
+          profile.logoBase64
+        }
+        currencySymbol={currencySymbol}
+        previewProducts={catalogItems.slice(0, 8).map((it) => ({
+          id: it.id,
+          title: it.name,
+          subtitle: it.description || `خامات توريد · ${it.unit}`,
+          category: it.sectionId || 'خامات التوريد',
+          price: Number(it.retailPrice || it.wholesalePrice || 0),
+          image: it.images?.[0] || '/assets/theme-previews/leather-craft.jpg',
+        }))}
+        audience="supplier"
+        onApplyTheme={async (chosenId, overrides) => {
+          const ok = await handleSave(chosenId, overrides);
+          if (ok) setIsThemeStoreOpen(false);
+        }}
+      />
     </div>
   );
 };

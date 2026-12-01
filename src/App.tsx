@@ -19,6 +19,7 @@ import {
 import { flushProductSync, startProductSync } from './db/productsCloud';
 import { tenantStorage } from './db/dexieDB';
 import { playPostaNotificationSound } from './lib/sounds';
+import { installGlobalAntiSwipeGuard } from './lib/antiSwipeGuard';
 import { startQuietBackgroundSync, hydrateWorkshopIntoDexie } from './services/periodicQuietSync';
 import { syncPlatformSettingsFromCloud } from './services/marketplaceCartService';
 import { getStoredLandingCmsConfig, syncBrandFaviconFromCms } from './types/landingCms';
@@ -496,7 +497,7 @@ const VIEW_TITLES: Record<ActiveView, string> = {
   supplier_orders: 'أوردراتي وطلبات التوريد',
   supplier_customers: 'عملائي (الورش والأفراد)',
   supplier_finance: 'خزائن المورد والمصروفات',
-  supplier_store: 'لوحة تحكم متجر المورد',
+  supplier_store: 'لوحة تحكم واستوديو متجر المورد',
   supplier_erp_hub: 'مركز قيادة الفروع والخزينة (ERP)',
   supplier_pos: 'كاشير نقاط البيع (POS)',
   supplier_warehouse_erp: 'المخازن وكارت الصنف والمصانع',
@@ -509,7 +510,7 @@ const VIEW_TITLES: Record<ActiveView, string> = {
   inventory_materials: 'جرد أرصدة الخامات',
   inventory_audit: 'حركة المخزن والجرد',
   finished_products: 'مخزن المنتجات الجاهزة',
-  my_store: 'لوحة تحكم متجري',
+  my_store: 'لوحة تحكم واستوديو المتجر',
   my_store_studio: 'متجري المباشر (استوديو التعديل والمعاينة)',
   my_orders: 'أوردراتي والطلبات',
   my_subscriptions: 'اشتراكاتي وباقات المنظومة',
@@ -728,11 +729,16 @@ export const App: React.FC = () => {
   const [isSupplierStoreModalOpen, setIsSupplierStoreModalOpen] = useState<boolean>(false);
   const [selectedStoreOrderId, setSelectedStoreOrderId] = useState<string | undefined>(undefined);
   const [artisanStoreInitialTab, setArtisanStoreInitialTab] = useState<
-    'products' | 'appearance' | 'promotions' | 'orders' | 'qr'
-  >('products');
+    'studio' | 'products' | 'appearance' | 'promotions' | 'orders' | 'qr'
+  >('studio');
+
+  // Global Anti-Slip & Anti-Edge-Swipe-Back Lock across EVERY page & overlay
+  useEffect(() => {
+    return installGlobalAntiSwipeGuard();
+  }, []);
 
   const handleOpenArtisanStore = (
-    tab: 'products' | 'appearance' | 'promotions' | 'orders' | 'qr' = 'products'
+    tab: 'studio' | 'products' | 'appearance' | 'promotions' | 'orders' | 'qr' = 'studio'
   ) => {
     if (profile?.accountRole === 'supplier') {
       setIsSupplierStoreModalOpen(true);
@@ -3133,7 +3139,7 @@ export const App: React.FC = () => {
             displayMode="page_store"
             onClose={navigateBack}
             profile={profile}
-            initialTab={artisanStoreInitialTab === 'orders' ? 'products' : artisanStoreInitialTab}
+            initialTab={artisanStoreInitialTab === 'orders' ? 'studio' : artisanStoreInitialTab}
             onOpenOrdersPage={() => navigateTo('my_orders')}
             onOpenCalculatorForRecord={(rec: any) => {
               setCalculatorInitialRecord(rec);
@@ -3511,7 +3517,7 @@ export const App: React.FC = () => {
                 case 'nav_suppliers': navigateTo('suppliers'); break;
                 case 'nav_customers': navigateTo('customers'); break;
                 case 'nav_treasuries': navigateTo('treasuries'); break;
-                case 'open_artisan_store_products': handleOpenArtisanStore('products'); break;
+                case 'open_artisan_store_products': handleOpenArtisanStore('studio'); break;
                 case 'sup_catalog': navigateTo('supplier_catalog'); break;
                 case 'sup_unified_materials': handleNavigateToUnifiedMaterials(); break;
                 case 'sup_storefront': setIsSupplierStoreModalOpen(true); break;

@@ -49,6 +49,10 @@ import {
   ArrowUp,
   ArrowDown,
   Globe,
+  ChevronDown,
+  Layers,
+  Save,
+  Sliders,
 } from 'lucide-react';
 import {
   addToCart,
@@ -59,6 +63,7 @@ import { getWorkshopCleanSlug, getWorkshopStoreUrl } from '../../utils/slugify';
 import { AlShamsBrandLogo, useLandingBrandAssets } from '../brand/BrandAssets';
 import {
   ArtisanStoreConfig,
+  StorefrontSectionId,
   getStoredArtisanStoreConfig,
   saveStoredArtisanStoreConfig,
   saveArtisanStoreConfigCloud,
@@ -66,6 +71,7 @@ import {
   seedArtisanSocialDefaults,
   DEFAULT_ARTISAN_STORY,
 } from '../../types/artisanStoreBuilder';
+import { compressImageFileToDataUrl } from '../../types/marketplaceBuilder';
 import { fetchMemberPersonalProfile } from '../../db/memberProfileService';
 import { SUPPORTED_CURRENCIES, getCurrencyInfo, toEgpAmount } from '../../lib/currency';
 import {
@@ -81,11 +87,14 @@ import {
   StorefrontThemeId,
   WORLD_STOREFRONT_THEMES_LIST,
   normalizeStorefrontThemeId,
+  resolveStorefrontTheme,
 } from '../../lib/storefrontThemes';
 import { DirectCatalogProductPage } from '../catalog/DirectCatalogProductModal';
 import { ProductVideoThumbnail } from '../common/ProductVideoThumbnail';
 import { getStoreProductStatus } from '../../lib/catalogStatus';
 import { MultilingualContentStudio } from '../common/MultilingualContentStudio';
+import { StoreVisualStudioCanvas } from './StoreVisualStudioCanvas';
+import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 
 interface TreasuryAccountOption {
   id: string;
@@ -93,7 +102,7 @@ interface TreasuryAccountOption {
   balance: number;
 }
 
-export type BuilderTabId = 'products' | 'appearance' | 'promotions' | 'languages' | 'orders' | 'qr';
+export type BuilderTabId = 'studio' | 'products' | 'appearance' | 'promotions' | 'languages' | 'orders' | 'qr';
 
 interface ArtisanStorefrontModalProps {
   isOpen: boolean;
@@ -112,7 +121,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
   onClose,
   profile,
   initialOrderId,
-  initialTab = 'products',
+  initialTab = 'studio',
   displayMode = 'page_store',
   onOpenOrdersPage,
   onOpenCalculatorForRecord,
@@ -126,7 +135,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
   const isInlinePage = displayMode === 'page_store' || displayMode === 'page_orders';
   const isOrdersOnlyPage = displayMode === 'page_orders';
   const [activeTab, setActiveTab] = useState<BuilderTabId>(
-    isOrdersOnlyPage || initialOrderId ? 'orders' : initialTab === 'orders' ? 'products' : initialTab
+    isOrdersOnlyPage || initialOrderId ? 'orders' : initialTab === 'orders' ? 'studio' : initialTab
   );
   const [products, setProducts] = useState<SavedProductRecord[]>([]);
   const [orders, setOrders] = useState<InvoiceRecord[]>([]);
@@ -141,6 +150,9 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
   const [savingConfig, setSavingConfig] = useState(false);
   const [isOwnerPreviewOpen, setIsOwnerPreviewOpen] = useState(false);
   const [previewThemeId, setPreviewThemeId] = useState<StorefrontThemeId | null>(null);
+  const [isStudioMenuOpen, setIsStudioMenuOpen] = useState(false);
+  const [isThemeStoreOpen, setIsThemeStoreOpen] = useState(false);
+  const [uploadingStudioCover, setUploadingStudioCover] = useState(false);
 
   // Products filtering & editing
   const [prodSearch, setProdSearch] = useState('');
@@ -1012,61 +1024,201 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
   }
 
   const activeCurrencyMeta = getCurrencyInfo(storeConfig.storeCurrency);
+  const activeTheme = resolveStorefrontTheme(
+    storeConfig.themePreset,
+    storeConfig.customThemeOverrides
+  );
   const pendingOrdersCount = orders.filter((o) =>
     ['pending', 'in_progress', 'packed'].includes(o.status || '')
   ).length;
+
+  const studioDockItems: Array<{
+    id: BuilderTabId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'studio', label: 'الواجهة', icon: Layers },
+    { id: 'appearance', label: 'المظهر', icon: Palette },
+    { id: 'products', label: 'الأصناف', icon: ShoppingBag },
+    { id: 'promotions', label: 'العروض', icon: Megaphone },
+    { id: 'languages', label: 'الهوية', icon: Globe },
+    { id: 'qr', label: 'المشاركة', icon: QrCode },
+  ];
 
   return (
     <div
       className={
         isInlinePage
-          ? 'w-full space-y-4 animate-in fade-in duration-200 text-right'
-          : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[#060B18]/75 backdrop-blur-sm animate-in fade-in duration-200'
+          ? 'w-full space-y-3 animate-in fade-in duration-200 text-right overscroll-x-none touch-pan-y'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-[#060B18]/75 backdrop-blur-sm animate-in fade-in duration-200 overscroll-x-none touch-pan-y'
       }
     >
       <div
         className={
           isInlinePage
-            ? 'bg-[#F2ECE1] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] w-full rounded-3xl border border-[#D4CCBC] dark:border-[#22355E] shadow-sm flex flex-col overflow-hidden text-right'
-            : 'bg-[#F2ECE1] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] w-full max-w-6xl max-h-[94vh] rounded-3xl border-2 border-[#D4CCBC] dark:border-[#EA580C]/45 shadow-2xl flex flex-col overflow-hidden text-right'
+            ? 'bg-[#F2ECE1] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] w-full rounded-3xl border border-[#D4CCBC] dark:border-[#22355E] shadow-sm flex flex-col overflow-hidden text-right relative'
+            : 'bg-[#F2ECE1] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] w-full max-w-6xl h-full sm:max-h-[94vh] sm:rounded-3xl border-0 sm:border-2 border-[#D4CCBC] dark:border-[#EA580C]/45 shadow-2xl flex flex-col overflow-hidden text-right relative'
         }
       >
-        {/* Ultra-Slim Compact Top Bar: Store Name + Sleek Inline "معاينة" Icon Button */}
+        {/* Ultra-Slim Unified Studio Top Bar: Store Name + Active Theme + Dropdown Menu */}
         {!isOrdersOnlyPage && (
-          <div className="px-4 sm:px-5 py-2.5 bg-[#F7F3EA] dark:bg-[#0D162E] border-b border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-between gap-2">
+          <div className="px-3 sm:px-5 py-2.5 bg-[#FFFDF8] dark:bg-[#0B1326] border-b border-[#D4CCBC] dark:border-[#1E2E52] flex items-center justify-between gap-2 relative z-30">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#E9E2D4] to-[#F5DFC6] dark:from-[#EA580C]/20 dark:to-[#F59E0B]/10 border border-[#EA580C]/35 text-[#C2410C] dark:text-amber-300 flex items-center justify-center shrink-0">
                 <Store className="w-4 h-4" />
               </div>
-              <div className="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h3 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-amber-300 truncate">
-                  متجر {profile.brandName || profile.artistName}
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate leading-tight">
+                  {profile.brandName || profile.artistName}
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setIsOwnerPreviewOpen(true)}
-                  title="معاينة المتجر العام كما يراه العميل"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#0C1427] dark:bg-[#132040] hover:bg-[#EA580C] text-[#FBBF24] hover:text-white border border-[#22355E] text-[11px] font-black transition cursor-pointer shrink-0 active:scale-95"
+                  onClick={() => {
+                    playTapSound();
+                    setIsThemeStoreOpen(true);
+                  }}
+                  className="text-[10px] font-bold text-[#EA580C] dark:text-amber-400 hover:underline truncate flex items-center gap-1 cursor-pointer max-w-full"
+                  title="اضغط لتغيير السمة من متجر السمات"
                 >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>معاينة</span>
+                  <Palette className="w-3 h-3 shrink-0" />
+                  <span className="truncate">السمة: {activeTheme.nameAr}</span>
                 </button>
-                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
-                  · مفعل ({products.length} منتج)
-                </span>
               </div>
             </div>
 
-            {!isInlinePage && (
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={onClose}
-                aria-label="إغلاق"
-                className="w-8 h-8 rounded-xl bg-[#E9E2D4] hover:bg-[#DFD7C6] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-[#334155] dark:text-[#CBD5E1] flex items-center justify-center transition cursor-pointer shrink-0"
+                onClick={() => {
+                  playTapSound();
+                  setIsOwnerPreviewOpen(true);
+                }}
+                title="معاينة المتجر العام"
+                className="h-8 px-2.5 rounded-xl bg-[#0C1427] dark:bg-[#132040] hover:bg-[#EA580C] text-[#FBBF24] hover:text-white border border-[#22355E] text-[11px] font-black inline-flex items-center gap-1 transition cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <Eye className="w-3.5 h-3.5" />
+                <span className="hidden xs:inline">معاينة</span>
               </button>
-            )}
+
+              <button
+                type="button"
+                disabled={savingConfig}
+                onClick={() => handleSaveStoreConfigCloud(storeConfig)}
+                title="حفظ ونشر تعديلات المتجر"
+                className="h-8 px-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{savingConfig ? 'حفظ...' : 'حفظ'}</span>
+              </button>
+
+              {/* Compact Top Dropdown Menu housing Theme Store & All Control Tools */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTapSound();
+                    setIsStudioMenuOpen((v) => !v);
+                  }}
+                  aria-label="قائمة أدوات الاستوديو"
+                  className={`h-8 px-2.5 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
+                    isStudioMenuOpen
+                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                      : 'bg-[#EFE9DC] dark:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
+                  }`}
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>الأدوات</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${
+                      isStudioMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {isStudioMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setIsStudioMenuOpen(false)}
+                    />
+                    <div className="absolute left-0 mt-1.5 w-64 rounded-2xl bg-[#FFFDF8] dark:bg-[#0B1326] border border-[#D4CCBC] dark:border-[#22355E] shadow-2xl p-2 z-50 space-y-1 text-right">
+                      <div className="px-2.5 py-2 rounded-xl bg-[#EFE9DC]/80 dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] mb-1">
+                        <span className="text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8] block">
+                          السمة المفعّلة لمتجرك
+                        </span>
+                        <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] block truncate">
+                          {activeTheme.nameAr}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsStudioMenuOpen(false);
+                          setIsThemeStoreOpen(true);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black flex items-center justify-between cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Palette className="w-4 h-4" />
+                          <span>متجر السمات ({WORLD_STOREFRONT_THEMES_LIST.length})</span>
+                        </span>
+                        <span className="text-[10px] opacity-90">تغيير</span>
+                      </button>
+
+                      <div className="h-px bg-[#D4CCBC] dark:bg-[#1E2E52] my-1" />
+
+                      {[
+                        { id: 'studio' as BuilderTabId, label: 'الواجهة والترتيب المباشر', icon: Layers, meta: 'سحب وإفلات' },
+                        { id: 'products' as BuilderTabId, label: 'المنتجات والأسعار', icon: ShoppingBag, meta: `${products.length}` },
+                        { id: 'appearance' as BuilderTabId, label: 'المظهر والغلاف والتواصل', icon: Palette, meta: activeTheme.nameAr },
+                        { id: 'promotions' as BuilderTabId, label: 'البانر وأكواد الخصم', icon: Megaphone, meta: `${storeConfig.coupons.length}` },
+                        { id: 'languages' as BuilderTabId, label: 'اللغات والشعار', icon: Globe, meta: `${(storeConfig.enabledLanguages || ['ar', 'en']).length}` },
+                        { id: 'qr' as BuilderTabId, label: 'رابط المتجر و QR', icon: QrCode, meta: 'مشاركة' },
+                      ].map((item) => {
+                        const ItemIcon = item.icon;
+                        const isCur = activeTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              playTapSound();
+                              setActiveTab(item.id);
+                              setIsStudioMenuOpen(false);
+                            }}
+                            className={`w-full px-2.5 py-2 rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition ${
+                              isCur
+                                ? 'bg-[#F5DFC6]/70 dark:bg-[#132040] text-[#C2410C] dark:text-amber-300 font-black'
+                                : 'hover:bg-[#EFE9DC] dark:hover:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA]'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <ItemIcon className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                            </span>
+                            <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] shrink-0 truncate max-w-[70px]">
+                              {item.meta}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {!isInlinePage && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="إغلاق"
+                  className="w-8 h-8 rounded-xl bg-[#E9E2D4] hover:bg-[#DFD7C6] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-[#334155] dark:text-[#CBD5E1] flex items-center justify-center transition cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -1077,88 +1229,139 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
           </div>
         )}
 
-        {/* Visible Store Control Button Grid (All 4 Tools Immediately Visible — Zero Hidden Horizontal Tabs!) */}
-        {!isOrdersOnlyPage && (
-          <div className="p-3 sm:p-4 bg-[#E9E2D4]/70 dark:bg-[#060B18] border-b border-[#D4CCBC] dark:border-[#22355E]">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-              {[
-                {
-                  id: 'products' as BuilderTabId,
-                  label: 'المنتجات والأسعار',
-                  meta: `${products.length} منتج`,
-                  icon: ShoppingBag,
-                },
-                {
-                  id: 'appearance' as BuilderTabId,
-                  label: 'المظهر والسمات',
-                  meta: `${WORLD_STOREFRONT_THEMES_LIST.length} سمة`,
-                  icon: Palette,
-                },
-                {
-                  id: 'promotions' as BuilderTabId,
-                  label: 'البانر والخصم',
-                  meta: `${storeConfig.coupons.length} كوبون`,
-                  icon: Megaphone,
-                },
-                {
-                  id: 'languages' as BuilderTabId,
-                  label: 'اللغات والشعار',
-                  meta: `${(storeConfig.enabledLanguages || ['ar', 'en']).length} لغة`,
-                  icon: Globe,
-                },
-                {
-                  id: 'qr' as BuilderTabId,
-                  label: 'رابط المتجر و QR',
-                  meta: 'مشاركة وطباعة',
-                  icon: QrCode,
-                },
-              ].map((btn) => {
-                const Icon = btn.icon;
-                const active = activeTab === btn.id;
-                return (
-                  <motion.button
-                    key={btn.id}
-                    whileTap={{ scale: 0.97 }}
-                    type="button"
-                    onClick={() => {
-                      playTapSound();
-                      setActiveTab(btn.id);
-                    }}
-                    className={`p-3 rounded-2xl border-2 text-right transition flex items-center gap-2.5 cursor-pointer ${
-                      active
-                        ? 'bg-[#EA580C] text-white border-[#EA580C] shadow-md'
-                        : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-                    }`}
-                  >
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                        active
-                          ? 'bg-white/20 text-white'
-                          : 'bg-[#E9E2D4] dark:bg-[#132040] text-[#EA580C] dark:text-amber-400'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="block text-xs font-black truncate">{btn.label}</span>
-                      <span
-                        className={`block text-[10px] font-bold truncate ${
-                          active ? 'text-white/85' : 'text-[#475569] dark:text-[#94A3B8]'
-                        }`}
-                      >
-                        {btn.meta}
-                      </span>
-                    </div>
-                  </motion.button>
-                );
-              })}
-            </div>
-          </div>
+        {/* TAB 0 (DEFAULT): Live Interactive Visual Studio Canvas */}
+        {activeTab === 'studio' && !isOrdersOnlyPage && (
+          <StoreVisualStudioCanvas
+            role="artisan"
+            storeName={profile.brandName || profile.artistName || 'متجري'}
+            storeLogo={
+              storeConfig.logoArUrl ||
+              (profile as any)?.logo_url ||
+              profile.logoUrl ||
+              profile.logoBase64
+            }
+            currencySymbol={activeCurrencyMeta.symbol}
+            themeId={normalizeStorefrontThemeId(storeConfig.themePreset)}
+            customOverrides={storeConfig.customThemeOverrides}
+            onChangeOverrides={(nextOv) => {
+              const next = { ...storeConfig, customThemeOverrides: nextOv };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            sectionOrder={
+              storeConfig.sectionOrder || [
+                'promo_banner',
+                'hero_header',
+                'products_grid',
+                'portfolio_gallery',
+                'contact_footer',
+              ]
+            }
+            hiddenSections={storeConfig.hiddenSections || []}
+            onChangeSectionOrder={(nextOrder) => {
+              const next = { ...storeConfig, sectionOrder: nextOrder };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            onToggleSectionVisibility={(secId: StorefrontSectionId) => {
+              const cur = storeConfig.hiddenSections || [];
+              const nextHidden = cur.includes(secId)
+                ? cur.filter((x) => x !== secId)
+                : [...cur, secId];
+              const next = { ...storeConfig, hiddenSections: nextHidden };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            layoutCols={storeConfig.layoutCols || 2}
+            onChangeLayoutCols={(cols) => {
+              const next = { ...storeConfig, layoutCols: cols };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            coverUrl={storeConfig.coverUrl}
+            uploadingCover={uploadingStudioCover}
+            onUploadCoverFile={async (file) => {
+              setUploadingStudioCover(true);
+              try {
+                const dataUrl = await compressImageFileToDataUrl(file, 1200, 0.78);
+                const next = { ...storeConfig, coverUrl: dataUrl, showCover: true };
+                setStoreConfig(next);
+                saveStoredArtisanStoreConfig(tenantId, next);
+                showNotice('تم تحديث صورة غلاف المتجر — اضغط «حفظ» للنشر السحابي');
+              } catch {
+                showNotice('تعذر قراءة الصورة');
+              } finally {
+                setUploadingStudioCover(false);
+              }
+            }}
+            onRemoveCover={() => {
+              const next = { ...storeConfig, coverUrl: '' };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            headline={storeConfig.welcomeMessage || ''}
+            onChangeHeadline={(val) => {
+              const next = { ...storeConfig, welcomeMessage: val, showWelcomeMessage: true };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            subtitle={storeConfig.artistStory || ''}
+            onChangeSubtitle={(val) => {
+              const next = { ...storeConfig, artistStory: val, showArtistStory: true };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            promoBannerText={storeConfig.promoBanner?.text}
+            promoBannerEnabled={storeConfig.promoBanner?.enabled}
+            items={filteredProducts.map((p) => {
+              const pricing = resolveProductOfferPricing(
+                p,
+                p.sizeVariants?.[0]?.label,
+                activeCurrencyMeta.code,
+                false
+              );
+              return {
+                id: p.id,
+                name: p.productName,
+                price: pricing.finalPrice,
+                category: p.category,
+                imageUrl: p.imageUrl,
+                isVisible: p.inStore !== false && p.isPublishedInStore !== false,
+              };
+            })}
+            onReorderItems={handleReorderProducts}
+            onMoveItemStep={handleMoveProductStep}
+            onEditItem={(id) => {
+              const found = products.find((x) => x.id === id);
+              if (found) setEditingProduct(found);
+            }}
+            onToggleItemVisibility={(id) => {
+              const found = products.find((x) => x.id === id);
+              if (found) handleToggleProductVisibility(found);
+            }}
+            onAddNewItem={() => {
+              setActiveTab('products');
+              setIsDirectAddOpen(true);
+            }}
+            galleryImages={(storeConfig.portfolioItems || [])
+              .map((g) => g.imageUrl)
+              .filter(Boolean)}
+            contactPhone={
+              storeConfig.socialLinks?.whatsapp ||
+              storeConfig.socialLinks?.phone ||
+              profile.phoneNumber
+            }
+            saving={savingConfig}
+            onSaveCloud={() => handleSaveStoreConfigCloud(storeConfig)}
+            onOpenThemeStore={() => setIsThemeStoreOpen(true)}
+            onOpenFullPreview={() => setIsOwnerPreviewOpen(true)}
+            onJumpToTab={(t) => setActiveTab(t as BuilderTabId)}
+          />
         )}
 
         {/* TAB 1: Products Studio, Currency, Sizes & Discounts */}
         {activeTab === 'products' && (
-          <div className="p-3 sm:p-5 flex-1 overflow-y-auto space-y-4">
+          <div className="p-3 sm:p-5 pb-24 flex-1 overflow-y-auto overscroll-x-none touch-pan-y space-y-4">
             {isDirectAddOpen ? (
               <DirectCatalogProductPage
                 isOpen={true}
@@ -1706,6 +1909,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
               setPreviewThemeId(id);
               setIsOwnerPreviewOpen(true);
             }}
+            onOpenThemeStore={() => setIsThemeStoreOpen(true)}
             onOpenPersonalProfile={onOpenPersonalProfile}
           />
         )}
@@ -1728,7 +1932,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
 
         {/* TAB 3.5: Languages & Bilingual Logo Studio (inside Store Settings gear) */}
         {activeTab === 'languages' && (
-          <div className="p-4 sm:p-5 flex-1 overflow-y-auto space-y-4">
+          <div className="p-4 sm:p-5 pb-24 flex-1 overflow-y-auto overscroll-x-none touch-pan-y space-y-4">
             <MultilingualContentStudio
               title="اللغات والشعار ثنائي اللغة لمتجرك"
               subtitle="أسعارك تُعرض تلقائياً بعملة بلدك وتتحول لعملة الزائر الدولي أوتوماتيكياً — تحكّم هنا في اللغات والشعار العربي/الإنجليزي"
@@ -2147,7 +2351,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
 
         {/* TAB 5: Store URL, QR Code & Marketing Poster */}
         {activeTab === 'qr' && (
-          <div className="p-4 sm:p-6 flex-1 overflow-y-auto flex flex-col items-center justify-center text-center space-y-5">
+          <div className="p-4 sm:p-6 pb-24 flex-1 overflow-y-auto overscroll-x-none touch-pan-y flex flex-col items-center justify-center text-center space-y-5">
             <div className="p-3 rounded-2xl bg-[#F7F3EA] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] flex flex-wrap items-center justify-center gap-2 max-w-xl w-full text-xs">
               <span className="font-black text-[#C2410C] dark:text-amber-300">رابط متجرك المباشر:</span>
               <span className="font-mono text-emerald-800 dark:text-emerald-300 text-[11px] bg-[#E9E2D4] dark:bg-[#060B18] px-2.5 py-1 rounded-lg truncate max-w-xs" dir="ltr">
@@ -2473,6 +2677,88 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
             </div>
           </div>
         )}
+
+        {/* Persistent Fixed Bottom Studio Dock (Seamless In-Studio Navigation — Zero Page Jumps) */}
+        {!isOrdersOnlyPage && (
+          <nav
+            aria-label="أدوات استوديو المتجر"
+            className="fixed bottom-0 inset-x-0 z-40 bg-[#FFFDF8]/95 dark:bg-[#0B1326]/95 backdrop-blur-md border-t border-[#D4CCBC] dark:border-[#1E2E52] px-1.5 pt-1.5 pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
+          >
+            <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1">
+              {studioDockItems.map((dock) => {
+                const DockIcon = dock.icon;
+                const isActive = activeTab === dock.id;
+                return (
+                  <button
+                    key={dock.id}
+                    type="button"
+                    onClick={() => {
+                      playTapSound();
+                      setActiveTab(dock.id);
+                    }}
+                    className={`py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
+                      isActive
+                        ? 'bg-[#EA580C] text-white shadow-xs'
+                        : 'text-[#475569] dark:text-[#94A3B8] hover:bg-[#EFE9DC] dark:hover:bg-[#132040]'
+                    }`}
+                  >
+                    <DockIcon className="w-4 h-4 shrink-0" />
+                    <span className="text-[10px] font-black leading-none whitespace-nowrap">
+                      {dock.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
+
+        {/* Full-Screen Unified Theme Store Modal */}
+        <UnifiedThemeStoreModal
+          isOpen={isThemeStoreOpen}
+          onClose={() => setIsThemeStoreOpen(false)}
+          activeThemeId={storeConfig.themePreset}
+          initialOverrides={storeConfig.customThemeOverrides}
+          storeName={profile.brandName || profile.artistName || 'متجري'}
+          storeLogo={
+            storeConfig.logoArUrl ||
+            (profile as any)?.logo_url ||
+            profile.logoUrl ||
+            profile.logoBase64
+          }
+          currencySymbol={activeCurrencyMeta.symbol}
+          previewProducts={products
+            .filter((p) => p.inStore !== false && p.isPublishedInStore !== false)
+            .slice(0, 8)
+            .map((p) => {
+              const pricing = resolveProductOfferPricing(
+                p,
+                p.sizeVariants?.[0]?.label,
+                activeCurrencyMeta.code,
+                false
+              );
+              return {
+                id: p.id,
+                title: p.productName,
+                subtitle: p.storeDescription || p.category || 'قطعة يدوية أصيلة',
+                category: p.category || 'منتجات الورشة',
+                price: pricing.finalPrice,
+                image: p.imageUrl || '/assets/theme-previews/ceramics-craft.jpg',
+              };
+            })}
+          audience="artisan"
+          onApplyTheme={async (chosenId, overrides) => {
+            const nextCfg: ArtisanStoreConfig = {
+              ...storeConfig,
+              themePreset: chosenId,
+              customThemeOverrides: overrides ?? storeConfig.customThemeOverrides,
+            };
+            setStoreConfig(nextCfg);
+            saveStoredArtisanStoreConfig(tenantId, nextCfg);
+            await handleSaveStoreConfigCloud(nextCfg);
+            setIsThemeStoreOpen(false);
+          }}
+        />
       </div>
     </div>
   );

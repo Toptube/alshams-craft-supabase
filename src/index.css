@@ -30,12 +30,31 @@
   }
 
   html, body, #root {
-    overflow-x: clip;
+    overflow-x: clip !important;
     max-width: 100%;
     width: 100%;
-    overscroll-behavior-x: none;
+    overscroll-behavior-x: none !important;
     overscroll-behavior-y: contain;
     touch-action: pan-y pinch-zoom;
+  }
+
+  /* Global Anti-Slip Lock across ALL fixed modals, theme previews, and scrollable views */
+  .fixed.inset-0,
+  main,
+  [class*="overflow-y-auto"] {
+    overscroll-behavior-x: none !important;
+    touch-action: pan-y;
+  }
+
+  /* Preserve intentional horizontal carousels & category strips */
+  .overflow-x-auto,
+  [data-allow-horizontal-swipe="true"] {
+    touch-action: pan-x pan-y !important;
+    overscroll-behavior-x: contain !important;
+  }
+
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
   }
 
   body {

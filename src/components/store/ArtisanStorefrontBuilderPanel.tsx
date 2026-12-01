@@ -34,8 +34,12 @@ import {
   User,
 } from 'lucide-react';
 import { ArtisanContactDisplayMode } from '../../types/artisanStoreBuilder';
-import { StorefrontThemeGrid } from './StorefrontThemeStudio';
-import { StorefrontThemeId } from '../../lib/storefrontThemes';
+import {
+  StorefrontThemeId,
+  WORLD_STOREFRONT_THEMES_LIST,
+  resolveStorefrontTheme,
+} from '../../lib/storefrontThemes';
+import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 import { StorePromoBannerDisplay } from './StorePromoBannerDisplay';
 
 interface ArtisanStorefrontBuilderPanelProps {
@@ -48,6 +52,7 @@ interface ArtisanStorefrontBuilderPanelProps {
   onSaveCloud: (next: ArtisanStoreConfig) => Promise<void> | void;
   onOpenPreview?: () => void;
   onPreviewTheme?: (themeId: StorefrontThemeId) => void;
+  onOpenThemeStore?: () => void;
   onOpenPersonalProfile?: () => void;
 }
 
@@ -61,9 +66,11 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
   onSaveCloud,
   onOpenPreview,
   onPreviewTheme,
+  onOpenThemeStore,
   onOpenPersonalProfile,
 }) => {
   const activeCurr = getCurrencyInfo(config.storeCurrency);
+  const activeTheme = resolveStorefrontTheme(config.themePreset, config.customThemeOverrides);
 
   // Portfolio uploader temp state
   const [portTitle, setPortTitle] = useState('');
@@ -188,15 +195,15 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
 
   if (mode === 'appearance') {
     return (
-      <div className="p-4 sm:p-5 flex-1 overflow-y-auto space-y-5 text-xs">
+      <div className="p-4 sm:p-5 pb-24 flex-1 overflow-y-auto overscroll-x-none touch-pan-y space-y-5 text-xs">
         {/* Action Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4CCBC] dark:border-[#22355E]">
           <div>
             <h4 className="font-black text-sm text-[#C2410C] dark:text-amber-300">
-              استوديو تصميم المتجر والهوية ومعرض الأعمال
+              المظهر والسمة والهوية ومعرض الأعمال
             </h4>
             <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1]">
-              اختر الثيم الخفيف، عدّل كل سطر وكلمة وأظهرها أو أخفها بضغطة واحدة
+              غيّر سمة متجرك من متجر السمات وعدّل غلافك وقصة ورشتك وروابط التواصل
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -207,7 +214,7 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
                 className="px-3.5 py-2 rounded-xl bg-[#0C1427] dark:bg-[#132040] text-[#FBBF24] border border-[#22355E] font-black flex items-center gap-1.5 cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>معاينة المتجر العام</span>
+                <span>معاينة المتجر</span>
               </button>
             )}
             <button
@@ -217,25 +224,42 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] text-white font-black flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{saving ? 'جاري الحفظ...' : 'حفظ تصميم المتجر ✓'}</span>
+              <span>{saving ? 'جاري الحفظ...' : 'حفظ التصميم ✓'}</span>
             </button>
           </div>
         </div>
 
-        {/* 1. World-Class Architectural Themes Grid with Live Store Preview */}
-        <div className="p-4 rounded-2xl bg-[#F7F3EA] dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E]">
-          <StorefrontThemeGrid
-            activeThemeId={config.themePreset}
-            audience="artisan"
-            onSelectTheme={(id) => onChange({ ...config, themePreset: id })}
-            onPreviewTheme={(id) => {
-              if (onPreviewTheme) onPreviewTheme(id);
-              else {
-                onChange({ ...config, themePreset: id });
-                onOpenPreview?.();
-              }
+        {/* 1. Active Theme Showcase + Full-Screen Theme Store Launcher */}
+        <div className="p-4 rounded-2xl bg-[#F7F3EA] dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-24 aspect-[16/10] rounded-xl overflow-hidden border border-[#D4CCBC] dark:border-[#22355E] shrink-0">
+              <ThemeArchitectureThumbnail theme={activeTheme} />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[10px] font-black text-[#EA580C] dark:text-amber-400 block">
+                السمة المختارة حالياً · {activeTheme.craftCategory}
+              </span>
+              <h5 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+                {activeTheme.nameAr}
+              </h5>
+              <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                {activeTheme.architectureTagAr} — يمكنك التبديل بين {WORLD_STOREFRONT_THEMES_LIST.length} سمة احترافية
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenThemeStore) onOpenThemeStore();
+              else if (onPreviewTheme) onPreviewTheme(activeTheme.id);
+              else onOpenPreview?.();
             }}
-          />
+            className="h-10 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 shadow-sm"
+          >
+            <Palette className="w-4 h-4" />
+            <span>فتح متجر السمات ({WORLD_STOREFRONT_THEMES_LIST.length})</span>
+          </button>
         </div>
 
         {/* 2. Cover Image Upload */}
@@ -700,7 +724,7 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
 
   // Promotions & Store Coupons Mode
   return (
-    <div className="p-4 sm:p-5 flex-1 overflow-y-auto space-y-5 text-xs">
+    <div className="p-4 sm:p-5 pb-24 flex-1 overflow-y-auto overscroll-x-none touch-pan-y space-y-5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4CCBC] dark:border-[#22355E]">
         <div>
           <h4 className="font-black text-sm text-[#C2410C] dark:text-amber-300">
