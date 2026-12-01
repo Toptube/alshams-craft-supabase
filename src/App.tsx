@@ -31,7 +31,7 @@ import {
   navigateCleanPath,
   buildAuthUrl,
 } from './lib/appRoutes';
-import { getCurrentSupplierFromSupabase } from './db/supplierService';
+import { getCurrentSupplierFromSupabase, updateSupplierStoreConfig } from './db/supplierService';
 import { getMainSectionForCraft } from './registry/craftsRegistry';
 import type { StructuredCalculatorExport } from './components/ai/FalconAIAgent';
 import type { ExecutiveTab } from './components/admin/AdminDashboard';
@@ -329,6 +329,11 @@ const LiveStorefrontStudioPage = lazy(() =>
     default: m.LiveStorefrontStudioPage,
   }))
 );
+const UnifiedThemeStoreModal = lazy(() =>
+  import('./components/themes/UnifiedThemeStoreModal').then((m) => ({
+    default: m.UnifiedThemeStoreModal,
+  }))
+);
 const SupplierErpHubView = lazy(() =>
   import('./components/supplier/SupplierErpHubView').then((m) => ({
     default: m.SupplierErpHubView,
@@ -387,7 +392,12 @@ const ViewFallback: React.FC = () => (
 import {
   getStoredArtisanStoreConfig,
   saveStoredArtisanStoreConfig,
+  saveArtisanStoreConfigCloud,
 } from './types/artisanStoreBuilder';
+import {
+  StorefrontThemeId,
+  normalizeStorefrontThemeId,
+} from './lib/storefrontThemes';
 
 // Icons for the sub-page navigation bar
 import { ArrowRight, ExternalLink, Home, ShoppingBag, Sparkles, X } from 'lucide-react';
@@ -628,6 +638,10 @@ export const App: React.FC = () => {
 
   const uiLayoutConfig = useUiLayoutConfig();
   const userSubscription = useUserSubscription(profile);
+
+  // Global Unified 74-Theme Store Modal (triggered from "منصتي" card, Supplier Home, or own storefront)
+  const [isGlobalThemeStoreOpen, setIsGlobalThemeStoreOpen] = useState<boolean>(false);
+  const [globalThemeStoreToast, setGlobalThemeStoreToast] = useState<string | null>(null);
   const [dismissedPackageOnboarding, setDismissedPackageOnboarding] = useState(false);
 
   // Navigation & View state (clean URL per page: /treasuries, /materials, /purchases, /family, etc.)
@@ -2250,6 +2264,61 @@ export const App: React.FC = () => {
   };
 
   const [activeRoute, setActiveRoute] = useState(parseAppRoute);
+
+  useEffect(() => {
+    const onOpenThemeStore = () => {
+      setActiveRoute((prev) => {
+        if (prev.type !== 'app') {
+          navigateCleanPath('/');
+          return { type: 'app' };
+        }
+        return prev;
+      });
+      setIsGlobalThemeStoreOpen(true);
+    };
+    window.addEventListener('alshams_open_theme_store', onOpenThemeStore);
+    return () => window.removeEventListener('alshams_open_theme_store', onOpenThemeStore);
+  }, []);
+
+  const applyStoreThemeFromGlobalModal = async (
+    nextThemeId: StorefrontThemeId,
+    options?: { openStudio?: boolean }
+  ) => {
+    if (!profile) return;
+    const isSup = (profile as any)?.accountRole === 'supplier';
+    try {
+      if (isSup) {
+        const cachedRaw = localStorage.getItem('alshams_supplier_profile');
+        let supObj: any = null;
+        try {
+          if (cachedRaw) supObj = JSON.parse(cachedRaw);
+        } catch {}
+        const nextStoreConfig = {
+          ...(supObj?.storeConfig || (profile as any)?.storeConfig || {}),
+          themePreset: nextThemeId,
+        };
+        const res = await updateSupplierStoreConfig(nextStoreConfig);
+        if (res.success && res.supplier) {
+          localStorage.setItem('alshams_supplier_profile', JSON.stringify(res.supplier));
+        }
+      } else {
+        const wid = profile.tenantId || profile.workshopId || profile.id || '';
+        const currentCfg = getStoredArtisanStoreConfig(wid);
+        const nextCfg = { ...currentCfg, themePreset: nextThemeId };
+        saveStoredArtisanStoreConfig(wid, nextCfg);
+        saveArtisanStoreConfigCloud(wid, nextCfg, profile.email).catch(() => {});
+      }
+      setGlobalThemeStoreToast('تم تفعيل السمة الجديدة على متجرك بنجاح ✨');
+      window.setTimeout(() => setGlobalThemeStoreToast(null), 3200);
+      if (options?.openStudio) {
+        setIsGlobalThemeStoreOpen(false);
+        navigateTo('my_store_studio');
+      }
+    } catch {
+      setGlobalThemeStoreToast('تم حفظ السمة محلياً بنجاح');
+      window.setTimeout(() => setGlobalThemeStoreToast(null), 2600);
+    }
+  };
 
   useEffect(() => {
     const handleRouteNav = () => {
@@ -4091,7 +4160,56 @@ export const App: React.FC = () => {
           profile={profile}
         />
       )}
+
+      {/* Global Unified 74-Theme Store Modal (Artisan / Supplier / Super Admin) */}
+      {isGlobalThemeStoreOpen && profile && (
+        <UnifiedThemeStoreModal
+          isOpen={isGlobalThemeStoreOpen}
+          onClose={() => setIsGlobalThemeStoreOpen(false)}
+          activeThemeId={normalizeStorefrontThemeId(
+            (profile as any)?.accountRole === 'supplier'
+              ? (() => {
+                  try {
+                    const raw = localStorage.getItem('alshams_supplier_profile');
+                    return raw ? JSON.parse(raw)?.storeConfig?.themePreset : undefined;
+                  } catch {
+                    return undefined;
+                  }
+                })()
+              : getStoredArtisanStoreConfig(profile.tenantId || profile.workshopId || profile.id || '').themePreset
+          )}
+          storeName={profile.brandName || profile.artistName || 'متجري'}
+          audience={(profile as any)?.accountRole === 'supplier' ? 'supplier' : 'artisan'}
+          isSuperAdmin={isUserAdmin(profile)}
+          adminEmail={profile.email}
+          onApplyTheme={(id) => {
+            applyStoreThemeFromGlobalModal(id);
+            setIsGlobalThemeStoreOpen(false);
+          }}
+          onPreviewTheme={(id) => {
+            applyStoreThemeFromGlobalModal(id, { openStudio: true });
+          }}
+          onOpenProStudio={(id) => {
+            if (id) {
+              applyStoreThemeFromGlobalModal(id, { openStudio: true });
+            } else {
+              setIsGlobalThemeStoreOpen(false);
+              navigateTo('my_store_studio');
+            }
+          }}
+        />
+      )}
       </Suspense>
+
+      {globalThemeStoreToast && (
+        <div
+          dir="rtl"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-2xl bg-[#0C1427] dark:bg-[#F7F3EA] text-[#F7F3EA] dark:text-[#0C1427] text-xs sm:text-sm font-black shadow-2xl border border-[#EA580C]/50 flex items-center gap-2 max-w-[92vw]"
+        >
+          <Sparkles className="w-4 h-4 text-[#FBBF24] dark:text-[#EA580C] shrink-0" />
+          <span className="truncate">{globalThemeStoreToast}</span>
+        </div>
+      )}
 
       {/* Offline / Online Status Banner */}
       <OfflineIndicator />

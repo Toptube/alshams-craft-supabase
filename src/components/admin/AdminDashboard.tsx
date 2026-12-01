@@ -30,10 +30,14 @@ import {
 import { getWorkshopCleanSlug } from '../../utils/slugify';
 import {
   MarketplaceBuilderConfig,
+  MarketThemePresetId,
   getStoredMarketBuilderConfig,
   saveStoredMarketBuilderConfig,
   isClientHiddenForWorkshop,
 } from '../../types/marketplaceBuilder';
+import { getStoredThemeGovernance } from '../../services/themeStoreGovernanceService';
+import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
+import { normalizeStorefrontThemeId } from '../../lib/storefrontThemes';
 import {
   ShieldAlert,
   RefreshCw,
@@ -296,6 +300,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [successNotice, setSuccessNotice] = useState('');
   const [realtimeToast, setRealtimeToast] = useState<string | null>(null);
+  const [isGlobalThemeStoreOpen, setIsGlobalThemeStoreOpen] = useState(false);
 
   const showError = (msg: string) => {
     setErrorMsg(msg);
@@ -1370,6 +1375,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
         featureFlags: getStoredFeatureFlags(),
         uiLayoutConfig: getStoredUiLayoutConfig(),
         subscriptionPackagesConfig: getStoredSubscriptionPackagesConfig(),
+        themeStoreGovernance: getStoredThemeGovernance(),
       };
       const res = await savePlatformSettingsCloud(payload, profile.email);
       if (!res.success) {
@@ -1399,6 +1405,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
         featureFlags: getStoredFeatureFlags(),
         uiLayoutConfig: getStoredUiLayoutConfig(),
         subscriptionPackagesConfig: getStoredSubscriptionPackagesConfig(),
+        themeStoreGovernance: getStoredThemeGovernance(),
       };
       const res = await savePlatformSettingsCloud(payload, profile.email);
       if (!res.success) {
@@ -2484,6 +2491,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
             setLandingCmsInitialTab('design_injector');
             handleNavigatePage('landing_cms');
           }}
+          onOpenThemeStoreGovernance={() => setIsGlobalThemeStoreOpen(true)}
           syncingMaterialsToDb={syncingMaterialsToDb}
           onSyncUnifiedMaterialsToDb={handleSyncUnifiedMaterialsToDb}
         />
@@ -2566,6 +2574,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
                 featureFlags: getStoredFeatureFlags(),
                 uiLayoutConfig: getStoredUiLayoutConfig(),
                 subscriptionPackagesConfig: getStoredSubscriptionPackagesConfig(),
+                themeStoreGovernance: getStoredThemeGovernance(),
               },
               profile.email
             ).catch(() => {});
@@ -3078,6 +3087,33 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
           />
         </Suspense>
       )}
+
+      {/* Super Admin Global Theme Store Governance Console (74 Themes: Show/Hide, Feature & Apply to Markets) */}
+      <UnifiedThemeStoreModal
+        isOpen={isGlobalThemeStoreOpen}
+        onClose={() => setIsGlobalThemeStoreOpen(false)}
+        activeThemeId={normalizeStorefrontThemeId(getStoredMarketBuilderConfig().themePreset)}
+        storeName="منظومة الشمساوية — الإدارة العليا"
+        audience="admin_governance"
+        isSuperAdmin={true}
+        adminEmail={profile.email}
+        onApplyToCentralMarket={async (id) => {
+          const cur = getStoredMarketBuilderConfig();
+          await handleSaveMarketControlSettings({
+            ...cur,
+            themePreset: id as MarketThemePresetId,
+            updatedAt: new Date().toISOString(),
+          });
+        }}
+        onApplyToSuppliersMarket={async (id) => {
+          const cur = getStoredSuppliersMarketBuilderConfig();
+          await handleSaveSuppliersMarketControlSettings({
+            ...cur,
+            themePreset: id as MarketThemePresetId,
+            updatedAt: new Date().toISOString(),
+          });
+        }}
+      />
     </div>
   );
 };

@@ -2,6 +2,7 @@ import { MainSectionId } from '../registry/craftsRegistry';
 import { UserProfile, Gender } from './index';
 import { ArtisanStorePromoBanner, ProductDiscountConfig, StorefrontSectionId } from './artisanStoreBuilder';
 import { MarketCouponConfig } from './marketplaceBuilder';
+import { StoreThemeOverrides, StorefrontThemeId } from '../lib/storefrontThemes';
 import { PublicLocaleCode } from '../lib/publicLocale';
 
 export type SupplierBusinessType = 'online' | 'shop' | 'factory';
@@ -29,21 +30,8 @@ export interface SupplierStoreCoupon {
 export interface SupplierStoreConfig {
   tagline?: string;
   description?: string;
-  themePreset?:
-    | 'shams_sand'
-    | 'royal_navy'
-    | 'emerald_linen'
-    | 'rose_clay'
-    | 'midnight_gallery'
-    | 'clean_alabaster'
-    | 'arch_boutique'
-    | 'bento_studio'
-    | 'cinema_lookbook'
-    | 'pop_atelier'
-    | 'warm_atelier'
-    | 'deep_navy'
-    | 'emerald_craft'
-    | 'minimal_stone';
+  themePreset?: StorefrontThemeId;
+  customThemeOverrides?: StoreThemeOverrides;
   whatsappNumber?: string;
   instagramUrl?: string;
   facebookUrl?: string;

@@ -18,6 +18,7 @@ import {
   Scale,
   Tag,
   Ticket,
+  Palette,
 } from 'lucide-react';
 import {
   WishlistItem,
@@ -61,6 +62,7 @@ import {
 import { MemberPersonalProfileView } from '../profile/MemberPersonalProfileView';
 import { playButtonClickSound, playErrorSound, playSuccessSound } from '../../lib/sounds';
 import { resolveStorefrontTheme, StorefrontThemeId } from '../../lib/storefrontThemes';
+import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
 import { ProductVideoThumbnail } from '../common/ProductVideoThumbnail';
 import { ProductMediaCarousel } from '../common/ProductMediaCarousel';
 import { StorePromoBannerDisplay } from '../store/StorePromoBannerDisplay';
@@ -621,10 +623,30 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
     return supplier;
   }, [supplier, localSupplierOverride, profile, slug]);
 
+  useEffect(() => {
+    ensureThemeFontsLoaded();
+  }, []);
+
   const themeSpec = useMemo(
-    () => resolveStorefrontTheme(previewThemeOverride || effectiveSupplier?.storeConfig?.themePreset),
-    [previewThemeOverride, effectiveSupplier?.storeConfig?.themePreset]
+    () =>
+      resolveStorefrontTheme(
+        previewThemeOverride || effectiveSupplier?.storeConfig?.themePreset,
+        effectiveSupplier?.storeConfig?.customThemeOverrides
+      ),
+    [
+      previewThemeOverride,
+      effectiveSupplier?.storeConfig?.themePreset,
+      effectiveSupplier?.storeConfig?.customThemeOverrides,
+    ]
   );
+
+  const isViewingOwnSupplierStore = useMemo(() => {
+    if (isOwnerPreview) return true;
+    if (!profile || !effectiveSupplier) return false;
+    const isSupRole = (profile as any)?.accountRole === 'supplier';
+    const mySupId = (profile as any)?.supplierId || profile.id;
+    return Boolean(isSupRole && mySupId && effectiveSupplier.id === mySupId);
+  }, [isOwnerPreview, profile, effectiveSupplier]);
   const { locale, setLocale, dir, isRtl, t } = usePublicLocale(
     effectiveSupplier?.storeConfig?.enabledLanguages,
     effectiveSupplier?.storeConfig?.defaultLanguage || 'ar'
@@ -755,7 +777,11 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
 
   return (
     <div
-      style={{ backgroundColor: themeSpec.pageBg, color: themeSpec.inkColor }}
+      style={{
+        backgroundColor: themeSpec.pageBg,
+        color: themeSpec.inkColor,
+        fontFamily: buildThemeFontFamily(themeSpec.bodyFont),
+      }}
       className="min-h-screen pb-20 transition-colors duration-300"
       dir={dir}
     >
@@ -823,6 +849,21 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
               onChangeCurrency={(c) => setDisplayCurrency(saveStoredCustomerDisplayCurrency(c))}
               compact
             />
+
+            {isViewingOwnSupplierStore && (
+              <button
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('alshams_open_theme_store', { detail: { audience: 'supplier' } }));
+                }}
+                style={accentBtnStyle}
+                className={`h-8 sm:h-9 px-2.5 sm:px-3 ${themeSpec.buttonRadiusClass} text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer shrink-0 hover:opacity-90`}
+                title="تغيير سمة متجرك من متجر السمات (74 سمة)"
+              >
+                <Palette className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">متجر السمات</span>
+              </button>
+            )}
 
             <button
               type="button"

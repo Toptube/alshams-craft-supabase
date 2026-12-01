@@ -26,9 +26,11 @@ import { AlShamsBrandIcon } from '../brand/BrandAssets';
 import { playSuccessSound, playAlertSound } from '../../lib/sounds';
 import {
   MarketplaceBuilderConfig,
-  MARKET_THEME_PRESETS,
+  resolveMarketThemePreset,
   getStoredMarketBuilderConfig,
 } from '../../types/marketplaceBuilder';
+import { resolveStorefrontTheme } from '../../lib/storefrontThemes';
+import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
 import { resolveProductOfferPricing } from '../../types/artisanStoreBuilder';
 import {
   SUPPORTED_CURRENCIES,
@@ -218,12 +220,23 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     return () => obs.disconnect();
   }, []);
 
+  useEffect(() => {
+    ensureThemeFontsLoaded();
+  }, []);
+
   const themeMeta = useMemo(
-    () => MARKET_THEME_PRESETS[builderConfig.themePreset || 'shams_sand'] || MARKET_THEME_PRESETS.shams_sand,
-    [builderConfig.themePreset]
+    () => resolveMarketThemePreset(builderConfig.themePreset, builderConfig.customThemeOverrides),
+    [builderConfig.themePreset, builderConfig.customThemeOverrides]
   );
 
-  const isCustomTheme = (builderConfig.themePreset || 'shams_sand') !== 'shams_sand';
+  const resolvedThemeSpec = useMemo(
+    () => resolveStorefrontTheme(builderConfig.themePreset, builderConfig.customThemeOverrides),
+    [builderConfig.themePreset, builderConfig.customThemeOverrides]
+  );
+
+  const isCustomTheme =
+    (builderConfig.themePreset || 'shams_sand') !== 'shams_sand' ||
+    Boolean(builderConfig.customThemeOverrides && Object.keys(builderConfig.customThemeOverrides).length > 0);
 
   const activeDecorCategories = useMemo(() => {
     const configured = (builderConfig.decorCategoriesOrder || []).filter((c) => c.visible !== false);
@@ -250,9 +263,10 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   // 1. Decor Horizontal Category Tabs
   const [selectedDecorCategory, setSelectedDecorCategory] = useState<string>('all');
 
-  // 2. Linked Multi-Select Dropdowns: القسم (Main Sections) -> الحرفة (Sub-Crafts)
+  // 2. Linked Multi-Select Dropdowns: القسم (Main Sections) -> الحرفة (Sub-Crafts) -> نوع القطعة (Sub-Category)
   const [selectedMainSections, setSelectedMainSections] = useState<string[]>([]);
   const [selectedSubCrafts, setSelectedSubCrafts] = useState<string[]>([]);
+  const [selectedSubCategory, setSelectedSubCategory] = useState<string>('all');
   const [openDropdown, setOpenDropdown] = useState<'section' | 'craft' | null>(null);
   const filterAreaRef = useRef<HTMLDivElement>(null);
   const catalogSectionRef = useRef<HTMLElement>(null);
@@ -426,10 +440,33 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     }
   }, [selectedMainSections, availableSubCrafts, selectedSubCrafts]);
 
+  const availableSubCategories = useMemo(() => {
+    if (selectedSubCrafts.length === 0) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    selectedSubCrafts.forEach((cid) => {
+      const def = SUB_CRAFTS_REGISTRY.find((c) => c.id === cid);
+      (def?.sampleCategories || []).forEach((item) => {
+        if (!seen.has(item)) {
+          seen.add(item);
+          out.push(item);
+        }
+      });
+    });
+    return out;
+  }, [selectedSubCrafts]);
+
+  useEffect(() => {
+    if (selectedSubCategory !== 'all' && !availableSubCategories.includes(selectedSubCategory)) {
+      setSelectedSubCategory('all');
+    }
+  }, [availableSubCategories, selectedSubCategory]);
+
   const toggleMainSection = (sectionId: string) => {
     if (sectionId === 'all') {
       setSelectedMainSections([]);
       setSelectedSubCrafts([]);
+      setSelectedSubCategory('all');
       return;
     }
     setSelectedMainSections((prev) =>
@@ -440,6 +477,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   const toggleSubCraft = (craftId: string) => {
     if (craftId === 'all') {
       setSelectedSubCrafts([]);
+      setSelectedSubCategory('all');
       return;
     }
     setSelectedSubCrafts((prev) =>
@@ -668,7 +706,15 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           directSectionMatch || sectionCrafts.some((c) => matchesSubCraft(p, c.id));
       }
 
-      return matchSearch && matchDecor && matchTaxonomy;
+      // 4. Level-3 Sub-Category refinement (e.g. كوشن / رانر / جدارية within Macrame)
+      let matchSubCat = true;
+      if (selectedSubCategory !== 'all') {
+        const subNeedle = selectedSubCategory.toLowerCase();
+        const fullText = `${p.productName || ''} ${p.category || ''} ${p.craftName || ''} ${p.storeDescription || ''}`.toLowerCase();
+        matchSubCat = fullText.includes(subNeedle) || subNeedle.split(/\s+/).some((w) => w.length >= 3 && fullText.includes(w));
+      }
+
+      return matchSearch && matchDecor && matchTaxonomy && matchSubCat;
     });
 
     const activeSort = shamousaFilter?.sortBy || sortBy;
@@ -683,13 +729,14 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       );
     }
     return filtered;
-  }, [products, searchQuery, selectedDecorCategory, selectedMainSections, selectedSubCrafts, sortBy, isSuperAdmin, shamousaFilter]);
+  }, [products, searchQuery, selectedDecorCategory, selectedMainSections, selectedSubCrafts, selectedSubCategory, sortBy, isSuperAdmin, shamousaFilter]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     selectedDecorCategory !== 'all' ||
     selectedMainSections.length > 0 ||
     selectedSubCrafts.length > 0 ||
+    selectedSubCategory !== 'all' ||
     shamousaFilter !== null;
 
   const resetAllFilters = () => {
@@ -697,6 +744,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     setSelectedDecorCategory('all');
     setSelectedMainSections([]);
     setSelectedSubCrafts([]);
+    setSelectedSubCategory('all');
     setSortBy('featured');
     setShamousaFilter(null);
     setShamousaShippingHint(null);
@@ -1145,14 +1193,16 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     );
   };
 
-  const containerStyle: React.CSSProperties | undefined = isCustomTheme || builderConfig.marketBgColor
-    ? {
-        backgroundColor:
-          builderConfig.marketBgColor ||
-          (isDarkTheme ? themeMeta.pageBgDark : themeMeta.pageBgLight),
-        color: isDarkTheme ? themeMeta.inkDark : themeMeta.inkLight,
-      }
-    : undefined;
+  const containerStyle: React.CSSProperties | undefined =
+    isCustomTheme || builderConfig.marketBgColor
+      ? {
+          backgroundColor:
+            builderConfig.marketBgColor ||
+            (isDarkTheme ? themeMeta.pageBgDark : themeMeta.pageBgLight),
+          color: isDarkTheme ? themeMeta.inkDark : themeMeta.inkLight,
+          fontFamily: buildThemeFontFamily(resolvedThemeSpec.bodyFont),
+        }
+      : undefined;
 
   const headerStyle: React.CSSProperties | undefined = isCustomTheme
     ? {
@@ -1715,6 +1765,43 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               </button>
             )}
           </div>
+
+          {/* Level 3 Sub-Categories Strip (e.g. كوشن / رانر / جدارية when craft is selected) */}
+          {availableSubCategories.length > 0 && (
+            <div className="w-full flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none pt-1">
+              <span className="text-[11px] font-black text-[#64748B] dark:text-[#94A3B8] shrink-0">
+                نوع القطعة:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedSubCategory('all')}
+                className={`px-3 py-1 rounded-lg text-[11px] font-black whitespace-nowrap border transition cursor-pointer shrink-0 ${
+                  selectedSubCategory === 'all'
+                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                    : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#334155] dark:text-[#CBD5E1] border-[#D4CCBC] dark:border-[#22355E]'
+                }`}
+              >
+                الكل
+              </button>
+              {availableSubCategories.map((sub) => {
+                const active = selectedSubCategory === sub;
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    onClick={() => setSelectedSubCategory(active ? 'all' : sub)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap border transition cursor-pointer shrink-0 ${
+                      active
+                        ? 'bg-[#0C1427] text-[#FBBF24] border-[#0C1427] dark:bg-[#EA580C] dark:text-white dark:border-[#EA580C]'
+                        : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#334155] dark:text-[#CBD5E1] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]/60'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Currency Display Switcher & Sort Selector */}
           <div className="flex items-center justify-end gap-2 shrink-0 flex-wrap">

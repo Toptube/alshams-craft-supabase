@@ -1,11 +1,20 @@
-import React from 'react';
-import { Check, Eye, Sparkles, X, Palette } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Eye, Sparkles, X, Palette, Search, Sun, Moon, Layers } from 'lucide-react';
 import {
   StorefrontThemeId,
   StorefrontThemeSpec,
+  UNIFIED_THEME_CATEGORIES,
   WORLD_STOREFRONT_THEME_LIST,
   normalizeStorefrontThemeId,
 } from '../../lib/storefrontThemes';
+import { ensureThemeFontsLoaded, buildThemeFontFamily } from '../../lib/themeFonts';
+import {
+  THEME_GOVERNANCE_UPDATED_EVENT,
+  ThemeStoreGovernanceConfig,
+  getStoredThemeGovernance,
+  getVisibleStorefrontThemes,
+  syncThemeGovernanceFromCloud,
+} from '../../services/themeStoreGovernanceService';
 
 interface StorefrontThemeGridProps {
   activeThemeId?: string | null;
@@ -15,8 +24,8 @@ interface StorefrontThemeGridProps {
 }
 
 /**
- * شبكة اختيار السمات العالمية الـ 10 (تخطيطات وأشكال معمارية مختلفة فعلياً)
- * مع معاينة معمارية مصغّرة توضح شكل الأقواس / البنتو / العرض الجانبي / البولارويد قبل الاعتماد.
+ * شبكة اختيار السمات الموحدة (74 سمة تفاعلية: 10 سمات أصلية + 64 سمة تايجوس)
+ * تحترم تلقائياً إعدادات الإظهار والإخفاء من السوبر أدمن، مع بحث وتصنيف ومعاينة فورية.
  */
 export const StorefrontThemeGrid: React.FC<StorefrontThemeGridProps> = ({
   activeThemeId,
@@ -25,6 +34,44 @@ export const StorefrontThemeGrid: React.FC<StorefrontThemeGridProps> = ({
   audience = 'artisan',
 }) => {
   const currentId = normalizeStorefrontThemeId(activeThemeId);
+  const [governance, setGovernance] = useState<ThemeStoreGovernanceConfig>(() =>
+    getStoredThemeGovernance()
+  );
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('الكل');
+  const [tone, setTone] = useState<'all' | 'light' | 'dark'>('all');
+
+  useEffect(() => {
+    ensureThemeFontsLoaded();
+    syncThemeGovernanceFromCloud()
+      .then((cfg) => setGovernance(cfg))
+      .catch(() => {});
+    const onUpdated = (e: any) => {
+      if (e?.detail) setGovernance(e.detail);
+      else setGovernance(getStoredThemeGovernance());
+    };
+    window.addEventListener(THEME_GOVERNANCE_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(THEME_GOVERNANCE_UPDATED_EVENT, onUpdated);
+  }, []);
+
+  const visibleThemes = useMemo(
+    () => getVisibleStorefrontThemes(governance, { alwaysIncludeId: currentId }),
+    [governance, currentId]
+  );
+
+  const filteredThemes = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return visibleThemes.filter((t) => {
+      if (tone === 'dark' && !t.isDarkTheme) return false;
+      if (tone === 'light' && t.isDarkTheme) return false;
+      if (category !== 'الكل' && t.craftCategory !== category) return false;
+      if (q) {
+        const hay = `${t.nameAr} ${t.englishSignature} ${t.craftCategory} ${t.taglineAr} ${t.architectureTagAr}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [visibleThemes, search, category, tone]);
 
   return (
     <div className="space-y-3" dir="rtl">
@@ -32,7 +79,7 @@ export const StorefrontThemeGrid: React.FC<StorefrontThemeGridProps> = ({
         <div className="flex items-center gap-2">
           <Palette className="w-4 h-4 text-[#EA580C]" />
           <h5 className="font-black text-xs sm:text-sm text-[#0C1427] dark:text-[#F7F3EA]">
-            سمات المتجر المعمارية العالمية ({WORLD_STOREFRONT_THEME_LIST.length} أشكال وتخطيطات تفاعلية)
+            متجر سمات المتجر ({visibleThemes.length} سمة تفاعلية متاحة)
           </h5>
         </div>
         <span className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8]">
@@ -40,8 +87,63 @@ export const StorefrontThemeGrid: React.FC<StorefrontThemeGridProps> = ({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {WORLD_STOREFRONT_THEME_LIST.map((theme) => {
+      {/* Quick Search & Tone Filters */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[180px]">
+          <Search className="w-3.5 h-3.5 text-[#64748B] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="ابحث باسم السمة أو الحرفة (مكرمية، خزف، جلود، بنتو، أخميم...)"
+            className="w-full pr-8 pl-3 py-1.5 rounded-xl bg-white dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold text-[#0C1427] dark:text-[#F7F3EA] focus:outline-none focus:border-[#EA580C]"
+          />
+        </div>
+        <div className="inline-flex items-center p-0.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
+          {(
+            [
+              { id: 'all', label: 'الكل', icon: Layers },
+              { id: 'light', label: 'فاتح', icon: Sun },
+              { id: 'dark', label: 'داكن', icon: Moon },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setTone(m.id)}
+              className={`px-2 py-1 rounded-lg text-[10px] font-black inline-flex items-center gap-1 cursor-pointer ${
+                tone === m.id
+                  ? 'bg-[#0C1427] text-[#FBBF24] dark:bg-[#EA580C] dark:text-white'
+                  : 'text-[#475569] dark:text-[#CBD5E1]'
+              }`}
+            >
+              <m.icon className="w-3 h-3" />
+              <span>{m.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Category Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+        {UNIFIED_THEME_CATEGORIES.map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            onClick={() => setCategory(cat)}
+            className={`px-2.5 py-1 rounded-xl text-[10px] font-black whitespace-nowrap border transition cursor-pointer shrink-0 ${
+              category === cat
+                ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                : 'bg-white dark:bg-[#132040] text-[#334155] dark:text-[#CBD5E1] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
+            }`}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[62vh] overflow-y-auto pl-1">
+        {filteredThemes.map((theme) => {
           const isActive = theme.id === currentId;
           return (
             <ThemePreviewCard
@@ -88,10 +190,13 @@ const ThemePreviewCard: React.FC<{
         type="button"
         onClick={onPreview}
         className="w-full text-right p-3 transition-transform cursor-pointer group"
-        style={{ backgroundColor: theme.pageBg, color: theme.inkColor }}
+        style={{
+          backgroundColor: theme.pageBg,
+          color: theme.inkColor,
+          fontFamily: buildThemeFontFamily(theme.bodyFont),
+        }}
         title={`معاينة سمة ${theme.nameAr} على متجرك الحقيقي`}
       >
-        {/* Kinetic Ticker bar for Pop Atelier */}
         {theme.showKineticTicker && (
           <div
             className="mb-1.5 px-2 py-0.5 text-[7px] font-black text-center rounded-md truncate"
@@ -111,15 +216,20 @@ const ThemePreviewCard: React.FC<{
             boxShadow: isPolaroid ? '2px 2px 0px #18181B' : undefined,
           }}
         >
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className={`w-3 h-3 inline-block ${isArch || isPolaroid ? 'rounded-full' : 'rounded-sm'}`}
+              className={`w-3 h-3 inline-block shrink-0 ${isArch || isPolaroid ? 'rounded-full' : 'rounded-sm'}`}
               style={{ backgroundColor: theme.accentBg }}
             />
-            <span className="text-[9px] font-black opacity-90 truncate max-w-[110px]">{theme.nameAr}</span>
+            <span
+              className="text-[9px] font-black opacity-90 truncate max-w-[115px]"
+              style={{ fontFamily: buildThemeFontFamily(theme.displayFont) }}
+            >
+              {theme.nameAr}
+            </span>
           </div>
           <span
-            className="px-1.5 py-0.5 text-[8px] font-black"
+            className="px-1.5 py-0.5 text-[8px] font-black shrink-0"
             style={{
               backgroundColor: theme.accentBg,
               color: theme.accentInk,
@@ -130,7 +240,7 @@ const ThemePreviewCard: React.FC<{
           </span>
         </div>
 
-        {/* Mini Hero Section — Distinct Architecture */}
+        {/* Mini Hero Section */}
         {isBento ? (
           <div className="grid grid-cols-3 gap-1.5 mb-2">
             <div
@@ -168,7 +278,7 @@ const ThemePreviewCard: React.FC<{
               />
             )}
             <span
-              className="text-[8px] font-bold tracking-wider"
+              className="text-[8px] font-bold tracking-wider truncate max-w-full"
               style={{ color: theme.accentText }}
             >
               {theme.architectureTagAr}
@@ -177,24 +287,10 @@ const ThemePreviewCard: React.FC<{
               className="h-1.5 w-24 rounded-full"
               style={{ backgroundColor: theme.inkColor, opacity: 0.85 }}
             />
-            {isArch && (
-              <div className="flex items-center gap-1 pt-0.5">
-                {[0, 1, 2, 3].map((dot) => (
-                  <span
-                    key={dot}
-                    className="w-3 h-3 rounded-full border"
-                    style={{
-                      backgroundColor: dot === 0 ? theme.accentBg : theme.surfaceBg,
-                      borderColor: theme.borderColor,
-                    }}
-                  />
-                ))}
-              </div>
-            )}
           </div>
         )}
 
-        {/* Mini Product Layout Preview — Distinct Geometry per Engine */}
+        {/* Mini Product Layout Preview */}
         {isHorizontal ? (
           <div className="space-y-1.5">
             {[0, 1].map((idx) => (
@@ -214,29 +310,6 @@ const ThemePreviewCard: React.FC<{
                     <span className="h-2.5 w-8 rounded-md" style={{ backgroundColor: theme.accentBg }} />
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        ) : isBento ? (
-          <div className="grid grid-cols-2 gap-1.5">
-            <div
-              className="col-span-2 flex items-center gap-2 p-1.5 border rounded-xl"
-              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
-            >
-              <div className="w-12 h-8 rounded-lg shrink-0" style={{ backgroundColor: theme.softBg }} />
-              <div className="flex-1 space-y-1">
-                <div className="h-1.5 w-20 rounded-full" style={{ backgroundColor: theme.inkColor, opacity: 0.8 }} />
-                <span className="inline-block h-2 w-10 rounded-full" style={{ backgroundColor: theme.accentBg }} />
-              </div>
-            </div>
-            {[0, 1].map((idx) => (
-              <div
-                key={idx}
-                className="p-1.5 border rounded-xl space-y-1"
-                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
-              >
-                <div className="h-5 rounded-lg" style={{ backgroundColor: theme.softBg }} />
-                <div className="h-1 w-10 rounded-full" style={{ backgroundColor: theme.inkColor, opacity: 0.7 }} />
               </div>
             ))}
           </div>
@@ -272,10 +345,7 @@ const ThemePreviewCard: React.FC<{
                     style={{ backgroundColor: theme.inkColor, opacity: 0.75 }}
                   />
                   <div className="flex items-center justify-between gap-1">
-                    <span
-                      className="text-[8px] font-mono font-black"
-                      style={{ color: theme.priceColor }}
-                    >
+                    <span className="text-[8px] font-mono font-black" style={{ color: theme.priceColor }}>
                       450
                     </span>
                     <span
@@ -307,14 +377,11 @@ const ThemePreviewCard: React.FC<{
               </span>
             )}
           </div>
-          <p className="text-[10px] font-black text-[#C2410C] dark:text-[#FBBF24]">
-            الشكل المعماري: {theme.architectureTagAr}
+          <p className="text-[10px] font-black text-[#C2410C] dark:text-[#FBBF24] truncate">
+            {theme.craftCategory} · {theme.architectureTagAr}
           </p>
           <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug line-clamp-2">
             {theme.taglineAr}
-          </p>
-          <p className="text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8]">
-            مناسبة لـ: {theme.bestForAr}
           </p>
         </div>
 
@@ -354,7 +421,7 @@ interface ThemePreviewDecisionBarProps {
 
 /**
  * شريط اتخاذ القرار العلوي أثناء المعاينة الحية للمتجر الحقيقي:
- * يسمح بالتبديل الفوري بين الـ 10 سمات العالمية ثم الضغط على "موافق — اعتمد السمة".
+ * يسمح بالتبديل الفوري بين جميع السمات المتاحة ثم الضغط على "موافق — اعتمد السمة".
  */
 export const ThemePreviewDecisionBar: React.FC<ThemePreviewDecisionBarProps> = ({
   previewThemeId,
@@ -364,6 +431,11 @@ export const ThemePreviewDecisionBar: React.FC<ThemePreviewDecisionBarProps> = (
   onConfirmApply,
   onCancel,
 }) => {
+  const governance = useMemo(() => getStoredThemeGovernance(), []);
+  const visibleThemes = useMemo(
+    () => getVisibleStorefrontThemes(governance, { alwaysIncludeId: previewThemeId }),
+    [governance, previewThemeId]
+  );
   const currentTheme = WORLD_STOREFRONT_THEME_LIST.find((t) => t.id === previewThemeId);
 
   return (
@@ -381,38 +453,50 @@ export const ThemePreviewDecisionBar: React.FC<ThemePreviewDecisionBarProps> = (
               معاينة حية: <span className="text-[#FBBF24]">{currentTheme?.nameAr}</span>
             </p>
             <p className="text-[10px] text-[#94A3B8] truncate">
-              {currentTheme?.architectureTagAr} · جرّب أي شكل تحت ولما يعجبك اضغط «موافق»
+              {currentTheme?.architectureTagAr} · جرّب أي سمة من القائمة ولما تعجبك اضغط «موافق»
             </p>
           </div>
         </div>
 
-        {/* Instant 10-Theme Switcher Strip */}
-        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5">
-          {WORLD_STOREFRONT_THEME_LIST.map((t) => {
-            const active = t.id === previewThemeId;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => onChangePreviewTheme(t.id)}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition flex items-center gap-1.5 shrink-0 cursor-pointer border ${
-                  active
-                    ? 'bg-[#FBBF24] text-[#0C1427] border-[#FBBF24]'
-                    : 'bg-[#132040] text-[#E2E8F0] border-[#22355E] hover:border-[#FBBF24]/60'
-                }`}
-              >
-                <span
-                  className="w-3 h-3 rounded-sm border border-white/30 shrink-0"
-                  style={{ backgroundColor: t.pageBg }}
-                />
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: t.accentBg }}
-                />
-                <span>{t.nameAr}</span>
-              </button>
-            );
-          })}
+        {/* Instant Switcher Dropdown + Quick Swatches */}
+        <div className="flex items-center gap-2 min-w-0 max-w-full">
+          <select
+            value={previewThemeId}
+            onChange={(e) => onChangePreviewTheme(e.target.value as StorefrontThemeId)}
+            aria-label="اختيار سمة للمعاينة"
+            className="px-2.5 py-1.5 rounded-xl bg-[#132040] text-[#F7F3EA] border border-[#22355E] text-xs font-black max-w-[230px] focus:outline-none focus:border-[#FBBF24]"
+          >
+            {visibleThemes.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.nameAr} ({t.craftCategory})
+              </option>
+            ))}
+          </select>
+
+          <div className="hidden lg:flex items-center gap-1 overflow-x-auto max-w-[340px] py-0.5">
+            {visibleThemes.slice(0, 10).map((t) => {
+              const active = t.id === previewThemeId;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onChangePreviewTheme(t.id)}
+                  title={t.nameAr}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-black transition flex items-center gap-1 shrink-0 cursor-pointer border ${
+                    active
+                      ? 'bg-[#FBBF24] text-[#0C1427] border-[#FBBF24]'
+                      : 'bg-[#132040] text-[#E2E8F0] border-[#22355E] hover:border-[#FBBF24]/60'
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/30"
+                    style={{ backgroundColor: t.accentBg }}
+                  />
+                  <span className="truncate max-w-[70px]">{t.shortNameAr}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Confirm / Cancel */}

@@ -43,7 +43,9 @@ import {
   SuppliersMarketBuilderConfig,
   getStoredSuppliersMarketBuilderConfig,
 } from '../../types/suppliersMarketBuilder';
-import { MARKET_THEME_PRESETS } from '../../types/marketplaceBuilder';
+import { resolveMarketThemePreset } from '../../types/marketplaceBuilder';
+import { resolveStorefrontTheme } from '../../lib/storefrontThemes';
+import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
 import { playSuccessSound, playButtonClickSound, playErrorSound } from '../../lib/sounds';
 import {
   usePublicLocale,
@@ -225,8 +227,33 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
     return () => window.removeEventListener('alshams_suppliers_market_builder_updated', syncHandler);
   }, []);
 
-  const activeThemeMeta =
-    MARKET_THEME_PRESETS[marketCfg.themePreset || 'shams_sand'] || MARKET_THEME_PRESETS.shams_sand;
+  const [isDarkTheme, setIsDarkTheme] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
+  );
+
+  useEffect(() => {
+    ensureThemeFontsLoaded();
+    if (typeof document === 'undefined') return;
+    const syncDark = () => setIsDarkTheme(document.documentElement.classList.contains('dark'));
+    syncDark();
+    const obs = new MutationObserver(syncDark);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => obs.disconnect();
+  }, []);
+
+  const activeThemeMeta = useMemo(
+    () => resolveMarketThemePreset(marketCfg.themePreset, marketCfg.customThemeOverrides),
+    [marketCfg.themePreset, marketCfg.customThemeOverrides]
+  );
+
+  const resolvedThemeSpec = useMemo(
+    () => resolveStorefrontTheme(marketCfg.themePreset, marketCfg.customThemeOverrides),
+    [marketCfg.themePreset, marketCfg.customThemeOverrides]
+  );
+
+  const isCustomSuppliersTheme =
+    (marketCfg.themePreset || 'shams_sand') !== 'shams_sand' ||
+    Boolean(marketCfg.customThemeOverrides && Object.keys(marketCfg.customThemeOverrides).length > 0);
 
   const activeSections = useMemo(() => {
     return (marketCfg.sectionsOrder || []).filter((s) => s.enabled !== false);
@@ -582,7 +609,19 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F2ECE1] dark:bg-[#060B18] text-[#0C1427] dark:text-[#F7F3EA] pb-20" dir={dir}>
+    <div
+      style={
+        isCustomSuppliersTheme
+          ? {
+              backgroundColor: isDarkTheme ? activeThemeMeta.pageBgDark : activeThemeMeta.pageBgLight,
+              color: isDarkTheme ? activeThemeMeta.inkDark : activeThemeMeta.inkLight,
+              fontFamily: buildThemeFontFamily(resolvedThemeSpec.bodyFont),
+            }
+          : undefined
+      }
+      className="min-h-screen bg-[#F2ECE1] dark:bg-[#060B18] text-[#0C1427] dark:text-[#F7F3EA] pb-20 transition-colors duration-200"
+      dir={dir}
+    >
       {toast && (
         <div
           className={`fixed bottom-5 left-4 right-4 sm:left-6 sm:right-auto sm:max-w-md z-50 px-4 py-3 rounded-2xl text-xs font-black shadow-2xl flex items-center justify-between gap-2 border ${
@@ -612,7 +651,17 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
       )}
 
       {/* Header */}
-      <header className="sticky top-0 z-30 bg-[#F7F3EA]/95 dark:bg-[#0D162E]/95 backdrop-blur-md border-b border-[#D4CCBC] dark:border-[#22355E] px-3 sm:px-6 py-3">
+      <header
+        style={
+          isCustomSuppliersTheme
+            ? {
+                backgroundColor: isDarkTheme ? activeThemeMeta.surfaceDark : activeThemeMeta.surfaceLight,
+                borderColor: isDarkTheme ? activeThemeMeta.borderDark : activeThemeMeta.borderLight,
+              }
+            : undefined
+        }
+        className="sticky top-0 z-30 bg-[#F7F3EA]/95 dark:bg-[#0D162E]/95 backdrop-blur-md border-b border-[#D4CCBC] dark:border-[#22355E] px-3 sm:px-6 py-3"
+      >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
             <button

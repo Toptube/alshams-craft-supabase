@@ -48,6 +48,7 @@ import {
   ShieldCheck,
   HeartHandshake,
   Rocket,
+  Palette,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { PlatformExperienceModeConfig } from './experienceMode';
@@ -111,6 +112,7 @@ export const UI_ICON_OPTIONS: UiIconOption[] = [
   { key: 'ShieldCheck', label: 'اعتماد', Icon: ShieldCheck },
   { key: 'HeartHandshake', label: 'شراكة', Icon: HeartHandshake },
   { key: 'Rocket', label: 'ابدأ / انطلاق', Icon: Rocket },
+  { key: 'Palette', label: 'سمات / تصميم', Icon: Palette },
 ];
 
 export const UI_ICON_MAP: Record<string, LucideIcon> = UI_ICON_OPTIONS.reduce(
@@ -273,6 +275,7 @@ export const ARTISAN_ACTION_CATALOG: UiActionCatalogEntry[] = [
   { actionKey: 'nav_archive', defaultLabel: 'أرشيف المشغولات والتصاميم', defaultIcon: 'FolderArchive', audience: 'artisan', description: 'أرشيف المنتجات' },
   { actionKey: 'nav_catalog', defaultLabel: 'الكتالوج', defaultIcon: 'BookOpen', audience: 'artisan', description: 'كتالوج الورشة وعروض الأسعار' },
   { actionKey: 'open_artisan_store_products', defaultLabel: 'لوحة التحكم بالمتجر', defaultIcon: 'Store', audience: 'artisan', description: 'إدارة المتجر الخاص' },
+  { actionKey: 'open_theme_store', defaultLabel: 'متجر السمات 🎨', defaultIcon: 'Palette', audience: 'artisan', description: 'تصفح ومعاينة وتفعيل 74 سمة احترافية لمتجرك' },
   { actionKey: 'open_artisan_store_orders', defaultLabel: 'أوردراتي', defaultIcon: 'ShoppingBag', audience: 'artisan', description: 'أوردرات المتجر والسوق' },
   { actionKey: 'nav_marketplace', defaultLabel: 'سوق الشمساوية', defaultIcon: 'ShoppingBag', audience: 'artisan', description: 'سوق الشمساوية المركزي' },
   { actionKey: 'nav_personal_profile', defaultLabel: 'صفحتي الشخصية ومعرضي', defaultIcon: 'User', audience: 'artisan', description: 'الملف الشخصي ومعرض الـ 6 أعمال' },
@@ -318,6 +321,7 @@ export const SUPPLIER_ACTION_CATALOG: UiActionCatalogEntry[] = [
   { actionKey: 'sup_unified_materials', defaultLabel: 'منظومة الخامات الموحدة', defaultIcon: 'Layers', audience: 'supplier', description: 'دليل الأكواد الموحدة وربط خامات الكتالوج' },
   { actionKey: 'sup_orders', defaultLabel: 'أوردراتي وطلبات التوريد', defaultIcon: 'Package', audience: 'supplier', description: 'طلبات الورش والأونلاين' },
   { actionKey: 'sup_storefront', defaultLabel: 'لوحة تحكم متجر المورد', defaultIcon: 'Store', audience: 'supplier', description: 'إعدادات المتجر والكوبونات وQR' },
+  { actionKey: 'sup_theme_store', defaultLabel: 'متجر السمات 🎨', defaultIcon: 'Palette', audience: 'supplier', description: 'تصفح ومعاينة وتفعيل 74 سمة احترافية لمتجر التوريد' },
   { actionKey: 'sup_customers', defaultLabel: 'عملائي (الورش والأفراد)', defaultIcon: 'Users', audience: 'supplier', description: 'دليل العملاء والمديونيات' },
   { actionKey: 'sup_finance', defaultLabel: 'الخزائن والمصروفات والتدفقات', defaultIcon: 'Wallet', audience: 'supplier', description: 'الخزائن والمصروفات' },
   { actionKey: 'sup_personal_profile', defaultLabel: 'صفحتي الشخصية ومعرض أعمالي', defaultIcon: 'User', audience: 'supplier', description: 'نبذة المورد ومعرض الـ 6 أعمال' },
@@ -558,6 +562,7 @@ export const DEFAULT_ARTISAN_UI_LAYOUT: RoleUiLayoutConfig = {
         items: [
           { id: 'plat_cat', actionKey: 'nav_catalog', label: 'الكتالوج', iconKey: 'BookOpen', visible: true },
           { id: 'plat_store', actionKey: 'open_artisan_store_products', label: 'لوحة التحكم بالمتجر', iconKey: 'Store', visible: true },
+          { id: 'plat_theme_store', actionKey: 'open_theme_store', label: 'متجر السمات 🎨', iconKey: 'Palette', visible: true },
           { id: 'plat_orders', actionKey: 'open_artisan_store_orders', label: 'أوردراتي', iconKey: 'ShoppingBag', visible: true },
           { id: 'plat_profile', actionKey: 'nav_personal_profile', label: 'صفحتي الشخصية ومعرضي', iconKey: 'User', visible: true },
         ],

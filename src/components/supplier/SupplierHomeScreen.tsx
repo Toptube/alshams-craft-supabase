@@ -36,6 +36,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Palette,
   QrCode,
   Rocket,
   ShoppingBag,
@@ -214,6 +215,9 @@ export const SupplierHomeScreen: React.FC<SupplierHomeScreenProps> = ({
         break;
       case 'sup_storefront':
         onOpenStorefrontModal();
+        break;
+      case 'sup_theme_store':
+        window.dispatchEvent(new CustomEvent('alshams_open_theme_store'));
         break;
       case 'sup_customers':
         onNavigateToCustomers();
@@ -417,6 +421,15 @@ export const SupplierHomeScreen: React.FC<SupplierHomeScreenProps> = ({
             >
               {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-[#EA580C]" />}
               <span>{copiedLink ? 'تم نسخ رابط المتجر' : 'نسخ رابط متجرك'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('alshams_open_theme_store'))}
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-[#EA580C] hover:opacity-95 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition shadow-sm"
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>متجر السمات</span>
             </button>
 
             <button

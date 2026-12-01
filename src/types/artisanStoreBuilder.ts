@@ -3,6 +3,7 @@ import {
   MarketThemePresetId,
   MARKET_THEME_PRESETS,
 } from './marketplaceBuilder';
+import { StoreThemeOverrides } from '../lib/storefrontThemes';
 import { convertBetweenCurrencies, getCurrencyInfo, toEgpAmount } from '../lib/currency';
 import { PublicLocaleCode } from '../lib/publicLocale';
 import { supabase } from '../lib/supabase';
@@ -132,6 +133,7 @@ export interface ArtisanStoreTranslationFields {
 
 export interface ArtisanStoreConfig {
   themePreset: MarketThemePresetId;
+  customThemeOverrides?: StoreThemeOverrides;
   storeCurrency: string;
   defaultLanguage?: PublicLocaleCode;
   enabledLanguages?: PublicLocaleCode[];

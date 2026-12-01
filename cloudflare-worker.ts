@@ -1697,7 +1697,8 @@ async function serveEdgeAssetWithFreshnessAndOg(
     const safeImg = escapeHtmlAttr(og.image);
     const safeUrl = escapeHtmlAttr(og.pageUrl);
 
-    const updatedHtml = html
+    let updatedHtml = html
+      .replace(/https:\/\/alshamsawya\.egcraft\.workers\.dev/gi, url.origin)
       .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${safeUrl}" />`)
       .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${safeUrl}" />`)
       .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`)

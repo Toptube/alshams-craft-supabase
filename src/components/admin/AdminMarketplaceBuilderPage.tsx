@@ -35,12 +35,14 @@ import {
   Sparkles,
   Clock,
   Calendar,
+  Sliders,
 } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import {
   MarketplaceBuilderConfig,
   DEFAULT_MARKET_BUILDER_CONFIG,
   MARKET_THEME_PRESETS,
+  resolveMarketThemePreset,
   PRODUCT_BADGE_PRESETS,
   MarketThemePresetId,
   MarketCouponConfig,
@@ -52,6 +54,9 @@ import {
   saveStoredMarketBuilderConfig,
   compressImageFileToDataUrl,
 } from '../../types/marketplaceBuilder';
+import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
+import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
+import { WORLD_STOREFRONT_THEME_LIST, normalizeStorefrontThemeId } from '../../lib/storefrontThemes';
 import { GovernoratesShippingConfig } from '../../services/marketplaceCartService';
 import { CloudMarketplaceProduct } from '../../db/marketplaceCloud';
 import { SUB_CRAFTS_REGISTRY } from '../../registry/craftsRegistry';
@@ -125,6 +130,8 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
   const [dragMatrixIndex, setDragMatrixIndex] = useState<number | null>(null);
   const [editingGovRates, setEditingGovRates] = useState(false);
   const [syncingFxRates, setSyncingFxRates] = useState(false);
+  const [isThemeStoreOpen, setIsThemeStoreOpen] = useState(false);
+  const [showProCustomizer, setShowProCustomizer] = useState(false);
 
   // Category/Matrix Adders
   const [newCatName, setNewCatName] = useState('');
@@ -437,7 +444,24 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
     });
   }, [ordersList, orderSearchQuery, orderStatusFilter]);
 
-  const activeThemeMeta = MARKET_THEME_PRESETS[builder.themePreset || 'shams_sand'] || MARKET_THEME_PRESETS.shams_sand;
+  const activeThemeMeta = useMemo(
+    () => resolveMarketThemePreset(builder.themePreset, builder.customThemeOverrides),
+    [builder.themePreset, builder.customThemeOverrides]
+  );
+  const quickThemeIds = useMemo<MarketThemePresetId[]>(() => {
+    const base: MarketThemePresetId[] = [
+      'shams_sand',
+      'cairo_atelier',
+      'obsidian_luxe',
+      'nile_emerald',
+      'royal_cobalt',
+      'tygos_1',
+    ];
+    if (builder.themePreset && !base.includes(builder.themePreset)) {
+      return [builder.themePreset, ...base.slice(0, 5)];
+    }
+    return base;
+  }, [builder.themePreset]);
   const activeCoupons = useMemo(() => builder.coupons.filter((c) => c.visible !== false), [builder.coupons]);
   const archivedCoupons = useMemo(() => builder.coupons.filter((c) => c.visible === false), [builder.coupons]);
 
@@ -534,21 +558,46 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Controls Column */}
           <div className="lg:col-span-7 space-y-5">
-            {/* 1. Lightweight Themes Selector with Live Miniature Visual Previews */}
+            {/* 1. Unified 74-Theme Store Selector + Pro Color & Font Customizer */}
             <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-2">
-                  <Palette className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
-                  <span>ثيمات وهوية سوق الشمساوية (معاينة فورية وخفيفة)</span>
-                </h2>
-                <span className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8]">
-                  الثيم الحالي: {activeThemeMeta.nameAr}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-2">
+                    <Palette className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
+                    <span>ثيمات وهوية سوق الشمساوية ({WORLD_STOREFRONT_THEME_LIST.length} سمة تفاعلية)</span>
+                  </h2>
+                  <p className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                    الثيم الحالي: <span className="text-[#C2410C] dark:text-[#FBBF24]">{activeThemeMeta.nameAr}</span>
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsThemeStoreOpen(true)}
+                    className="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-[#EA580C] hover:opacity-95 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>متجر السمات ({WORLD_STOREFRONT_THEME_LIST.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowProCustomizer((v) => !v)}
+                    className={`px-3 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer transition ${
+                      showProCustomizer
+                        ? 'bg-[#0C1427] text-[#FBBF24] border-[#0C1427] dark:bg-[#1A2B54]'
+                        : 'bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C]'
+                    }`}
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                    <span>تخصيص الألوان والخطوط</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {(Object.keys(MARKET_THEME_PRESETS) as MarketThemePresetId[]).map((presetId) => {
-                  const t = MARKET_THEME_PRESETS[presetId];
+                {quickThemeIds.map((presetId) => {
+                  const t = MARKET_THEME_PRESETS[presetId] || MARKET_THEME_PRESETS.shams_sand;
                   const isSelected = builder.themePreset === presetId;
                   return (
                     <button
@@ -561,7 +610,6 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                           : 'border-[#D4CCBC] dark:border-[#22355E] bg-[#EFE9DC]/60 dark:bg-[#132040]/50 hover:border-[#EA580C]/60'
                       }`}
                     >
-                      {/* Miniature Live Swatch Preview */}
                       <div
                         className="w-full h-14 rounded-lg border p-1.5 flex flex-col justify-between overflow-hidden"
                         style={{
@@ -614,6 +662,37 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   );
                 })}
               </div>
+
+              {showProCustomizer && (
+                <div className="pt-2">
+                  <ProThemeCustomizerPanel
+                    themeId={normalizeStorefrontThemeId(builder.themePreset)}
+                    overrides={builder.customThemeOverrides}
+                    onChange={(nextOverrides) =>
+                      setBuilder((prev) => ({ ...prev, customThemeOverrides: nextOverrides }))
+                    }
+                  />
+                </div>
+              )}
+
+              <UnifiedThemeStoreModal
+                isOpen={isThemeStoreOpen}
+                onClose={() => setIsThemeStoreOpen(false)}
+                activeThemeId={normalizeStorefrontThemeId(builder.themePreset)}
+                storeName="سوق الشمساوية العام"
+                audience="marketplace"
+                isSuperAdmin={true}
+                onApplyTheme={(id) => {
+                  setBuilder((prev) => ({ ...prev, themePreset: id as MarketThemePresetId }));
+                  setIsThemeStoreOpen(false);
+                  onNotifySuccess('تم اختيار سمة سوق الشمساوية — اضغط «حفظ ونشر» لتطبيقها سحابياً للجميع.');
+                }}
+                onOpenProStudio={(id) => {
+                  if (id) setBuilder((prev) => ({ ...prev, themePreset: id as MarketThemePresetId }));
+                  setIsThemeStoreOpen(false);
+                  setShowProCustomizer(true);
+                }}
+              />
             </div>
 
             {/* 2. Drag & Drop Page Sections */}

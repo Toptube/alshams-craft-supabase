@@ -1,6 +1,23 @@
-import { MarketThemePresetId } from '../types/marketplaceBuilder';
+import {
+  RawThemeConfig,
+  TYGOS_64_RAW_THEMES,
+  TYGOS_ARCHITECTURE_INFO,
+  TygosLayoutArchitecture,
+} from '../data/tygosThemes64';
 
-export type StorefrontThemeId = MarketThemePresetId;
+export type ClassicStorefrontThemeId =
+  | 'shams_sand'
+  | 'royal_navy'
+  | 'emerald_linen'
+  | 'rose_clay'
+  | 'midnight_gallery'
+  | 'clean_alabaster'
+  | 'arch_boutique'
+  | 'bento_studio'
+  | 'cinema_lookbook'
+  | 'pop_atelier';
+
+export type StorefrontThemeId = ClassicStorefrontThemeId | (string & {});
 
 export type StorefrontHeroLayout =
   | 'editorial_split'
@@ -28,6 +45,26 @@ export type StorefrontCategoryLayout =
   | 'floating_glass'
   | 'brutalist_tabs';
 
+export interface StoreThemeOverrides {
+  pageBg?: string;
+  surfaceBg?: string;
+  softBg?: string;
+  borderColor?: string;
+  inkColor?: string;
+  mutedColor?: string;
+  accentBg?: string;
+  accentInk?: string;
+  displayFont?: string;
+  bodyFont?: string;
+  heroLayout?: StorefrontHeroLayout;
+  cardLayout?: StorefrontCardLayout;
+  categoryLayout?: StorefrontCategoryLayout;
+  cardRadius?: 'none' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'arch';
+  cardStyle?: 'elevated' | 'bordered' | 'minimal' | 'glass' | 'polaroid';
+  imageAspect?: 'square' | 'portrait' | 'landscape';
+  mode?: 'auto' | 'light' | 'dark';
+}
+
 export interface StorefrontThemeSpec {
   id: StorefrontThemeId;
   nameAr: string;
@@ -41,6 +78,15 @@ export interface StorefrontThemeSpec {
   cardLayout: StorefrontCardLayout;
   categoryLayout: StorefrontCategoryLayout;
   showKineticTicker?: boolean;
+  // Unified catalog metadata
+  source: 'classic' | 'tygos';
+  craftCategory: string;
+  architecture?: TygosLayoutArchitecture;
+  displayFont?: string;
+  bodyFont?: string;
+  cardStyle?: 'elevated' | 'bordered' | 'minimal' | 'glass' | 'polaroid';
+  headerStyle?: 'centered' | 'split' | 'minimal';
+  imageAspect?: 'square' | 'portrait' | 'landscape';
   // Core 60-30-10 Palette (WCAG AA Verified)
   pageBg: string;
   surfaceBg: string;
@@ -71,8 +117,65 @@ export interface StorefrontThemeSpec {
   imageFrameClass: string;
 }
 
-export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeSpec> = {
-  // === 4 NEW FLAGSHIP ARCHITECTURAL LAYOUT ENGINES (FIRST FOR MAXIMUM VISIBILITY) ===
+// ============================================================================
+// Color math helpers (safe contrast & subtle shading for 64 Tygos + overrides)
+// ============================================================================
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const clean = (hex || '').trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function toHexRgb(r: number, g: number, b: number): string {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return (
+    '#' +
+    [clamp(r), clamp(g), clamp(b)]
+      .map((c) => c.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()
+  );
+}
+
+export function adjustHexBrightness(hex: string, factor: number): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return hex;
+  if (factor >= 0) {
+    return toHexRgb(
+      rgb[0] + (255 - rgb[0]) * factor,
+      rgb[1] + (255 - rgb[1]) * factor,
+      rgb[2] + (255 - rgb[2]) * factor
+    );
+  }
+  const f = 1 + factor;
+  return toHexRgb(rgb[0] * f, rgb[1] * f, rgb[2] * f);
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return `rgba(234, 88, 12, ${alpha})`;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+}
+
+export function isHexColorDark(hex: string): boolean {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return false;
+  const lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+  return lum < 0.48;
+}
+
+export function getReadableOnColor(bgHex: string): string {
+  return isHexColorDark(bgHex) ? '#FFFFFF' : '#141210';
+}
+
+// ============================================================================
+// 1. EXISTING 10 CLASSIC AL-SHAMSAWIYAH THEMES (100% PRESERVED)
+// ============================================================================
+export const CLASSIC_STOREFRONT_THEMES: Record<ClassicStorefrontThemeId, StorefrontThemeSpec> = {
   arch_boutique: {
     id: 'arch_boutique',
     nameAr: 'أقواس البوتيك الملكي',
@@ -85,6 +188,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroLayout: 'arch_crest',
     cardLayout: 'arch_dome',
     categoryLayout: 'circular_medallions',
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Amiri',
+    bodyFont: 'Cairo',
+    cardStyle: 'elevated',
+    headerStyle: 'centered',
+    imageAspect: 'portrait',
     pageBg: '#FAF6F0',
     surfaceBg: '#FFFFFF',
     softBg: '#F1E9DD',
@@ -108,7 +218,7 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroAlignClass: 'text-center items-center',
     titleWeightClass: 'font-black tracking-tight',
     imageFrameClass: 'aspect-[4/5]',
-  } as StorefrontThemeSpec,
+  },
 
   bento_studio: {
     id: 'bento_studio',
@@ -122,6 +232,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroLayout: 'bento_mosaic',
     cardLayout: 'bento_featured',
     categoryLayout: 'floating_glass',
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Cairo',
+    bodyFont: 'Cairo',
+    cardStyle: 'bordered',
+    headerStyle: 'split',
+    imageAspect: 'landscape',
     pageBg: '#F1F5F9',
     surfaceBg: '#FFFFFF',
     softBg: '#E6EEF8',
@@ -159,6 +276,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroLayout: 'cinema_carousel',
     cardLayout: 'horizontal_split',
     categoryLayout: 'floating_glass',
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Tajawal',
+    bodyFont: 'Cairo',
+    cardStyle: 'elevated',
+    headerStyle: 'split',
+    imageAspect: 'square',
     pageBg: '#14100D',
     surfaceBg: '#1F1814',
     softBg: '#2B211B',
@@ -197,6 +321,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     cardLayout: 'polaroid_pop',
     categoryLayout: 'brutalist_tabs',
     showKineticTicker: true,
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Changa',
+    bodyFont: 'Cairo',
+    cardStyle: 'polaroid',
+    headerStyle: 'split',
+    imageAspect: 'landscape',
     pageBg: '#FFF8EB',
     surfaceBg: '#FFFFFF',
     softBg: '#FEEFD2',
@@ -222,7 +353,6 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     imageFrameClass: 'aspect-[4/3]',
   },
 
-  // === EXISTING 6 CLASSIC STOREFRONT THEMES (FULLY PRESERVED) ===
   shams_sand: {
     id: 'shams_sand',
     nameAr: 'الأتيليه الدافئ',
@@ -235,6 +365,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroLayout: 'editorial_split',
     cardLayout: 'classic',
     categoryLayout: 'buttons',
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Cairo',
+    bodyFont: 'Cairo',
+    cardStyle: 'bordered',
+    headerStyle: 'split',
+    imageAspect: 'landscape',
     pageBg: '#F4EFE6',
     surfaceBg: '#FBF8F2',
     softBg: '#ECE5D8',
@@ -272,6 +409,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroLayout: 'centered_maison',
     cardLayout: 'classic',
     categoryLayout: 'buttons',
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Amiri',
+    bodyFont: 'Cairo',
+    cardStyle: 'elevated',
+    headerStyle: 'centered',
+    imageAspect: 'landscape',
     pageBg: '#080E1E',
     surfaceBg: '#101A33',
     softBg: '#172547',
@@ -309,6 +453,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroLayout: 'botanical_airy',
     cardLayout: 'classic',
     categoryLayout: 'circular_medallions',
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Tajawal',
+    bodyFont: 'Cairo',
+    cardStyle: 'elevated',
+    headerStyle: 'split',
+    imageAspect: 'landscape',
     pageBg: '#EEF4F0',
     surfaceBg: '#FFFFFF',
     softBg: '#E1ECE5',
@@ -346,6 +497,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroLayout: 'gallery_magazine',
     cardLayout: 'editorial_tall',
     categoryLayout: 'buttons',
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Amiri',
+    bodyFont: 'IBM Plex Sans Arabic',
+    cardStyle: 'minimal',
+    headerStyle: 'split',
+    imageAspect: 'portrait',
     pageBg: '#F6ECE6',
     surfaceBg: '#FCF8F5',
     softBg: '#ECDDD5',
@@ -383,6 +541,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroLayout: 'noir_spotlight',
     cardLayout: 'editorial_tall',
     categoryLayout: 'floating_glass',
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Playfair Display',
+    bodyFont: 'Cairo',
+    cardStyle: 'elevated',
+    headerStyle: 'centered',
+    imageAspect: 'landscape',
     pageBg: '#09090B',
     surfaceBg: '#131317',
     softBg: '#1C1C22',
@@ -420,6 +585,13 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
     heroLayout: 'swiss_minimal',
     cardLayout: 'classic',
     categoryLayout: 'buttons',
+    source: 'classic',
+    craftCategory: 'سمات الشمساوية الأصلية',
+    displayFont: 'Plus Jakarta Sans',
+    bodyFont: 'IBM Plex Sans Arabic',
+    cardStyle: 'minimal',
+    headerStyle: 'centered',
+    imageAspect: 'landscape',
     pageBg: '#FFFFFF',
     surfaceBg: '#F8F8FA',
     softBg: '#EFEFF2',
@@ -446,20 +618,199 @@ export const WORLD_STOREFRONT_THEMES: Record<StorefrontThemeId, StorefrontThemeS
   },
 };
 
+// ============================================================================
+// 2. ADAPT ALL 64 TYGOS EGY-CRAFT-STORE THEMES INTO StorefrontThemeSpec
+// ============================================================================
+function mapTygosArchitecture(arch: TygosLayoutArchitecture, isDark: boolean): {
+  heroLayout: StorefrontHeroLayout;
+  cardLayout: StorefrontCardLayout;
+  categoryLayout: StorefrontCategoryLayout;
+} {
+  switch (arch) {
+    case 'bento-showcase':
+      return { heroLayout: 'bento_mosaic', cardLayout: 'bento_featured', categoryLayout: 'floating_glass' };
+    case 'dark-atelier':
+      return { heroLayout: 'noir_spotlight', cardLayout: 'editorial_tall', categoryLayout: 'floating_glass' };
+    case 'lookbook-magazine':
+      return { heroLayout: 'gallery_magazine', cardLayout: 'editorial_tall', categoryLayout: 'buttons' };
+    case 'heritage-souq':
+      return { heroLayout: 'arch_crest', cardLayout: 'arch_dome', categoryLayout: 'circular_medallions' };
+    case 'museum-strip':
+      return { heroLayout: 'cinema_carousel', cardLayout: 'horizontal_split', categoryLayout: 'floating_glass' };
+    case 'minimal-grid':
+      return { heroLayout: 'swiss_minimal', cardLayout: 'classic', categoryLayout: 'buttons' };
+    case 'gallery-masonry':
+      return { heroLayout: 'gallery_magazine', cardLayout: 'editorial_tall', categoryLayout: 'circular_medallions' };
+    case 'workshop-craft':
+      return { heroLayout: 'botanical_airy', cardLayout: 'classic', categoryLayout: 'circular_medallions' };
+    case 'modern-boutique':
+      return { heroLayout: isDark ? 'centered_maison' : 'editorial_split', cardLayout: 'classic', categoryLayout: 'floating_glass' };
+    case 'editorial-split':
+    default:
+      return { heroLayout: 'editorial_split', cardLayout: 'classic', categoryLayout: 'buttons' };
+  }
+}
+
+function radiusPxToClass(px: number, isArch: boolean): string {
+  if (isArch) return 'rounded-t-[96px] rounded-b-3xl';
+  if (px <= 2) return 'rounded-none';
+  if (px <= 6) return 'rounded-md';
+  if (px <= 10) return 'rounded-xl';
+  if (px <= 16) return 'rounded-2xl';
+  return 'rounded-3xl';
+}
+
+function buttonRadiusPxToClass(px: number): string {
+  if (px <= 2) return 'rounded-none';
+  if (px <= 8) return 'rounded-lg';
+  if (px <= 14) return 'rounded-xl';
+  return 'rounded-full';
+}
+
+function cardStyleToShadow(style: RawThemeConfig['cardStyle'], isDark: boolean): string {
+  if (style === 'minimal') return 'shadow-none hover:shadow-md';
+  if (style === 'glass') return isDark ? 'shadow-lg hover:shadow-2xl backdrop-blur-md' : 'shadow-sm hover:shadow-xl backdrop-blur-md';
+  if (style === 'elevated') return isDark ? 'shadow-lg hover:shadow-2xl' : 'shadow-sm hover:shadow-xl';
+  return 'shadow-xs hover:shadow-md';
+}
+
+function aspectToFrameClass(aspect: RawThemeConfig['imageAspect']): string {
+  if (aspect === 'portrait') return 'aspect-[4/5]';
+  if (aspect === 'square') return 'aspect-square';
+  return 'aspect-[4/3]';
+}
+
+function buildShortArabicName(nameAr: string): string {
+  const words = nameAr.replace(/[—–\-]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 2) return words.join(' ');
+  return words.slice(0, 2).join(' ');
+}
+
+function convertTygosToThemeSpec(raw: RawThemeConfig): StorefrontThemeSpec {
+  const isDark = Boolean(raw.isDark ?? isHexColorDark(raw.palette.canvas));
+  const mapped = mapTygosArchitecture(raw.architecture, isDark);
+  const archInfo = TYGOS_ARCHITECTURE_INFO[raw.architecture];
+  const isArch = mapped.cardLayout === 'arch_dome';
+  const accentHover = isDark
+    ? adjustHexBrightness(raw.palette.accent, 0.14)
+    : adjustHexBrightness(raw.palette.accent, -0.14);
+  const accentText = isDark
+    ? isHexColorDark(raw.palette.accent)
+      ? adjustHexBrightness(raw.palette.accent, 0.45)
+      : raw.palette.accent
+    : isHexColorDark(raw.palette.accent)
+      ? raw.palette.accent
+      : adjustHexBrightness(raw.palette.accent, -0.25);
+
+  const normalizedCardStyle: StorefrontThemeSpec['cardStyle'] =
+    raw.cardStyle === 'elevated' || raw.cardStyle === 'shadow'
+      ? 'elevated'
+      : raw.cardStyle === 'glass'
+      ? 'glass'
+      : raw.cardStyle === 'minimal' || raw.cardStyle === 'flat'
+      ? 'minimal'
+      : raw.cardStyle === 'framed'
+      ? 'polaroid'
+      : 'bordered';
+
+  const normalizedHeaderStyle: StorefrontThemeSpec['headerStyle'] =
+    raw.headerStyle === 'centered'
+      ? 'centered'
+      : raw.headerStyle === 'minimal' || raw.headerStyle === 'transparent'
+      ? 'minimal'
+      : 'split';
+
+  const normalizedImageAspect: StorefrontThemeSpec['imageAspect'] =
+    raw.imageAspect === 'portrait' || raw.imageAspect === '3:4' || raw.imageAspect === '4:5'
+      ? 'portrait'
+      : raw.imageAspect === 'landscape' || raw.imageAspect === '4:3' || raw.imageAspect === '16:9'
+      ? 'landscape'
+      : 'square';
+
+  return {
+    id: raw.id,
+    nameAr: raw.nameAr,
+    shortNameAr: buildShortArabicName(raw.nameAr),
+    englishSignature: raw.nameEn,
+    architectureTagAr: archInfo?.label || 'تصميم تفاعلي احترافي',
+    taglineAr: raw.description,
+    bestForAr: raw.craftCategory,
+    isDarkTheme: isDark,
+    heroLayout: mapped.heroLayout,
+    cardLayout: mapped.cardLayout,
+    categoryLayout: mapped.categoryLayout,
+    source: 'tygos',
+    craftCategory: raw.craftCategory,
+    architecture: raw.architecture,
+    displayFont: raw.displayFont,
+    bodyFont: raw.bodyFont,
+    cardStyle: normalizedCardStyle,
+    headerStyle: normalizedHeaderStyle,
+    imageAspect: normalizedImageAspect,
+    pageBg: raw.palette.canvas,
+    surfaceBg: raw.palette.surface,
+    softBg: raw.palette.surfaceAlt,
+    borderColor: raw.palette.border,
+    inkColor: raw.palette.text,
+    mutedColor: raw.palette.mutedText,
+    accentBg: raw.palette.accent,
+    accentHover,
+    accentInk: raw.palette.accentText || getReadableOnColor(raw.palette.accent),
+    accentText,
+    heroBg: raw.palette.surface,
+    heroBorder: raw.palette.border,
+    heroSubtleTint: hexToRgba(raw.palette.accent, isDark ? 0.11 : 0.07),
+    priceColor: isDark ? accentText : raw.palette.text,
+    badgeBg: raw.palette.accent,
+    badgeInk: raw.palette.accentText || getReadableOnColor(raw.palette.accent),
+    cardRadiusClass: radiusPxToClass(raw.cardRadius, isArch),
+    buttonRadiusClass: buttonRadiusPxToClass(raw.buttonRadius),
+    inputRadiusClass: buttonRadiusPxToClass(Math.min(raw.buttonRadius, 14)),
+    cardShadowClass: cardStyleToShadow(raw.cardStyle, isDark),
+    heroAlignClass:
+      raw.headerStyle === 'centered' || mapped.heroLayout === 'arch_crest'
+        ? 'text-center items-center'
+        : 'text-right items-start',
+    titleWeightClass: 'font-black tracking-tight',
+    imageFrameClass: aspectToFrameClass(raw.imageAspect),
+  };
+}
+
+export const TYGOS_STOREFRONT_THEME_LIST: StorefrontThemeSpec[] =
+  TYGOS_64_RAW_THEMES.map(convertTygosToThemeSpec);
+
+export const CLASSIC_STOREFRONT_THEME_LIST: StorefrontThemeSpec[] = [
+  CLASSIC_STOREFRONT_THEMES.arch_boutique,
+  CLASSIC_STOREFRONT_THEMES.bento_studio,
+  CLASSIC_STOREFRONT_THEMES.cinema_lookbook,
+  CLASSIC_STOREFRONT_THEMES.pop_atelier,
+  CLASSIC_STOREFRONT_THEMES.shams_sand,
+  CLASSIC_STOREFRONT_THEMES.royal_navy,
+  CLASSIC_STOREFRONT_THEMES.emerald_linen,
+  CLASSIC_STOREFRONT_THEMES.rose_clay,
+  CLASSIC_STOREFRONT_THEMES.midnight_gallery,
+  CLASSIC_STOREFRONT_THEMES.clean_alabaster,
+];
+
+// Unified registry of ALL 74 Storefront Themes (10 Classic + 64 Tygos)
 export const WORLD_STOREFRONT_THEME_LIST: StorefrontThemeSpec[] = [
-  WORLD_STOREFRONT_THEMES.arch_boutique,
-  WORLD_STOREFRONT_THEMES.bento_studio,
-  WORLD_STOREFRONT_THEMES.cinema_lookbook,
-  WORLD_STOREFRONT_THEMES.pop_atelier,
-  WORLD_STOREFRONT_THEMES.shams_sand,
-  WORLD_STOREFRONT_THEMES.royal_navy,
-  WORLD_STOREFRONT_THEMES.emerald_linen,
-  WORLD_STOREFRONT_THEMES.rose_clay,
-  WORLD_STOREFRONT_THEMES.midnight_gallery,
-  WORLD_STOREFRONT_THEMES.clean_alabaster,
+  ...CLASSIC_STOREFRONT_THEME_LIST,
+  ...TYGOS_STOREFRONT_THEME_LIST,
 ];
 
 export const WORLD_STOREFRONT_THEMES_LIST = WORLD_STOREFRONT_THEME_LIST;
+
+export const WORLD_STOREFRONT_THEMES: Record<string, StorefrontThemeSpec> =
+  WORLD_STOREFRONT_THEME_LIST.reduce((acc, spec) => {
+    acc[spec.id] = spec;
+    return acc;
+  }, {} as Record<string, StorefrontThemeSpec>);
+
+export const UNIFIED_THEME_CATEGORIES: string[] = [
+  'الكل',
+  'سمات الشمساوية الأصلية',
+  ...Array.from(new Set(TYGOS_STOREFRONT_THEME_LIST.map((t) => t.craftCategory))),
+];
 
 const LEGACY_THEME_MAP: Record<string, StorefrontThemeId> = {
   warm_atelier: 'shams_sand',
@@ -475,6 +826,141 @@ export function normalizeStorefrontThemeId(rawId?: string | null): StorefrontThe
   return 'shams_sand';
 }
 
-export function resolveStorefrontTheme(rawId?: string | null): StorefrontThemeSpec {
-  return WORLD_STOREFRONT_THEMES[normalizeStorefrontThemeId(rawId)];
+export function applyStoreThemeOverrides(
+  base: StorefrontThemeSpec,
+  overrides?: StoreThemeOverrides | null
+): StorefrontThemeSpec {
+  if (!overrides || typeof overrides !== 'object') return base;
+
+  let next: StorefrontThemeSpec = { ...base };
+
+  // Mode override (Light / Dark) while preserving Accent identity
+  if (overrides.mode === 'dark' && !next.isDarkTheme) {
+    next = {
+      ...next,
+      isDarkTheme: true,
+      pageBg: '#101216',
+      surfaceBg: '#181B22',
+      softBg: '#222631',
+      borderColor: '#2E3443',
+      inkColor: '#F4F4F5',
+      mutedColor: '#A1A1AA',
+      heroBg: '#161920',
+      heroBorder: '#2E3443',
+      priceColor: adjustHexBrightness(next.accentBg, 0.25),
+    };
+  } else if (overrides.mode === 'light' && next.isDarkTheme) {
+    next = {
+      ...next,
+      isDarkTheme: false,
+      pageBg: '#FAF8F4',
+      surfaceBg: '#FFFFFF',
+      softBg: '#F1EDE6',
+      borderColor: '#DFD9CE',
+      inkColor: '#18181B',
+      mutedColor: '#52525B',
+      heroBg: '#FFFFFF',
+      heroBorder: '#DFD9CE',
+      priceColor: '#18181B',
+    };
+  }
+
+  if (overrides.pageBg) {
+    next.pageBg = overrides.pageBg;
+    next.isDarkTheme = isHexColorDark(overrides.pageBg);
+    if (!overrides.softBg) {
+      next.softBg = next.isDarkTheme
+        ? adjustHexBrightness(overrides.pageBg, 0.1)
+        : adjustHexBrightness(overrides.pageBg, -0.05);
+    }
+  }
+  if (overrides.surfaceBg) {
+    next.surfaceBg = overrides.surfaceBg;
+    next.heroBg = overrides.surfaceBg;
+  }
+  if (overrides.softBg) {
+    next.softBg = overrides.softBg;
+  }
+  if (overrides.borderColor) {
+    next.borderColor = overrides.borderColor;
+    next.heroBorder = overrides.borderColor;
+  }
+  if (overrides.inkColor) {
+    next.inkColor = overrides.inkColor;
+    if (!next.isDarkTheme) next.priceColor = overrides.inkColor;
+  }
+  if (overrides.mutedColor) {
+    next.mutedColor = overrides.mutedColor;
+  }
+  if (overrides.accentBg) {
+    next.accentBg = overrides.accentBg;
+    next.accentHover = next.isDarkTheme
+      ? adjustHexBrightness(overrides.accentBg, 0.14)
+      : adjustHexBrightness(overrides.accentBg, -0.14);
+    next.accentText = overrides.accentBg;
+    next.badgeBg = overrides.accentBg;
+    next.heroSubtleTint = hexToRgba(overrides.accentBg, next.isDarkTheme ? 0.12 : 0.07);
+    if (!overrides.accentInk) {
+      const readable = getReadableOnColor(overrides.accentBg);
+      next.accentInk = readable;
+      next.badgeInk = readable;
+    }
+    if (next.isDarkTheme) {
+      next.priceColor = isHexColorDark(overrides.accentBg)
+        ? adjustHexBrightness(overrides.accentBg, 0.45)
+        : overrides.accentBg;
+    }
+  }
+  if (overrides.accentInk) {
+    next.accentInk = overrides.accentInk;
+    next.badgeInk = overrides.accentInk;
+  }
+  if (overrides.displayFont) next.displayFont = overrides.displayFont;
+  if (overrides.bodyFont) next.bodyFont = overrides.bodyFont;
+  if (overrides.heroLayout) next.heroLayout = overrides.heroLayout;
+  if (overrides.cardLayout) next.cardLayout = overrides.cardLayout;
+  if (overrides.categoryLayout) next.categoryLayout = overrides.categoryLayout;
+
+  if (overrides.cardRadius) {
+    const rMap: Record<NonNullable<StoreThemeOverrides['cardRadius']>, string> = {
+      none: 'rounded-none',
+      sm: 'rounded-md',
+      md: 'rounded-xl',
+      lg: 'rounded-2xl',
+      xl: 'rounded-3xl',
+      '2xl': 'rounded-[32px]',
+      arch: 'rounded-t-[100px] rounded-b-3xl',
+    };
+    next.cardRadiusClass = rMap[overrides.cardRadius] || next.cardRadiusClass;
+  }
+
+  if (overrides.cardStyle) {
+    next.cardStyle = overrides.cardStyle;
+    if (overrides.cardStyle === 'polaroid') {
+      next.cardShadowClass = 'shadow-[4px_4px_0px_#18181B] hover:shadow-[2px_2px_0px_#18181B]';
+    } else if (overrides.cardStyle === 'minimal') {
+      next.cardShadowClass = 'shadow-none hover:shadow-md';
+    } else if (overrides.cardStyle === 'elevated') {
+      next.cardShadowClass = 'shadow-md hover:shadow-2xl';
+    } else if (overrides.cardStyle === 'glass') {
+      next.cardShadowClass = 'shadow-sm hover:shadow-xl backdrop-blur-md';
+    } else {
+      next.cardShadowClass = 'shadow-xs hover:shadow-md';
+    }
+  }
+
+  if (overrides.imageAspect) {
+    next.imageAspect = overrides.imageAspect;
+    next.imageFrameClass = aspectToFrameClass(overrides.imageAspect);
+  }
+
+  return next;
+}
+
+export function resolveStorefrontTheme(
+  rawId?: string | null,
+  overrides?: StoreThemeOverrides | null
+): StorefrontThemeSpec {
+  const base = WORLD_STOREFRONT_THEMES[normalizeStorefrontThemeId(rawId)];
+  return applyStoreThemeOverrides(base, overrides);
 }

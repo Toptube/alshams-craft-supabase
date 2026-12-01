@@ -1,4 +1,5 @@
 import { MarketThemePresetId, MARKET_THEME_PRESETS } from './marketplaceBuilder';
+import { StoreThemeOverrides } from '../lib/storefrontThemes';
 import { SUPPLIER_SUPPLY_SECTIONS } from './supplier';
 
 export type SuppliersMarketBlockId =
@@ -22,6 +23,7 @@ export interface SuppliersMarketSectionConfig {
 
 export interface SuppliersMarketBuilderConfig {
   themePreset: MarketThemePresetId;
+  customThemeOverrides?: StoreThemeOverrides;
   marketStatus: 'open' | 'maintenance';
   maintenanceMessage: string;
   tickerBanner: {

@@ -720,6 +720,9 @@ export const WorkshopHomeScreen: React.FC<WorkshopHomeScreenProps> = ({
         if (onOpenArtisanStore) onOpenArtisanStore('products');
         else onNavigateToCatalog('store');
         return;
+      case 'open_theme_store':
+        window.dispatchEvent(new CustomEvent('alshams_open_theme_store'));
+        return;
       case 'open_artisan_store_orders':
         if (onOpenArtisanStore) onOpenArtisanStore('orders');
         else onNavigateToSales();
@@ -845,7 +848,9 @@ export const WorkshopHomeScreen: React.FC<WorkshopHomeScreenProps> = ({
         if (it.actionKey === 'nav_calculator' && !flags.craftCalculatorEnabled) return false;
         if (it.actionKey === 'nav_suppliers_market' && !flags.suppliersMarketplaceEnabled) return false;
         if (
-          (it.actionKey === 'open_artisan_store_products' || it.actionKey === 'open_artisan_store_orders') &&
+          (it.actionKey === 'open_artisan_store_products' ||
+            it.actionKey === 'open_theme_store' ||
+            it.actionKey === 'open_artisan_store_orders') &&
           !flags.artisanStorefrontEnabled
         ) {
           return false;

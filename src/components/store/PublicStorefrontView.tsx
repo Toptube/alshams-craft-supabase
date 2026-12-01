@@ -36,6 +36,7 @@ import {
   Flame,
   Scale,
   Tag,
+  Palette,
 } from 'lucide-react';
 import {
   PublicCompareItem,
@@ -89,6 +90,12 @@ import { playSuccessSound, playAddToCartSound, playTapSound, triggerHaptic } fro
 import { tenantStorage } from '../../db/dexieDB';
 import { matchesWorkshopSlug } from '../../utils/slugify';
 import { resolveStorefrontTheme, StorefrontThemeId } from '../../lib/storefrontThemes';
+import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
+import {
+  CraftTaxonomyFilterBar,
+  CraftTaxonomySelection,
+  resolveProductCraftMatch,
+} from '../themes/CraftTaxonomyFilterBar';
 import {
   ArtisanStoreConfig,
   normalizeArtisanStoreConfig,
@@ -152,6 +159,11 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [craftTaxonomy, setCraftTaxonomy] = useState<CraftTaxonomySelection>({
+    mainSectionId: 'all',
+    subCraftId: 'all',
+    itemCategory: 'all',
+  });
   const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc'>('featured');
   const [cartItemsCount, setCartItemsCount] = useState<number>(0);
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
@@ -695,7 +707,18 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
         p.craft_name === selectedCategory ||
         p.category === selectedCategory;
 
-      return matchSearch && matchCat;
+      const matchTaxonomy = resolveProductCraftMatch(
+        {
+          id: p.id,
+          name: p.product_name,
+          craftName: p.craft_name,
+          category: p.category,
+          description: p.store_description,
+        },
+        craftTaxonomy
+      );
+
+      return matchSearch && matchCat && matchTaxonomy;
     });
 
     const orderRankMap = new Map(productOrder.map((id, idx) => [id, idx]));
@@ -720,7 +743,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       });
     }
     return list;
-  }, [storeData, searchQuery, selectedCategory, sortBy, productOrder, specialOfferProducts, bestSellerProducts, shamousaFilter]);
+  }, [storeData, searchQuery, selectedCategory, craftTaxonomy, sortBy, productOrder, specialOfferProducts, bestSellerProducts, shamousaFilter]);
 
   const activeWorkshopId =
     storeData?.workshop?.id || ownerProfile?.tenantId || ownerProfile?.workshopId || ownerProfile?.id || '';
@@ -787,15 +810,37 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
     });
     return pickLocalizedText(base, map, locale);
   };
+  useEffect(() => {
+    ensureThemeFontsLoaded();
+  }, []);
+
   const themeSpec = useMemo(
-    () => resolveStorefrontTheme(previewThemeOverride || effectiveConfig.themePreset),
-    [previewThemeOverride, effectiveConfig.themePreset]
+    () =>
+      resolveStorefrontTheme(
+        previewThemeOverride || effectiveConfig.themePreset,
+        effectiveConfig.customThemeOverrides
+      ),
+    [previewThemeOverride, effectiveConfig.themePreset, effectiveConfig.customThemeOverrides]
   );
   const isCenteredHero =
     themeSpec.heroLayout === 'centered_maison' ||
     themeSpec.heroLayout === 'noir_spotlight' ||
     themeSpec.heroLayout === 'swiss_minimal' ||
     themeSpec.heroLayout === 'arch_crest';
+
+  const isViewingOwnStore = useMemo(() => {
+    if (isOwnerPreview) return true;
+    if (typeof window === 'undefined') return false;
+    try {
+      const raw = localStorage.getItem('alshams_profile');
+      if (!raw) return false;
+      const prof = JSON.parse(raw);
+      const localWid = prof?.tenantId || prof?.workshopId || prof?.id;
+      return Boolean(localWid && activeWorkshopId && localWid === activeWorkshopId);
+    } catch {
+      return false;
+    }
+  }, [isOwnerPreview, activeWorkshopId]);
 
   const persistStorefrontPreferences = async (nextCols: 1 | 2 | 3, nextOrder: string[], toastMsg: string) => {
     setLayoutCols(nextCols);
@@ -992,6 +1037,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
   const pageStyle: React.CSSProperties = {
     backgroundColor: themeSpec.pageBg,
     color: themeSpec.inkColor,
+    fontFamily: buildThemeFontFamily(themeSpec.bodyFont),
   };
 
   const headerStyle: React.CSSProperties = {
@@ -1137,6 +1183,24 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                   </button>
                 );
               })()
+            )}
+
+            {isViewingOwnStore && (
+              <button
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('alshams_open_theme_store', { detail: { audience: 'artisan' } }));
+                }}
+                style={{
+                  backgroundColor: themeSpec.accentBg,
+                  color: themeSpec.accentInk,
+                }}
+                className={`h-8 sm:h-9 px-2.5 sm:px-3 ${themeSpec.buttonRadiusClass} text-[11px] font-black transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap shrink-0 hover:opacity-90`}
+                title="تغيير سمة المتجر من متجر السمات (74 سمة)"
+              >
+                <Palette className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">متجر السمات</span>
+              </button>
             )}
 
             <button
@@ -1839,6 +1903,22 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {/* 3-Level Live Craft Taxonomy Filter Bar (Section -> Craft -> Sub-Category) */}
+        {(storeData?.products?.length || 0) > 1 && (
+          <CraftTaxonomyFilterBar
+            products={(storeData?.products || []).map((p) => ({
+              id: p.id,
+              name: p.product_name,
+              craftName: p.craft_name,
+              category: p.category,
+              description: p.store_description,
+            }))}
+            value={craftTaxonomy}
+            onChange={setCraftTaxonomy}
+            theme={themeSpec}
+          />
         )}
 
         {/* Search, Categories & Sort Toolbar */}

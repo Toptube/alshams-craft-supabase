@@ -65,6 +65,7 @@ interface AdminHomeViewProps {
     field: 'hideStorefront' | 'hideFromMarket'
   ) => void;
   onOpenLandingDesignInjector?: () => void;
+  onOpenThemeStoreGovernance?: () => void;
   onSyncUnifiedMaterialsToDb?: () => void;
   syncingMaterialsToDb?: boolean;
 }
@@ -86,6 +87,7 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
   onOpenAudit,
   onToggleWorkshopVisibility,
   onOpenLandingDesignInjector,
+  onOpenThemeStoreGovernance,
   onSyncUnifiedMaterialsToDb,
   syncingMaterialsToDb = false,
 }) => {
@@ -172,6 +174,17 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
       circleClass: 'bg-indigo-100 dark:bg-indigo-950/60 border-indigo-300/60 dark:border-indigo-700/60',
       onClick: () => onNavigatePage('stores'),
     },
+    ...(onOpenThemeStoreGovernance
+      ? [
+          {
+            id: 'theme_store_governance',
+            label: 'متجر السمات (74)',
+            icon: <Palette className="w-5 h-5 sm:w-6 sm:h-6 text-[#EA580C] dark:text-[#FBBF24]" />,
+            circleClass: 'bg-gradient-to-br from-amber-100 to-orange-100 dark:from-amber-950/70 dark:to-orange-950/70 border-[#EA580C]/50',
+            onClick: onOpenThemeStoreGovernance,
+          },
+        ]
+      : []),
     {
       id: 'catalogs',
       label: 'الكتالوجات والمعارض',

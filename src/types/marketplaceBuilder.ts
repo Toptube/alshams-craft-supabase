@@ -1,20 +1,19 @@
 import { compressImageFile } from '../utils/imageCompressor';
+import {
+  ClassicStorefrontThemeId,
+  StoreThemeOverrides,
+  TYGOS_STOREFRONT_THEME_LIST,
+  WORLD_STOREFRONT_THEMES,
+  adjustHexBrightness,
+  applyStoreThemeOverrides,
+  isHexColorDark,
+} from '../lib/storefrontThemes';
 
 export type MarketBlockId = 'promo' | 'hero' | 'categories' | 'featured_matrices' | 'catalog_grid';
 
 export type MarketCouponType = 'percent' | 'fixed' | 'free_shipping' | 'bogo';
 
-export type MarketThemePresetId =
-  | 'shams_sand'
-  | 'royal_navy'
-  | 'emerald_linen'
-  | 'rose_clay'
-  | 'midnight_gallery'
-  | 'clean_alabaster'
-  | 'arch_boutique'
-  | 'bento_studio'
-  | 'cinema_lookbook'
-  | 'pop_atelier';
+export type MarketThemePresetId = ClassicStorefrontThemeId | (string & {});
 
 export interface MarketThemePresetMeta {
   id: MarketThemePresetId;
@@ -240,6 +239,74 @@ export const MARKET_THEME_PRESETS: Record<MarketThemePresetId, MarketThemePreset
   },
 };
 
+// Automatically register all 64 Tygos storefront themes into MARKET_THEME_PRESETS
+// so Marketplace, Suppliers Market, Artisan Stores, and Supplier Stores all share the exact 74-theme registry.
+for (const t of TYGOS_STOREFRONT_THEME_LIST) {
+  if (!MARKET_THEME_PRESETS[t.id]) {
+    const darkAccent = isHexColorDark(t.accentBg)
+      ? adjustHexBrightness(t.accentBg, 0.42)
+      : t.accentBg;
+    const lightAccentText = isHexColorDark(t.accentBg)
+      ? t.accentBg
+      : adjustHexBrightness(t.accentBg, -0.25);
+
+    MARKET_THEME_PRESETS[t.id] = {
+      id: t.id,
+      nameAr: t.nameAr,
+      subtitleAr: t.taglineAr,
+      pageBgLight: t.isDarkTheme ? '#FAF8F4' : t.pageBg,
+      surfaceLight: t.isDarkTheme ? '#FFFFFF' : t.surfaceBg,
+      softLight: t.isDarkTheme ? '#F1EDE6' : t.softBg,
+      borderLight: t.isDarkTheme ? '#DFD9CE' : t.borderColor,
+      inkLight: t.isDarkTheme ? '#18181B' : t.inkColor,
+      mutedLight: t.isDarkTheme ? '#52525B' : t.mutedColor,
+      accentBg: t.accentBg,
+      accentHover: t.accentHover,
+      accentTextLight: lightAccentText,
+      accentTextDark: darkAccent,
+      pageBgDark: t.isDarkTheme ? t.pageBg : '#0E1117',
+      surfaceDark: t.isDarkTheme ? t.surfaceBg : '#161B24',
+      softDark: t.isDarkTheme ? t.softBg : '#1F2633',
+      borderDark: t.isDarkTheme ? t.borderColor : '#2E3749',
+      inkDark: t.isDarkTheme ? t.inkColor : '#F4F4F5',
+    };
+  }
+}
+
+export function resolveMarketThemePreset(
+  presetId?: string | null,
+  overrides?: StoreThemeOverrides | null
+): MarketThemePresetMeta {
+  const safeId = presetId && presetId in MARKET_THEME_PRESETS ? presetId : 'shams_sand';
+  const base = MARKET_THEME_PRESETS[safeId] || MARKET_THEME_PRESETS.shams_sand;
+  if (!overrides) return base;
+
+  const baseSpec = WORLD_STOREFRONT_THEMES[safeId] || WORLD_STOREFRONT_THEMES.shams_sand;
+  const resolved = applyStoreThemeOverrides(baseSpec, overrides);
+  const darkAccent = isHexColorDark(resolved.accentBg)
+    ? adjustHexBrightness(resolved.accentBg, 0.42)
+    : resolved.accentBg;
+
+  return {
+    ...base,
+    pageBgLight: overrides.pageBg || (overrides.mode === 'dark' ? resolved.pageBg : base.pageBgLight),
+    surfaceLight: overrides.surfaceBg || (overrides.mode === 'dark' ? resolved.surfaceBg : base.surfaceLight),
+    softLight: overrides.softBg || (overrides.mode === 'dark' ? resolved.softBg : base.softLight),
+    borderLight: overrides.borderColor || (overrides.mode === 'dark' ? resolved.borderColor : base.borderLight),
+    inkLight: overrides.inkColor || (overrides.mode === 'dark' ? resolved.inkColor : base.inkLight),
+    mutedLight: overrides.mutedColor || (overrides.mode === 'dark' ? resolved.mutedColor : base.mutedLight),
+    accentBg: resolved.accentBg,
+    accentHover: resolved.accentHover,
+    accentTextLight: overrides.accentBg ? resolved.accentText : base.accentTextLight,
+    accentTextDark: overrides.accentBg ? darkAccent : base.accentTextDark,
+    pageBgDark: overrides.pageBg || (overrides.mode === 'light' ? resolved.pageBg : base.pageBgDark),
+    surfaceDark: overrides.surfaceBg || (overrides.mode === 'light' ? resolved.surfaceBg : base.surfaceDark),
+    softDark: overrides.softBg || (overrides.mode === 'light' ? resolved.softBg : base.softDark),
+    borderDark: overrides.borderColor || (overrides.mode === 'light' ? resolved.borderColor : base.borderDark),
+    inkDark: overrides.inkColor || (overrides.mode === 'light' ? resolved.inkColor : base.inkDark),
+  };
+}
+
 export interface MarketPageBlock {
   id: MarketBlockId;
   labelAr: string;
@@ -343,6 +410,7 @@ export interface MarketplaceBuilderConfig {
   productBadgesEnabled: boolean;
   productBadges: Record<string, string>;
   themePreset: MarketThemePresetId;
+  customThemeOverrides?: StoreThemeOverrides;
   freeShippingThresholdEnabled: boolean;
   freeShippingThresholdAmount: number;
   whatsappSupport: {
