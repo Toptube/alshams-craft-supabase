@@ -61,6 +61,7 @@ import {
 } from '../../services/themeStoreGovernanceService';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
+import { PreviewShowcaseProduct } from '../../data/themePreviewShowcase';
 import { isUserAdmin } from '../../types';
 import { Sliders } from 'lucide-react';
 import { tenantStorage } from '../../db/dexieDB';
@@ -631,10 +632,51 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
       ? 'grid-cols-2 sm:grid-cols-3'
       : 'grid-cols-1 sm:grid-cols-2';
 
+  const previewProductsForThemes: PreviewShowcaseProduct[] = useMemo(() => {
+    if (isSupplier) {
+      return orderedSupplierItems
+        .filter((i) => i.inStore !== false)
+        .slice(0, 8)
+        .map((i) => ({
+          id: i.id,
+          title: i.name || 'خامة توريد',
+          subtitle: i.description || '',
+          category: (i as any).category || i.unit || 'خامات',
+          price: Number(i.retailPrice || i.wholesalePrice || 0),
+          image: i.images?.[0] || '/assets/theme-previews/hero-ceramic.jpg',
+        }));
+    }
+    return orderedArtisanProducts
+      .filter((p) => p.inStore !== false && p.isPublishedInStore !== false)
+      .slice(0, 8)
+      .map((p) => {
+        const pricing = resolveProductOfferPricing(
+          p,
+          undefined,
+          artisanConfig.storeCurrency || profile.currency || 'EGP'
+        );
+        const raw = p as any;
+        return {
+          id: p.id,
+          title: p.productName || 'منتج يدوي',
+          subtitle: raw.storeDescription || raw.description || raw.notes || '',
+          category: p.category || 'منتجات يدوية',
+          price: Number(pricing.finalPrice || raw.finalPrice || 0),
+          compareAtPrice: pricing.hasDiscount ? Number(pricing.originalPrice || 0) : undefined,
+          image:
+            raw.galleryImages?.[0] ||
+            raw.images?.[0] ||
+            raw.imageBase64 ||
+            raw.imageUrl ||
+            '/assets/theme-previews/ceramic-vase.jpg',
+        };
+      });
+  }, [isSupplier, orderedSupplierItems, orderedArtisanProducts, artisanConfig.storeCurrency, profile.currency]);
+
   return (
     <div
       dir="rtl"
-      className="min-h-[calc(100dvh-56px)] w-full max-w-full bg-[#F7F3EA] dark:bg-[#070E1E] text-[#0C1427] dark:text-[#F7F3EA] pb-20"
+      className="min-h-[calc(100dvh-56px)] w-full max-w-full overflow-x-clip bg-[#F7F3EA] dark:bg-[#070E1E] text-[#0C1427] dark:text-[#F7F3EA] pb-20"
     >
       {/* Toast Notification */}
       {toastMsg && (
@@ -819,43 +861,57 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
       ) : (
         /* === MODE 2: LIVE INTERACTIVE VISUAL STUDIO (DRAG & DROP + INLINE EDIT) === */
         <div className="max-w-5xl mx-auto px-3 sm:px-5 pt-4 space-y-4">
-          {/* Theme Store Quick Bar + Pro Color/Font Customizer + Columns */}
-          <section className="rounded-2xl bg-[#FFFDF8] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-3 sm:p-4 shadow-xs space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Palette className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24] shrink-0" />
-                <span className="text-xs sm:text-sm font-black truncate">
-                  سمة المتجر: <span className="text-[#C2410C] dark:text-[#FBBF24]">{theme.nameAr}</span>
-                </span>
+          {/* Sleek Active Theme Bar — Zero Clutter, Zero Mobile Overflow */}
+          <section className="rounded-2xl bg-[#FFFDF8] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-3 sm:p-4 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {/* Active Theme Identity */}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-10 h-10 rounded-xl border shrink-0 flex items-center justify-center relative overflow-hidden"
+                  style={{
+                    backgroundColor: theme.pageBg,
+                    borderColor: theme.borderColor,
+                  }}
+                >
+                  <span
+                    className="w-4 h-4 rounded-full shadow-xs"
+                    style={{ backgroundColor: theme.accentBg }}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] truncate">
+                    السمة الحالية · {theme.architectureTagAr}
+                  </p>
+                  <h2 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+                    {theme.nameAr}
+                  </h2>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {/* Clean Wrapping Controls (Never overflows mobile) */}
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     playButtonClickSound();
                     setIsThemeStoreOpen(true);
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer transition shadow-xs"
+                  className="h-9 px-3 rounded-xl bg-[#0C1427] dark:bg-[#EA580C] hover:opacity-90 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
                 >
-                  <Palette className="w-3.5 h-3.5" />
-                  <span>فتح متجر السمات ({visibleThemes.length} سمة)</span>
+                  <Palette className="w-3.5 h-3.5 text-[#FBBF24] dark:text-white" />
+                  <span>تغيير السمة ({visibleThemes.length})</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => {
                     playButtonClickSound();
-                    setShowProCustomizer((v) => !v);
+                    setShowProCustomizer(true);
                   }}
-                  className={`px-3 py-1.5 rounded-xl border text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
-                    showProCustomizer
-                      ? 'bg-[#0C1427] text-[#FBBF24] border-[#0C1427] dark:bg-[#1A2B54]'
-                      : 'bg-[#EFE9DC] dark:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-                  }`}
+                  className="h-9 px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] hover:border-[#EA580C] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
                 >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>تخصيص الألوان والخطوط</span>
+                  <Sliders className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24]" />
+                  <span>تخصيص التصميم</span>
                 </button>
 
                 <div className="inline-flex items-center p-0.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] shrink-0">
@@ -872,7 +928,7 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
                         setHasUnsavedChanges(true);
                       }}
                       title={`عرض ${cols} أعمدة`}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition cursor-pointer ${
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1 transition cursor-pointer ${
                         layoutCols === cols
                           ? 'bg-[#EA580C] text-white'
                           : 'text-[#334155] dark:text-[#CBD5E1]'
@@ -891,59 +947,6 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
                 </div>
               </div>
             </div>
-
-            {/* Quick-pick featured & active themes strip (up to 10 visible + "المزيد" button) */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 sm:gap-2">
-              {visibleThemes.slice(0, 9).map((t) => {
-                const selected = t.id === activeThemeId;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setThemePreset(t.id)}
-                    title={`${t.nameAr} — ${t.craftCategory}`}
-                    className={`px-2 py-2 rounded-xl border text-[11px] sm:text-xs font-black flex items-center justify-between gap-1.5 transition cursor-pointer min-w-0 ${
-                      selected
-                        ? 'border-[#EA580C] bg-[#FFEDD5] dark:bg-[#1E293B] text-[#9A3412] dark:text-[#FBBF24] ring-1 ring-[#EA580C]/35 shadow-xs'
-                        : 'border-[#D4CCBC] dark:border-[#22355E] bg-[#F7F3EA] dark:bg-[#132040] text-[#334155] dark:text-[#CBD5E1] hover:border-[#EA580C]/60'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
-                        style={{ backgroundColor: t.accentBg }}
-                      />
-                      <span className="truncate">{t.shortNameAr}</span>
-                    </span>
-                    {selected && (
-                      <Check className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24] shrink-0" />
-                    )}
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => {
-                  playButtonClickSound();
-                  setIsThemeStoreOpen(true);
-                }}
-                className="px-2 py-2 rounded-xl border border-dashed border-[#EA580C] bg-[#EA580C]/10 hover:bg-[#EA580C] hover:text-white text-[#C2410C] dark:text-[#FBBF24] text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 transition cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>+{Math.max(0, visibleThemes.length - 9)} سمة أخرى</span>
-              </button>
-            </div>
-
-            {showProCustomizer && (
-              <div className="pt-2">
-                <ProThemeCustomizerPanel
-                  themeId={activeThemeId}
-                  overrides={activeThemeOverrides}
-                  onChange={setThemeOverrides}
-                />
-              </div>
-            )}
           </section>
 
           {loading ? (
@@ -1618,30 +1621,86 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
         </div>
       )}
 
-      {/* === UNIFIED 74-THEME STORE MODAL (AVAILABLE IN BOTH EDIT & PREVIEW MODES) === */}
+      {/* === SLIDE-OVER STUDIO DESIGN CUSTOMIZER DRAWER === */}
+      {showProCustomizer && (
+        <div
+          className="fixed inset-0 z-[115] bg-black/55 backdrop-blur-xs flex items-end lg:items-stretch lg:justify-end"
+          onClick={() => setShowProCustomizer(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full lg:w-[460px] max-h-[84dvh] lg:max-h-full rounded-t-3xl lg:rounded-none bg-[#F7F3EA] dark:bg-[#0B1328] border-t lg:border-t-0 lg:border-r border-[#D4CCBC] dark:border-[#22355E] shadow-2xl flex flex-col"
+          >
+            <div className="px-4 py-3 border-b border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-[#EA580C]" />
+                <span className="text-sm font-black">استوديو تخصيص الألوان والخطوط</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProCustomizer(false)}
+                className="w-8 h-8 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] flex items-center justify-center cursor-pointer"
+                aria-label="إغلاق"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+              <ProThemeCustomizerPanel
+                themeId={activeThemeId}
+                overrides={activeThemeOverrides}
+                onChange={setThemeOverrides}
+                compact
+              />
+            </div>
+            <div className="p-3 border-t border-[#D4CCBC] dark:border-[#22355E] bg-[#FFFDF8] dark:bg-[#0D162E] flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowProCustomizer(false);
+                  setMode('preview');
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-[#0C1427] dark:bg-[#EA580C] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>معاينة التعديلات على متجري</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowProCustomizer(false)}
+                className="px-4 py-2.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] text-xs font-black cursor-pointer"
+              >
+                تم
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* === FULL-SCREEN UNIFIED THEME STORE PAGE === */}
       <UnifiedThemeStoreModal
         isOpen={isThemeStoreOpen}
         onClose={() => setIsThemeStoreOpen(false)}
+        onGoHome={() => {
+          setIsThemeStoreOpen(false);
+          onClose();
+        }}
         activeThemeId={activeThemeId}
+        initialOverrides={activeThemeOverrides}
         storeName={storeName}
+        storeLogo={storeLogo}
+        currencySymbol={currencySymbol}
+        previewProducts={previewProductsForThemes}
         audience={isSupplier ? 'supplier' : 'artisan'}
         isSuperAdmin={isSuperAdmin}
         adminEmail={profile.email}
-        onApplyTheme={(id) => {
+        onApplyTheme={(id, nextOverrides) => {
           setThemePreset(id);
+          if (nextOverrides !== undefined) {
+            setThemeOverrides(nextOverrides);
+          }
           setIsThemeStoreOpen(false);
-          showToast('تم اختيار السمة بنجاح — اضغط «نشر» لحفظها لعملائك أو «معاينة للعملاء» لرؤيتها فوراً ✨');
-        }}
-        onPreviewTheme={(id) => {
-          setThemePreset(id);
-          setIsThemeStoreOpen(false);
-          setMode('preview');
-        }}
-        onOpenProStudio={(id) => {
-          if (id) setThemePreset(id);
-          setIsThemeStoreOpen(false);
-          setShowProCustomizer(true);
-          setMode('edit');
+          showToast('تم تفعيل السمة بنجاح — اضغط «نشر» لحفظها لعملائك');
         }}
       />
 

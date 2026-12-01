@@ -7,7 +7,7 @@ import {
   WORLD_STOREFRONT_THEME_LIST,
   normalizeStorefrontThemeId,
 } from '../../lib/storefrontThemes';
-import { ensureThemeFontsLoaded, buildThemeFontFamily } from '../../lib/themeFonts';
+import { ensureThemeFontsLoaded } from '../../lib/themeFonts';
 import {
   THEME_GOVERNANCE_UPDATED_EVENT,
   ThemeStoreGovernanceConfig,
@@ -15,6 +15,7 @@ import {
   getVisibleStorefrontThemes,
   syncThemeGovernanceFromCloud,
 } from '../../services/themeStoreGovernanceService';
+import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 
 interface StorefrontThemeGridProps {
   activeThemeId?: string | null;
@@ -24,8 +25,7 @@ interface StorefrontThemeGridProps {
 }
 
 /**
- * شبكة اختيار السمات الموحدة (74 سمة تفاعلية: 10 سمات أصلية + 64 سمة تايجوس)
- * تحترم تلقائياً إعدادات الإظهار والإخفاء من السوبر أدمن، مع بحث وتصنيف ومعاينة فورية.
+ * شبكة اختيار السمات الموحدة لمنظومة الشمساوية — معاينة بصرية وتطبيق فوري.
  */
 export const StorefrontThemeGrid: React.FC<StorefrontThemeGridProps> = ({
   activeThemeId,
@@ -166,17 +166,6 @@ const ThemePreviewCard: React.FC<{
   onSelect: () => void;
   onPreview: () => void;
 }> = ({ theme, isActive, onSelect, onPreview }) => {
-  const isCentered =
-    theme.heroLayout === 'centered_maison' ||
-    theme.heroLayout === 'noir_spotlight' ||
-    theme.heroLayout === 'swiss_minimal' ||
-    theme.heroLayout === 'arch_crest';
-
-  const isArch = theme.cardLayout === 'arch_dome';
-  const isBento = theme.cardLayout === 'bento_featured';
-  const isHorizontal = theme.cardLayout === 'horizontal_split';
-  const isPolaroid = theme.cardLayout === 'polaroid_pop';
-
   return (
     <div
       className={`rounded-2xl border-2 transition-all overflow-hidden flex flex-col justify-between bg-white dark:bg-[#0D162E] ${
@@ -185,182 +174,13 @@ const ThemePreviewCard: React.FC<{
           : 'border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]/60'
       }`}
     >
-      {/* Miniature Architectural Store Wireframe — reflects REAL layout geometry */}
       <button
         type="button"
         onClick={onPreview}
-        className="w-full text-right p-3 transition-transform cursor-pointer group"
-        style={{
-          backgroundColor: theme.pageBg,
-          color: theme.inkColor,
-          fontFamily: buildThemeFontFamily(theme.bodyFont),
-        }}
+        className="w-full text-right transition-transform cursor-pointer group overflow-hidden"
         title={`معاينة سمة ${theme.nameAr} على متجرك الحقيقي`}
       >
-        {theme.showKineticTicker && (
-          <div
-            className="mb-1.5 px-2 py-0.5 text-[7px] font-black text-center rounded-md truncate"
-            style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
-          >
-            ★ شريط إعلاني متحرك · صنع يدوي أصيل ★
-          </div>
-        )}
-
-        {/* Mini Header Bar */}
-        <div
-          className="px-2.5 py-1.5 mb-2 flex items-center justify-between border"
-          style={{
-            backgroundColor: theme.surfaceBg,
-            borderColor: theme.borderColor,
-            borderRadius: isArch || isPolaroid ? '999px' : theme.cardRadiusClass === 'rounded-md' ? '2px' : '8px',
-            boxShadow: isPolaroid ? '2px 2px 0px #18181B' : undefined,
-          }}
-        >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className={`w-3 h-3 inline-block shrink-0 ${isArch || isPolaroid ? 'rounded-full' : 'rounded-sm'}`}
-              style={{ backgroundColor: theme.accentBg }}
-            />
-            <span
-              className="text-[9px] font-black opacity-90 truncate max-w-[115px]"
-              style={{ fontFamily: buildThemeFontFamily(theme.displayFont) }}
-            >
-              {theme.nameAr}
-            </span>
-          </div>
-          <span
-            className="px-1.5 py-0.5 text-[8px] font-black shrink-0"
-            style={{
-              backgroundColor: theme.accentBg,
-              color: theme.accentInk,
-              borderRadius: isArch || isPolaroid ? '999px' : theme.buttonRadiusClass === 'rounded-none' ? '0px' : '4px',
-            }}
-          >
-            السلة
-          </span>
-        </div>
-
-        {/* Mini Hero Section */}
-        {isBento ? (
-          <div className="grid grid-cols-3 gap-1.5 mb-2">
-            <div
-              className="col-span-2 p-2 border rounded-xl flex flex-col gap-1"
-              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
-            >
-              <span className="text-[7px] font-black" style={{ color: theme.accentText }}>BENTO GRID</span>
-              <div className="h-1.5 w-20 rounded-full" style={{ backgroundColor: theme.inkColor, opacity: 0.85 }} />
-              <div className="h-1 w-14 rounded-full" style={{ backgroundColor: theme.mutedColor, opacity: 0.55 }} />
-            </div>
-            <div
-              className="p-2 border rounded-xl flex flex-col items-center justify-center gap-1"
-              style={{ backgroundColor: theme.accentBg, borderColor: theme.accentBg, color: theme.accentInk }}
-            >
-              <span className="text-[9px] font-black">★ 5.0</span>
-              <span className="text-[6px] opacity-90">متجر مميز</span>
-            </div>
-          </div>
-        ) : (
-          <div
-            className={`px-2.5 py-2 mb-2 border flex flex-col gap-1 ${
-              isCentered ? 'items-center text-center' : 'items-start text-right'
-            }`}
-            style={{
-              backgroundColor: theme.heroBg,
-              borderColor: theme.heroBorder,
-              borderRadius: isArch ? '22px 22px 10px 10px' : theme.cardRadiusClass === 'rounded-md' ? '2px' : '10px',
-              boxShadow: isPolaroid ? '3px 3px 0px #18181B' : undefined,
-            }}
-          >
-            {isArch && (
-              <span
-                className="w-5 h-5 rounded-full border-2 mb-0.5"
-                style={{ borderColor: theme.accentBg, backgroundColor: theme.surfaceBg }}
-              />
-            )}
-            <span
-              className="text-[8px] font-bold tracking-wider truncate max-w-full"
-              style={{ color: theme.accentText }}
-            >
-              {theme.architectureTagAr}
-            </span>
-            <div
-              className="h-1.5 w-24 rounded-full"
-              style={{ backgroundColor: theme.inkColor, opacity: 0.85 }}
-            />
-          </div>
-        )}
-
-        {/* Mini Product Layout Preview */}
-        {isHorizontal ? (
-          <div className="space-y-1.5">
-            {[0, 1].map((idx) => (
-              <div
-                key={idx}
-                className="flex items-center gap-2 p-1.5 border rounded-xl"
-                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
-              >
-                <div
-                  className="w-9 h-8 rounded-lg shrink-0"
-                  style={{ backgroundColor: theme.softBg, border: `1px solid ${theme.borderColor}` }}
-                />
-                <div className="flex-1 space-y-1">
-                  <div className="h-1.5 w-16 rounded-full" style={{ backgroundColor: theme.inkColor, opacity: 0.8 }} />
-                  <div className="flex items-center justify-between">
-                    <span className="text-[8px] font-mono font-black" style={{ color: theme.priceColor }}>450</span>
-                    <span className="h-2.5 w-8 rounded-md" style={{ backgroundColor: theme.accentBg }} />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-1.5">
-            {[0, 1].map((idx) => (
-              <div
-                key={idx}
-                className={`overflow-hidden border ${isPolaroid ? 'p-1' : ''}`}
-                style={{
-                  backgroundColor: theme.surfaceBg,
-                  borderColor: theme.borderColor,
-                  borderRadius: isArch
-                    ? '28px 28px 10px 10px'
-                    : theme.cardRadiusClass === 'rounded-md'
-                      ? '2px'
-                      : theme.cardRadiusClass === 'rounded-3xl'
-                        ? '12px'
-                        : '8px',
-                  boxShadow: isPolaroid ? '2px 2px 0px #18181B' : undefined,
-                }}
-              >
-                <div
-                  className={`${isArch ? 'h-9 rounded-t-[26px] m-1 mb-0' : isPolaroid ? 'h-7 rounded-lg' : 'h-7'} w-auto`}
-                  style={{
-                    backgroundColor: theme.softBg,
-                    borderBottom: isArch || isPolaroid ? undefined : `1px solid ${theme.borderColor}`,
-                  }}
-                />
-                <div className={`p-1.5 space-y-1 ${isArch ? 'text-center' : ''}`}>
-                  <div
-                    className={`h-1.5 w-12 rounded-full ${isArch ? 'mx-auto' : ''}`}
-                    style={{ backgroundColor: theme.inkColor, opacity: 0.75 }}
-                  />
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[8px] font-mono font-black" style={{ color: theme.priceColor }}>
-                      450
-                    </span>
-                    <span
-                      className="h-2.5 w-7 inline-block"
-                      style={{
-                        backgroundColor: theme.accentBg,
-                        borderRadius: isArch || isPolaroid ? '999px' : theme.buttonRadiusClass === 'rounded-none' ? '0px' : '3px',
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <ThemeArchitectureThumbnail theme={theme} />
       </button>
 
       {/* Theme Metadata & Actions */}

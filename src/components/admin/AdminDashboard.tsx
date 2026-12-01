@@ -3088,28 +3088,35 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
         </Suspense>
       )}
 
-      {/* Super Admin Global Theme Store Governance Console (74 Themes: Show/Hide, Feature & Apply to Markets) */}
       <UnifiedThemeStoreModal
         isOpen={isGlobalThemeStoreOpen}
         onClose={() => setIsGlobalThemeStoreOpen(false)}
+        onGoHome={() => {
+          setIsGlobalThemeStoreOpen(false);
+          onNavigateHome();
+        }}
         activeThemeId={normalizeStorefrontThemeId(getStoredMarketBuilderConfig().themePreset)}
-        storeName="منظومة الشمساوية — الإدارة العليا"
+        storeName="منظومة الشمساوية"
         audience="admin_governance"
         isSuperAdmin={true}
         adminEmail={profile.email}
-        onApplyToCentralMarket={async (id) => {
+        centralMarketThemeId={normalizeStorefrontThemeId(getStoredMarketBuilderConfig().themePreset)}
+        suppliersMarketThemeId={normalizeStorefrontThemeId(getStoredSuppliersMarketBuilderConfig().themePreset)}
+        onApplyToCentralMarket={async (id, nextOverrides) => {
           const cur = getStoredMarketBuilderConfig();
           await handleSaveMarketControlSettings({
             ...cur,
             themePreset: id as MarketThemePresetId,
+            ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
             updatedAt: new Date().toISOString(),
           });
         }}
-        onApplyToSuppliersMarket={async (id) => {
+        onApplyToSuppliersMarket={async (id, nextOverrides) => {
           const cur = getStoredSuppliersMarketBuilderConfig();
           await handleSaveSuppliersMarketControlSettings({
             ...cur,
             themePreset: id as MarketThemePresetId,
+            ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
             updatedAt: new Date().toISOString(),
           });
         }}

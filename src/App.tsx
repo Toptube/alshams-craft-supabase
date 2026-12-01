@@ -2282,7 +2282,7 @@ export const App: React.FC = () => {
 
   const applyStoreThemeFromGlobalModal = async (
     nextThemeId: StorefrontThemeId,
-    options?: { openStudio?: boolean }
+    options?: { openStudio?: boolean; overrides?: any }
   ) => {
     if (!profile) return;
     const isSup = (profile as any)?.accountRole === 'supplier';
@@ -2296,6 +2296,7 @@ export const App: React.FC = () => {
         const nextStoreConfig = {
           ...(supObj?.storeConfig || (profile as any)?.storeConfig || {}),
           themePreset: nextThemeId,
+          ...(options?.overrides !== undefined ? { customThemeOverrides: options.overrides } : {}),
         };
         const res = await updateSupplierStoreConfig(nextStoreConfig);
         if (res.success && res.supplier) {
@@ -2304,11 +2305,15 @@ export const App: React.FC = () => {
       } else {
         const wid = profile.tenantId || profile.workshopId || profile.id || '';
         const currentCfg = getStoredArtisanStoreConfig(wid);
-        const nextCfg = { ...currentCfg, themePreset: nextThemeId };
+        const nextCfg = {
+          ...currentCfg,
+          themePreset: nextThemeId,
+          ...(options?.overrides !== undefined ? { customThemeOverrides: options.overrides } : {}),
+        };
         saveStoredArtisanStoreConfig(wid, nextCfg);
         saveArtisanStoreConfigCloud(wid, nextCfg, profile.email).catch(() => {});
       }
-      setGlobalThemeStoreToast('تم تفعيل السمة الجديدة على متجرك بنجاح ✨');
+      setGlobalThemeStoreToast('تم تفعيل السمة الجديدة على متجرك بنجاح');
       window.setTimeout(() => setGlobalThemeStoreToast(null), 3200);
       if (options?.openStudio) {
         setIsGlobalThemeStoreOpen(false);
@@ -4161,11 +4166,15 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Global Unified 74-Theme Store Modal (Artisan / Supplier / Super Admin) */}
+      {/* Global Full-Screen Theme Store (Artisan / Supplier / Super Admin) */}
       {isGlobalThemeStoreOpen && profile && (
         <UnifiedThemeStoreModal
           isOpen={isGlobalThemeStoreOpen}
           onClose={() => setIsGlobalThemeStoreOpen(false)}
+          onGoHome={() => {
+            setIsGlobalThemeStoreOpen(false);
+            navigateTo('home');
+          }}
           activeThemeId={normalizeStorefrontThemeId(
             (profile as any)?.accountRole === 'supplier'
               ? (() => {
@@ -4179,23 +4188,14 @@ export const App: React.FC = () => {
               : getStoredArtisanStoreConfig(profile.tenantId || profile.workshopId || profile.id || '').themePreset
           )}
           storeName={profile.brandName || profile.artistName || 'متجري'}
+          storeLogo={(profile as any)?.logo_url || profile.logoUrl || profile.logoBase64 || '/alshams_falcon_emblem.png'}
+          currencySymbol={profile.currencySymbol || 'ج.م'}
           audience={(profile as any)?.accountRole === 'supplier' ? 'supplier' : 'artisan'}
           isSuperAdmin={isUserAdmin(profile)}
           adminEmail={profile.email}
-          onApplyTheme={(id) => {
-            applyStoreThemeFromGlobalModal(id);
+          onApplyTheme={(id, nextOverrides) => {
+            applyStoreThemeFromGlobalModal(id, { overrides: nextOverrides });
             setIsGlobalThemeStoreOpen(false);
-          }}
-          onPreviewTheme={(id) => {
-            applyStoreThemeFromGlobalModal(id, { openStudio: true });
-          }}
-          onOpenProStudio={(id) => {
-            if (id) {
-              applyStoreThemeFromGlobalModal(id, { openStudio: true });
-            } else {
-              setIsGlobalThemeStoreOpen(false);
-              navigateTo('my_store_studio');
-            }
           }}
         />
       )}

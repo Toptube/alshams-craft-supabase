@@ -628,19 +628,19 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                 isOpen={isThemeStoreOpen}
                 onClose={() => setIsThemeStoreOpen(false)}
                 activeThemeId={normalizeStorefrontThemeId(builder.themePreset)}
+                initialOverrides={builder.customThemeOverrides}
                 storeName="سوق موردين الشمساوية"
                 audience="suppliers_market"
                 isSuperAdmin={true}
                 adminEmail={userEmail}
-                onApplyTheme={(id) => {
-                  setBuilder((prev) => ({ ...prev, themePreset: id as MarketThemePresetId }));
+                onApplyTheme={(id, nextOverrides) => {
+                  setBuilder((prev) => ({
+                    ...prev,
+                    themePreset: id as MarketThemePresetId,
+                    ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
+                  }));
                   setIsThemeStoreOpen(false);
                   onNotifySuccess('تم اختيار سمة سوق الموردين — اضغط «حفظ ونشر» لتطبيقها سحابياً.');
-                }}
-                onOpenProStudio={(id) => {
-                  if (id) setBuilder((prev) => ({ ...prev, themePreset: id as MarketThemePresetId }));
-                  setIsThemeStoreOpen(false);
-                  setShowProCustomizer(true);
                 }}
               />
             </div>

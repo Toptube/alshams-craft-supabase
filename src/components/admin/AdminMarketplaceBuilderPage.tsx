@@ -679,18 +679,18 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                 isOpen={isThemeStoreOpen}
                 onClose={() => setIsThemeStoreOpen(false)}
                 activeThemeId={normalizeStorefrontThemeId(builder.themePreset)}
+                initialOverrides={builder.customThemeOverrides}
                 storeName="سوق الشمساوية العام"
                 audience="marketplace"
                 isSuperAdmin={true}
-                onApplyTheme={(id) => {
-                  setBuilder((prev) => ({ ...prev, themePreset: id as MarketThemePresetId }));
+                onApplyTheme={(id, nextOverrides) => {
+                  setBuilder((prev) => ({
+                    ...prev,
+                    themePreset: id as MarketThemePresetId,
+                    ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
+                  }));
                   setIsThemeStoreOpen(false);
                   onNotifySuccess('تم اختيار سمة سوق الشمساوية — اضغط «حفظ ونشر» لتطبيقها سحابياً للجميع.');
-                }}
-                onOpenProStudio={(id) => {
-                  if (id) setBuilder((prev) => ({ ...prev, themePreset: id as MarketThemePresetId }));
-                  setIsThemeStoreOpen(false);
-                  setShowProCustomizer(true);
                 }}
               />
             </div>

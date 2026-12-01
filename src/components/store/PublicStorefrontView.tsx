@@ -2269,15 +2269,19 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
         {/* Clean Products Grid — Dynamically Adapts Architecture to Selected Theme */}
         {!loading && filteredProducts.length > 0 && (
           <div
-            className={`grid ${
-              themeSpec.cardLayout === 'horizontal_split'
-                ? 'grid-cols-1 md:grid-cols-2 gap-4'
-                : layoutCols === 1
-                ? 'grid-cols-1 max-w-2xl mx-auto gap-4 sm:gap-5'
-                : layoutCols === 2
-                ? 'grid-cols-2 gap-2.5 sm:gap-5'
-                : 'grid-cols-3 gap-1.5 sm:gap-4 lg:gap-5'
-            }`}
+            className={
+              themeSpec.architecture === 'gallery-masonry' && themeSpec.cardLayout !== 'horizontal_split'
+                ? 'columns-1 sm:columns-2 lg:columns-3 gap-4 sm:gap-5 space-y-4 sm:space-y-5'
+                : `grid ${
+                    themeSpec.cardLayout === 'horizontal_split'
+                      ? 'grid-cols-1 md:grid-cols-2 gap-4'
+                      : layoutCols === 1
+                      ? 'grid-cols-1 max-w-2xl mx-auto gap-4 sm:gap-5'
+                      : layoutCols === 2
+                      ? 'grid-cols-2 gap-2.5 sm:gap-5'
+                      : 'grid-cols-3 gap-1.5 sm:gap-4 lg:gap-5'
+                  }`
+            }
           >
             {filteredProducts.map((p, idx) => {
               const pricing = resolveProductOfferPricing(
@@ -2336,6 +2340,8 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                     color: themeSpec.inkColor,
                   }}
                   className={`group ${themeSpec.cardRadiusClass} ${themeSpec.cardShadowClass} ${
+                    themeSpec.architecture === 'gallery-masonry' ? 'break-inside-avoid ' : ''
+                  }${
                     isPolaroidCard ? 'border-2 p-2 sm:p-2.5' : 'border'
                   } transition-all duration-200 flex ${
                     isHorizontalCard ? 'flex-row items-stretch' : 'flex-col justify-between'
