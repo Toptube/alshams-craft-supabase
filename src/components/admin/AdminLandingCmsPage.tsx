@@ -29,6 +29,9 @@ import {
   CheckCircle2,
   Layers,
   Copy,
+  CloudUpload,
+  Bell,
+  Loader2,
 } from 'lucide-react';
 import {
   LandingCmsConfig,
@@ -56,6 +59,9 @@ import { processBrandAssetUpload } from '../../utils/imageTransparentProcessor';
 import { playSuccessSound, playErrorSound } from '../../lib/sounds';
 import { archiveReplacedImage } from '../../services/imageRollbackService';
 import { ImageRollbackBar } from '../common/ImageRollbackBar';
+import { AlShamsBrandLogo } from '../brand/BrandAssets';
+import { authedFetch } from '../../lib/apiClient';
+import { sendServerTestPush, subscribeToWebPush } from '../../lib/pushNotifications';
 
 export type CmsSectionTab =
   | 'design_injector'
@@ -170,7 +176,92 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
   const [convertToCompactSvg, setConvertToCompactSvg] = useState<boolean>(false);
   const [processingSlot, setProcessingSlot] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<Record<string, string>>({});
+  const [brokenAssetPreviews, setBrokenAssetPreviews] = useState<Record<string, boolean>>({});
+  const [migratingMedia, setMigratingMedia] = useState<boolean>(false);
+  const [migrationNote, setMigrationNote] = useState<string | null>(null);
+  const [testingPush, setTestingPush] = useState<boolean>(false);
+  const [pushTestNote, setPushTestNote] = useState<string | null>(null);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const handleRunStorageMigration = async () => {
+    if (migratingMedia) return;
+    setMigratingMedia(true);
+    setMigrationNote('جاري فحص وترحيل الصور الحالية إلى Supabase Storage (alshams-media)...');
+    let totalMoved = 0;
+    try {
+      for (let round = 0; round < 30; round++) {
+        const res = await authedFetch('/api/admin/storage/migrate-existing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ batchSize: 12 }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+          setMigrationNote(data?.error || 'تعذر تشغيل الترحيل — تأكد من رفع التحديث الأخير على Cloudflare Workers.');
+          return;
+        }
+        const movedNow = Number(data.migratedCount || 0);
+        totalMoved += movedNow;
+        const remaining = Number(data.remainingEstimate || 0);
+        if (movedNow === 0 || remaining === 0) {
+          playSuccessSound();
+          setMigrationNote(
+            totalMoved > 0
+              ? `تم ترحيل ${totalMoved} صورة بنجاح إلى حاوية alshams-media وأصبحت قاعدة البيانات خفيفة بالكامل.`
+              : 'كل الصور الحالية موجودة بالفعل على حاوية alshams-media ولا توجد صور قديمة تحتاج ترحيل.'
+          );
+          return;
+        }
+        setMigrationNote(`تم ترحيل ${totalMoved} صورة حتى الآن... جاري استكمال الباقي (${remaining} متبقي).`);
+      }
+      setMigrationNote(`تم ترحيل ${totalMoved} صورة — يمكنك الضغط مرة أخرى لاستكمال باقي الدفعات.`);
+    } catch {
+      setMigrationNote('حدث خطأ اتصال أثناء الترحيل، يرجى المحاولة مرة أخرى.');
+    } finally {
+      setMigratingMedia(false);
+    }
+  };
+
+  const handleVerifyMobileOrderPush = async () => {
+    if (testingPush) return;
+    setTestingPush(true);
+    setPushTestNote(null);
+    try {
+      const isIos =
+        typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+      const isStandalone =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true);
+
+      if (isIos && !isStandalone) {
+        setPushTestNote(
+          'على الآيفون: افتح المنظومة من سفاري واضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية»، وافتحها من الأيقونة لتصلك الإشعارات الفورية.'
+        );
+        return;
+      }
+
+      if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          setPushTestNote('يرجى السماح بالإشعارات من إعدادات المتصفح أولاً لتصلك تنبيهات الأوردرات.');
+          return;
+        }
+      }
+
+      await subscribeToWebPush({ isSuperAdmin: true });
+      const sent = await sendServerTestPush({ isSuperAdmin: true });
+      if (sent) {
+        playSuccessSound();
+        setPushTestNote('تم إرسال إشعار أوردر تجريبي فعلي لجهازك الآن — جرب قفل الشاشة وتأكد من وصول الصوت والاهتزاز.');
+      } else {
+        setPushTestNote('تعذر إرسال الإشعار التجريبي — تأكد من تثبيت التطبيق والسماح بالإشعارات على هذا الجهاز.');
+      }
+    } catch {
+      setPushTestNote('تعذر فحص الإشعارات حالياً، يرجى المحاولة مرة أخرى.');
+    } finally {
+      setTestingPush(false);
+    }
+  };
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -378,10 +469,11 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
           },
         };
       });
+      setBrokenAssetPreviews((prev) => ({ ...prev, [noticeKey]: false }));
       const kb = Math.max(1, Math.round(processed.finalBytes / 1024));
       setUploadNotice((prev) => ({
         ...prev,
-        [noticeKey]: `تم التجهيز (${processed.format.toUpperCase()} · ${kb} KB${processed.backgroundRemoved ? ' · خلفية شفافة' : ''})`,
+        [noticeKey]: `تم التجهيز بنجاح (${kb} KB${processed.backgroundRemoved ? ' · خلفية شفافة' : ''})`,
       }));
     } catch (err: any) {
       setUploadNotice((prev) => ({
@@ -429,14 +521,65 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
 
   const renderBrandAssetsGrid = () => (
     <div className="space-y-4">
+      {/* أدوات سريعة: ترحيل الصور القديمة لحاوية alshams-media + تجربة إشعار الأوردرات */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="rounded-2xl bg-[#EFE9DC] dark:bg-[#132040] border border-emerald-500/35 p-3.5 space-y-2">
+          <div className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
+            <CloudUpload className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            <span>ترحيل الصور القديمة إلى حاوية alshams-media</span>
+          </div>
+          <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
+            نقل جميع صور المنتجات والشعارات والملفات الشخصية تلقائياً إلى التخزين السحابي السريع.
+          </p>
+          <button
+            type="button"
+            onClick={handleRunStorageMigration}
+            disabled={migratingMedia}
+            className="w-full py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
+          >
+            {migratingMedia ? <Loader2 className="w-4 h-4 animate-spin" /> : <CloudUpload className="w-4 h-4" />}
+            <span>{migratingMedia ? 'جاري الترحيل...' : 'بدء ترحيل الصور الآن'}</span>
+          </button>
+          {migrationNote && (
+            <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 bg-white/75 dark:bg-[#0B1328] p-2 rounded-xl border border-emerald-300/60 dark:border-emerald-800/60">
+              {migrationNote}
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-2xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#EA580C]/35 p-3.5 space-y-2">
+          <div className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
+            <Bell className="w-4 h-4 text-[#EA580C] shrink-0" />
+            <span>اختبار إشعار الأوردرات الفوري (أندرويد وآيفون)</span>
+          </div>
+          <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
+            إرسال تنبيه أوردر تجريبي حقيقي لهذا الجهاز للتأكد من وصول الصوت والاهتزاز فورياً.
+          </p>
+          <button
+            type="button"
+            onClick={handleVerifyMobileOrderPush}
+            disabled={testingPush}
+            className="w-full py-2 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
+          >
+            {testingPush ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bell className="w-4 h-4" />}
+            <span>{testingPush ? 'جاري الإرسال...' : 'إرسال إشعار أوردر تجريبي لموبايلي'}</span>
+          </button>
+          {pushTestNote && (
+            <p className="text-[11px] font-bold text-[#9A3412] dark:text-amber-300 bg-white/75 dark:bg-[#0B1328] p-2 rounded-xl border border-amber-300/60 dark:border-amber-800/60">
+              {pushTestNote}
+            </p>
+          )}
+        </div>
+      </div>
+
       <div className="rounded-2xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
           <h4 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-2">
             <Wand2 className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
-            <span>خيارات التحويل التلقائي عند اختيار صورة من الهاتف</span>
+            <span>خيارات التجهيز التلقائي عند اختيار صورة من الهاتف</span>
           </h4>
           <p className="text-[11px] text-[#475569] dark:text-[#94A3B8]">
-            يتم ضغط الصورة وتفريغ الخلفية الموحدة تلقائياً لتحصل على أيقونة شفافة وخفيفة المساحة فور الحفظ.
+            يتم تجهيز الأيقونة وتفريغ الخلفية الموحدة تلقائياً لتحصل على شعار واضح ونقي فور الحفظ.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -456,7 +599,7 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
               onChange={(e) => setConvertToCompactSvg(e.target.checked)}
               className="w-4 h-4 accent-[#EA580C]"
             />
-            <span>تحويل الكل لغلاف SVG مضغوط</span>
+            <span>حفظ كشعار متجهي (SVG)</span>
           </label>
         </div>
       </div>
@@ -480,7 +623,14 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
                 {(['light', 'dark'] as const).map((variant) => {
                   const keyId = `${meta.key}_${variant}`;
                   const isDarkTile = variant === 'dark';
-                  const currentSrc = pair[variant];
+                  const rawSrc = (pair[variant] || '').trim();
+                  const isStaleOrEmpty =
+                    !rawSrc || rawSrc.includes('/assets/aistudio/platform_logo_');
+                  const fallbackSrc = DEFAULT_BRAND_ASSETS[meta.key][variant] || '';
+                  const effectiveSrc =
+                    isStaleOrEmpty || brokenAssetPreviews[keyId] ? fallbackSrc : rawSrc;
+                  const showBuiltInLogoLockup =
+                    meta.key === 'platformLogo' && (!effectiveSrc || brokenAssetPreviews[keyId]);
                   const isBusy = processingSlot === keyId;
                   const notice = uploadNotice[keyId];
 
@@ -505,7 +655,10 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
                         </span>
                         <button
                           type="button"
-                          onClick={() => handleRestoreAssetVariant(meta.key, variant)}
+                          onClick={() => {
+                            setBrokenAssetPreviews((prev) => ({ ...prev, [keyId]: false }));
+                            handleRestoreAssetVariant(meta.key, variant);
+                          }}
                           title="استعادة الافتراضي"
                           className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8] hover:text-[#EA580C] inline-flex items-center gap-1 cursor-pointer"
                         >
@@ -519,11 +672,30 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
                           isDarkTile ? 'bg-[#081024] border-[#22355E]' : 'bg-white border-stone-200'
                         }`}
                       >
-                        <img
-                          src={currentSrc}
-                          alt={`${meta.title} (${variant})`}
-                          className="max-h-full max-w-full object-contain select-none"
-                        />
+                        {showBuiltInLogoLockup ? (
+                          <div className="flex flex-col items-center justify-center gap-1.5 px-2">
+                            <AlShamsBrandLogo isDark={isDarkTile} size="md" showSubtitle />
+                            <span className="text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8]">
+                              الشعار الافتراضي المدمج (يمكنك رفع صورة مخصصة بدلاً منه)
+                            </span>
+                          </div>
+                        ) : effectiveSrc ? (
+                          <img
+                            src={effectiveSrc}
+                            alt={meta.title}
+                            onError={() =>
+                              setBrokenAssetPreviews((prev) =>
+                                prev[keyId] ? prev : { ...prev, [keyId]: true }
+                              )
+                            }
+                            className="max-h-full max-w-full object-contain select-none"
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-1 text-[#64748B] dark:text-[#94A3B8]">
+                            <ImageIcon className="w-6 h-6 opacity-60" />
+                            <span className="text-[11px] font-bold">اختر صورة لرفعها هنا</span>
+                          </div>
+                        )}
                       </div>
 
                       <input
