@@ -23,7 +23,7 @@ export const DEFAULT_PLATFORM_FEATURE_FLAGS: PlatformFeatureFlags = {
   supplierRegistrationEnabled: true,
   supplierPortalEnabled: true,
   supplierLandingPromoEnabled: true,
-  suppliersMarketplaceEnabled: false,
+  suppliersMarketplaceEnabled: true,
   supplierErpEnabled: true,
 
   artisanMarketplaceEnabled: true,
@@ -69,8 +69,7 @@ export const FEATURE_FLAG_ITEMS: FeatureFlagMetaItem[] = [
     group: 'suppliers',
     title: 'سوق موردين الشمساوية (B2B للورش)',
     description:
-      'تصفح وشراء الخامات بالجملة والقطاعي من الموردين مباشرة داخل حسابات الورش (مرحلة الربط التالية).',
-    isBeta: true,
+      'تصفح وشراء الخامات بالجملة والقطاعي من الموردين المعتمدين ومقارنة الأسعار مباشرة داخل حسابات الورش والصفحة العامة.',
   },
   {
     key: 'supplierErpEnabled',

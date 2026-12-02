@@ -295,8 +295,8 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
         });
       } else {
         // Fallback محلي فوري لتأكيد عمل الإشعار والصوت على هذا الجهاز
-        await dispatchArtisanNotification('🛍️ تجربة تنبيه أوردر — منظومة الشمساوية', {
-          body: 'الإشعارات مفعّلة بنجاح على هذا الجهاز! سيصلك تنبيه فوري بالصوت والاهتزاز مع كل أوردر جديد.',
+        await dispatchArtisanNotification('تأكيد تفعيل التنبيهات — الشمساوية', {
+          body: 'تم تفعيل تنبيهات الطلبات بنجاح على هذا الجهاز.',
           kind: 'order',
           tag: `sync-center-test-${Date.now()}`,
         });

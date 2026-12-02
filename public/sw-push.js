@@ -6,12 +6,9 @@ let swUnreadBadgeCount = 0;
 function getVibrationPatternForKind(kind, customVibrate) {
   if (Array.isArray(customVibrate) && customVibrate.length > 0) return customVibrate;
   if (kind === 'order' || kind === 'new_order') {
-    return [420, 120, 420, 120, 620, 140, 420];
+    return [240, 120, 240];
   }
-  if (kind === 'urgent' || kind === 'low_stock' || kind === 'deadline') {
-    return [320, 110, 320, 110, 450];
-  }
-  return [260, 100, 260, 100, 340];
+  return [200, 100, 200];
 }
 
 function updateAppBadge(count) {
@@ -28,15 +25,15 @@ function updateAppBadge(count) {
 
 self.addEventListener('push', (event) => {
   let data = {
-    title: 'منظومة الشمساوية 🔔',
-    body: 'لديك تنبيه مهم جديد في ورشتك أو متجرك!',
+    title: 'منظومة الشمساوية',
+    body: 'لديك تحديث جديد في حسابك.',
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag: 'alshams-notification-' + Date.now(),
     url: '/',
-    kind: 'urgent',
-    requireInteraction: true,
-    data: { url: '/', kind: 'urgent' },
+    kind: 'info',
+    requireInteraction: false,
+    data: { url: '/', kind: 'info' },
   };
 
   try {
@@ -50,7 +47,7 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const kind = data.kind || (data.data && data.data.kind) || 'urgent';
+  const kind = data.kind || (data.data && data.data.kind) || 'info';
   const targetUrl = (data.data && data.data.url) || data.url || '/';
   const vibratePattern = getVibrationPatternForKind(kind, data.vibrate);
 
@@ -66,13 +63,12 @@ self.addEventListener('push', (event) => {
     silent: false,
     vibrate: vibratePattern,
     tag: data.tag || 'alshams-alert-' + Date.now(),
-    renotify: true,
-    requireInteraction: data.requireInteraction !== false,
+    renotify: false,
+    requireInteraction: data.requireInteraction === true,
     timestamp: Date.now(),
     data: { ...(data.data || {}), url: targetUrl, kind },
     actions: [
-      { action: 'open', title: kind === 'order' ? 'عرض الطلبية فوراً 🛍️' : 'فتح المنظومة' },
-      { action: 'dismiss', title: 'إغلاق' },
+      { action: 'open', title: kind === 'order' ? 'عرض الطلب' : 'فتح' },
     ],
   };
 

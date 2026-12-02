@@ -120,17 +120,17 @@ export const AdminFeatureVisibilityPage: React.FC<AdminFeatureVisibilityPageProp
   };
 
   const applyEnableAllReadyPreset = () => {
-    setFlags((prev) => ({
+    setFlags(() => ({
       ...DEFAULT_PLATFORM_FEATURE_FLAGS,
       supplierRegistrationEnabled: true,
       supplierPortalEnabled: true,
       supplierLandingPromoEnabled: true,
       supplierErpEnabled: true,
-      suppliersMarketplaceEnabled: prev.suppliersMarketplaceEnabled,
+      suppliersMarketplaceEnabled: true,
     }));
     setBanner({
       type: 'success',
-      text: 'تم تفعيل جميع الأقسام والمزايا الجاهزة — اضغط "حفظ ونشر إعدادات الظهور" للاعتماد للجميع.',
+      text: 'تم تفعيل جميع الأقسام والمزايا الجاهزة بما فيها سوق الموردين — اضغط "حفظ ونشر الإعدادات للجميع" للاعتماد.',
     });
   };
 

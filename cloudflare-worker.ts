@@ -1862,8 +1862,8 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       env,
       { workshopId, email, isSuperAdmin, endpoint },
       {
-        title: '🛍️ تجربة تنبيه أوردر جديد — الشمساوية',
-        body: 'تم التأكد بنجاح! ستصلك تنبيهات الأوردرات بصوت قوي واهتزاز حتى لو التطبيق أو المتصفح مغلق.',
+        title: 'تأكيد تفعيل التنبيهات — الشمساوية',
+        body: 'تم ربط هذا الجهاز لاستقبال تنبيهات طلباتك من منظومة الشمساوية.',
         icon: '/pwa-192x192.png',
         badge: '/pwa-192x192.png',
         url: '/#orders',
@@ -1993,8 +1993,8 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       env,
       { workshopId, email: wsEmail || undefined, isSuperAdmin: true },
       {
-        title: `🛍️ أوردر جديد (#${orderNumber})!`,
-        body: `العميل ${customerName} أكد طلباً بقيمة ${Math.round(totalAmount).toLocaleString('en-US')} ج.م — افتح المتجر لتأكيد الأوردر الآن.`,
+        title: `طلب جديد رقم #${orderNumber} — الشمساوية`,
+        body: `طلب من ${customerName} بقيمة ${Math.round(totalAmount).toLocaleString('en-US')} ج.م. افتح لوحة الطلبات للمراجعة.`,
         icon: '/pwa-192x192.png',
         badge: '/pwa-192x192.png',
         url: '/#orders',
@@ -2597,6 +2597,75 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     const code = decodeURIComponent(path.slice('/api/unified-materials/'.length)).trim();
     if (code && !code.includes('/')) {
       return handleEdgePatchUnifiedMaster(request, env, code);
+    }
+  }
+
+  // 17. Native Suppliers Market & Admin Suppliers Market Control
+  if (path === '/api/suppliers-market' && method === 'GET') {
+    return handleEdgeGetSuppliersMarket(env);
+  }
+
+  if (path === '/api/suppliers/offer-alerts' && method === 'GET') {
+    return handleEdgeGetSupplierOfferAlerts(env);
+  }
+
+  if (
+    path.startsWith('/api/suppliers/') &&
+    path.endsWith('/reviews') &&
+    (method === 'GET' || method === 'POST')
+  ) {
+    const supplierId = decodeURIComponent(
+      path.slice('/api/suppliers/'.length, -'/reviews'.length)
+    ).trim();
+    if (supplierId && !supplierId.includes('/')) {
+      if (method === 'GET') {
+        return handleEdgeGetSupplierReviews(env, supplierId);
+      }
+      return handleEdgePostSupplierReview(request, env, supplierId);
+    }
+  }
+
+  if (path === '/api/admin/suppliers-market/overview' && method === 'GET') {
+    return handleEdgeAdminSuppliersMarketOverview(request, env);
+  }
+
+  if (path.startsWith('/api/admin/suppliers-market/catalog/') && method === 'PATCH') {
+    const itemId = decodeURIComponent(
+      path.slice('/api/admin/suppliers-market/catalog/'.length)
+    ).trim();
+    if (itemId && !itemId.includes('/')) {
+      return handleEdgeAdminPatchSupplierCatalogItem(request, env, itemId);
+    }
+  }
+
+  if (path === '/api/admin/suppliers-market/offer-alerts' && method === 'POST') {
+    return handleEdgeAdminCreateSupplierOfferAlert(request, env);
+  }
+
+  if (path.startsWith('/api/admin/suppliers-market/offer-alerts/') && method === 'DELETE') {
+    const alertId = decodeURIComponent(
+      path.slice('/api/admin/suppliers-market/offer-alerts/'.length)
+    ).trim();
+    if (alertId && !alertId.includes('/')) {
+      return handleEdgeAdminDeleteSupplierOfferAlert(request, env, alertId);
+    }
+  }
+
+  if (path.startsWith('/api/admin/suppliers-market/reviews/') && method === 'DELETE') {
+    const revId = decodeURIComponent(
+      path.slice('/api/admin/suppliers-market/reviews/'.length)
+    ).trim();
+    if (revId && !revId.includes('/')) {
+      return handleEdgeAdminDeleteSupplierReview(request, env, revId);
+    }
+  }
+
+  if (path.startsWith('/api/admin/suppliers-market/orders/') && method === 'PATCH') {
+    const orderId = decodeURIComponent(
+      path.slice('/api/admin/suppliers-market/orders/'.length)
+    ).trim();
+    if (orderId && !orderId.includes('/')) {
+      return handleEdgeAdminPatchSupplierB2bOrder(request, env, orderId);
     }
   }
 
@@ -7680,4 +7749,453 @@ async function handleEdgeResolveUnifiedNotification(
       : { id: notifId, status: nextStatus },
   });
 }
+
+// ============================================================================
+// Native Edge Suppliers Market & Admin Suppliers Market Control (Supabase)
+// ============================================================================
+
+async function handleEdgeGetSuppliersMarket(env: CloudflareEnv): Promise<Response> {
+  const [supDirQ, catQ, revQ] = await Promise.all([
+    edgeSupabaseSelectRows(env, 'public_suppliers_directory?select=*'),
+    edgeSupabaseSelectRows(
+      env,
+      'supplier_catalog_items?select=*&in_market=eq.true&is_approved=eq.true'
+    ),
+    edgeSupabaseSelectRows(env, 'supplier_reviews?select=id,supplier_id,rating'),
+  ]);
+
+  let suppliersList = supDirQ.rows;
+  if (!suppliersList.length) {
+    const fallbackSupQ = await edgeSupabaseSelectRows(env, 'platform_suppliers?select=*');
+    suppliersList = fallbackSupQ.rows;
+  }
+
+  const revStatsMap = new Map<string, { sum: number; count: number }>();
+  for (const r of revQ.rows) {
+    const sid = String(r?.supplier_id || r?.supplierId || '').trim();
+    if (!sid) continue;
+    const prev = revStatsMap.get(sid) || { sum: 0, count: 0 };
+    prev.sum += Number(r.rating || 5);
+    prev.count += 1;
+    revStatsMap.set(sid, prev);
+  }
+
+  const allItems = catQ.rows;
+  const entries = suppliersList
+    .filter((s: any) => {
+      const st = s?.status || 'active';
+      const frozen = Boolean(s?.is_frozen || st === 'banned' || st === 'suspended');
+      const hiddenFromMarket = Boolean(s?.hide_from_market || s?.hideFromMarket);
+      return !frozen && !hiddenFromMarket;
+    })
+    .map((s: any) => {
+      const {
+        owner_unlock_pin: _p1,
+        ownerUnlockPin: _p2,
+        email: _e,
+        owner_uid: _u,
+        ...safeSupplier
+      } = s;
+      const items = allItems.filter(
+        (i: any) =>
+          i.supplier_id === s.id &&
+          i.in_market === true &&
+          i.is_approved === true &&
+          i.market_status !== 'pending_approval' &&
+          i.market_status !== 'rejected' &&
+          i.market_status !== 'none'
+      );
+      const retailPrices = items.map((i: any) => Number(i.retail_price || 0)).filter((n) => n > 0);
+      const wholesalePrices = items
+        .map((i: any) => Number(i.wholesale_price || 0))
+        .filter((n) => n > 0);
+      const revStat = revStatsMap.get(s.id);
+      const ratingAvg =
+        revStat && revStat.count > 0
+          ? Number((revStat.sum / revStat.count).toFixed(1))
+          : Number(s.rating_stars ?? s.ratingStars ?? 5);
+      const reviewsCount = revStat?.count || Number(s.reviews_count ?? 0);
+      return {
+        supplier: { ...safeSupplier, rating_stars: ratingAvg, reviews_count: reviewsCount },
+        items,
+        minRetailPrice: retailPrices.length > 0 ? Math.min(...retailPrices) : 0,
+        maxRetailPrice: retailPrices.length > 0 ? Math.max(...retailPrices) : 0,
+        minWholesalePrice: wholesalePrices.length > 0 ? Math.min(...wholesalePrices) : 0,
+        maxWholesalePrice: wholesalePrices.length > 0 ? Math.max(...wholesalePrices) : 0,
+        hasWholesale: wholesalePrices.length > 0,
+        ratingAvg,
+        reviewsCount,
+      };
+    });
+
+  return jsonResponse({ success: true, entries });
+}
+
+async function handleEdgeGetSupplierOfferAlerts(env: CloudflareEnv): Promise<Response> {
+  const alertsQ = await edgeSupabaseSelectRows(
+    env,
+    'supplier_offer_alerts?select=*&order=created_at.desc&limit=60'
+  );
+  return jsonResponse({ success: true, alerts: alertsQ.rows.slice(0, 25) });
+}
+
+async function handleEdgeGetSupplierReviews(
+  env: CloudflareEnv,
+  supplierId: string
+): Promise<Response> {
+  const revQ = await edgeSupabaseSelectRows(
+    env,
+    `supplier_reviews?select=*&supplier_id=eq.${encodeURIComponent(supplierId)}&order=created_at.desc`
+  );
+  const reviews = revQ.rows;
+  const ratingAvg =
+    reviews.length > 0
+      ? Number(
+          (
+            reviews.reduce((sum, r) => sum + Number(r.rating || 5), 0) / reviews.length
+          ).toFixed(1)
+        )
+      : 5;
+  return jsonResponse({ success: true, reviews, ratingAvg, reviewsCount: reviews.length });
+}
+
+async function handleEdgePostSupplierReview(
+  request: Request,
+  env: CloudflareEnv,
+  supplierId: string
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user) {
+    return jsonResponse({ success: false, error: 'يرجى تسجيل الدخول لإضافة تقييم' }, 401);
+  }
+  const b: any = await request.json().catch(() => ({}));
+  const rating = Math.min(5, Math.max(1, Math.round(Number(b?.rating || 5))));
+  const comment = String(b?.comment || '').trim().slice(0, 1000);
+  if (!comment) {
+    return jsonResponse({ success: false, error: 'يرجى كتابة تعليق عن تجربتك مع المورد' }, 400);
+  }
+
+  const nowIso = new Date().toISOString();
+  const row = {
+    id: crypto.randomUUID(),
+    supplier_id: supplierId,
+    workshop_id: String(b?.workshopId || request.headers.get('x-workshop-id') || user.id || ''),
+    reviewer_name: String(b?.reviewerName || 'فنان بالشمساوية').trim().slice(0, 120),
+    reviewer_brand: String(b?.reviewerBrand || 'ورشة بالشمساوية').trim().slice(0, 120),
+    reviewer_role: String(b?.reviewerRole || 'artisan').trim().slice(0, 40),
+    rating,
+    comment,
+    created_at: nowIso,
+  };
+
+  await supabaseRestFetch(env, 'supplier_reviews', {
+    method: 'POST',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify(row),
+  });
+
+  const allRevsQ = await edgeSupabaseSelectRows(
+    env,
+    `supplier_reviews?select=rating&supplier_id=eq.${encodeURIComponent(supplierId)}`
+  );
+  const count = allRevsQ.rows.length || 1;
+  const avg =
+    allRevsQ.rows.length > 0
+      ? Number(
+          (
+            allRevsQ.rows.reduce((sum, r) => sum + Number(r.rating || 5), 0) /
+            allRevsQ.rows.length
+          ).toFixed(1)
+        )
+      : rating;
+
+  await supabaseRestFetch(env, `platform_suppliers?id=eq.${encodeURIComponent(supplierId)}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ rating_stars: avg, reviews_count: count, updated_at: nowIso }),
+  });
+
+  return jsonResponse({ success: true, review: row, ratingAvg: avg, reviewsCount: count });
+}
+
+async function handleEdgeAdminSuppliersMarketOverview(
+  request: Request,
+  env: CloudflareEnv
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email)) {
+    return jsonResponse({ success: false, error: 'صلاحيات غير كافية' }, 403);
+  }
+
+  const [supQ, catQ, alertQ, revQ, ordQ] = await Promise.all([
+    edgeSupabaseSelectRows(env, 'platform_suppliers?select=*&order=created_at.desc'),
+    edgeSupabaseSelectRows(env, 'supplier_catalog_items?select=*&order=created_at.desc'),
+    edgeSupabaseSelectRows(env, 'supplier_offer_alerts?select=*&order=created_at.desc&limit=80'),
+    edgeSupabaseSelectRows(env, 'supplier_reviews?select=*&order=created_at.desc&limit=120'),
+    edgeSupabaseSelectRows(env, 'b2b_supply_orders?select=*&order=created_at.desc&limit=150'),
+  ]);
+
+  const supMap = new Map<string, any>();
+  for (const s of supQ.rows) {
+    if (s?.id) supMap.set(s.id, s);
+  }
+
+  const catalogItems = catQ.rows.map((it: any) => {
+    const sup = supMap.get(it.supplier_id);
+    return {
+      ...it,
+      supplierBrandName: sup?.brand_name || sup?.brandName || 'مورد معتمد',
+      supplierSlug: sup?.store_slug || sup?.id || it.supplier_id,
+      supplierGovernorate: sup?.governorate || '',
+      supplierCurrencySymbol: sup?.currency_symbol || 'ج.م',
+    };
+  });
+
+  const reviews = revQ.rows.map((r: any) => {
+    const sup = supMap.get(r.supplier_id);
+    return {
+      ...r,
+      supplierBrandName: sup?.brand_name || sup?.brandName || 'مورد',
+    };
+  });
+
+  const b2bOrders = ordQ.rows.map((o: any) => {
+    const sup = supMap.get(o.supplier_id);
+    return {
+      ...o,
+      supplierBrandName: sup?.brand_name || sup?.brandName || 'مورد',
+      currencySymbol: sup?.currency_symbol || 'ج.م',
+    };
+  });
+
+  return jsonResponse({
+    success: true,
+    suppliers: supQ.rows,
+    catalogItems,
+    offerAlerts: alertQ.rows,
+    reviews,
+    b2bOrders,
+  });
+}
+
+async function handleEdgeAdminPatchSupplierCatalogItem(
+  request: Request,
+  env: CloudflareEnv,
+  itemId: string
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email)) {
+    return jsonResponse({ success: false, error: 'صلاحيات غير كافية' }, 403);
+  }
+
+  const b: any = await request.json().catch(() => ({}));
+  const nowIso = new Date().toISOString();
+  const updates: Record<string, any> = { updated_at: nowIso };
+  if (b.inMarket !== undefined) updates.in_market = Boolean(b.inMarket);
+  if (b.isApproved !== undefined) {
+    updates.is_approved = Boolean(b.isApproved);
+    updates.market_status = Boolean(b.isApproved)
+      ? 'approved'
+      : String(b.marketStatus || 'pending_approval');
+  } else if (b.marketStatus !== undefined) {
+    updates.market_status = String(b.marketStatus);
+  }
+  if (b.retailPrice !== undefined) updates.retail_price = Math.max(0, Number(b.retailPrice) || 0);
+  if (b.wholesalePrice !== undefined) {
+    updates.wholesale_price = Math.max(0, Number(b.wholesalePrice) || 0);
+  }
+
+  let res = await supabaseRestFetch(
+    env,
+    `supplier_catalog_items?id=eq.${encodeURIComponent(itemId)}`,
+    {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(updates),
+    }
+  );
+
+  if ((!res || !res.ok) && updates.market_status !== undefined) {
+    const { market_status: _ms, ...legacyUpdates } = updates;
+    res = await supabaseRestFetch(
+      env,
+      `supplier_catalog_items?id=eq.${encodeURIComponent(itemId)}`,
+      {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify(legacyUpdates),
+      }
+    );
+  }
+
+  return jsonResponse({
+    success: true,
+    cloudSynced: Boolean(res && res.ok),
+    itemId,
+    updates,
+  });
+}
+
+async function handleEdgeAdminCreateSupplierOfferAlert(
+  request: Request,
+  env: CloudflareEnv
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email)) {
+    return jsonResponse({ success: false, error: 'صلاحيات غير كافية' }, 403);
+  }
+
+  const b: any = await request.json().catch(() => ({}));
+  const title = String(b?.title || '').trim().slice(0, 160);
+  const message = String(b?.message || '').trim().slice(0, 1000);
+  if (!title || !message) {
+    return jsonResponse({ success: false, error: 'عنوان ونص العرض أو التنبيه مطلوبان' }, 400);
+  }
+
+  const nowIso = new Date().toISOString();
+  const row = {
+    id: crypto.randomUUID(),
+    supplier_id: String(b?.supplierId || 'central_admin').slice(0, 120),
+    supplier_brand: String(b?.supplierBrand || 'إدارة سوق موردين الشمساوية').trim().slice(0, 120),
+    supplier_slug: String(b?.supplierSlug || '').trim().slice(0, 120),
+    alert_type: String(b?.alertType || 'offer').slice(0, 40),
+    title,
+    message,
+    section_id: String(b?.sectionId || 'all').slice(0, 60),
+    discount_badge: String(b?.discountBadge || '').trim().slice(0, 60),
+    created_at: nowIso,
+  };
+
+  const res = await supabaseRestFetch(env, 'supplier_offer_alerts', {
+    method: 'POST',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify(row),
+  });
+
+  return jsonResponse({
+    success: true,
+    cloudSynced: Boolean(res && res.ok),
+    alert: row,
+  });
+}
+
+async function handleEdgeAdminDeleteSupplierOfferAlert(
+  request: Request,
+  env: CloudflareEnv,
+  alertId: string
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email)) {
+    return jsonResponse({ success: false, error: 'صلاحيات غير كافية' }, 403);
+  }
+
+  const res = await supabaseRestFetch(
+    env,
+    `supplier_offer_alerts?id=eq.${encodeURIComponent(alertId)}`,
+    {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' },
+    }
+  );
+
+  return jsonResponse({
+    success: true,
+    cloudSynced: Boolean(res && res.ok),
+    deletedId: alertId,
+  });
+}
+
+async function handleEdgeAdminDeleteSupplierReview(
+  request: Request,
+  env: CloudflareEnv,
+  revId: string
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email)) {
+    return jsonResponse({ success: false, error: 'صلاحيات غير كافية' }, 403);
+  }
+
+  const existingQ = await edgeSupabaseSelectRows(
+    env,
+    `supplier_reviews?select=id,supplier_id&id=eq.${encodeURIComponent(revId)}&limit=1`
+  );
+  const removedSupplierId = existingQ.rows[0]?.supplier_id || '';
+
+  const res = await supabaseRestFetch(
+    env,
+    `supplier_reviews?id=eq.${encodeURIComponent(revId)}`,
+    {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' },
+    }
+  );
+
+  if (removedSupplierId) {
+    const remQ = await edgeSupabaseSelectRows(
+      env,
+      `supplier_reviews?select=rating&supplier_id=eq.${encodeURIComponent(removedSupplierId)}`
+    );
+    const avg =
+      remQ.rows.length > 0
+        ? Number(
+            (
+              remQ.rows.reduce((sum, r) => sum + Number(r.rating || 5), 0) / remQ.rows.length
+            ).toFixed(1)
+          )
+        : 5;
+    await supabaseRestFetch(
+      env,
+      `platform_suppliers?id=eq.${encodeURIComponent(removedSupplierId)}`,
+      {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          rating_stars: avg,
+          reviews_count: remQ.rows.length,
+          updated_at: new Date().toISOString(),
+        }),
+      }
+    );
+  }
+
+  return jsonResponse({
+    success: true,
+    cloudSynced: Boolean(res && res.ok),
+    deletedId: revId,
+  });
+}
+
+async function handleEdgeAdminPatchSupplierB2bOrder(
+  request: Request,
+  env: CloudflareEnv,
+  orderId: string
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email)) {
+    return jsonResponse({ success: false, error: 'صلاحيات غير كافية' }, 403);
+  }
+
+  const b: any = await request.json().catch(() => ({}));
+  const updates: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (b.status !== undefined) updates.status = String(b.status).slice(0, 60);
+  if (b.notes !== undefined) updates.notes = String(b.notes).slice(0, 1000);
+
+  const res = await supabaseRestFetch(
+    env,
+    `b2b_supply_orders?id=eq.${encodeURIComponent(orderId)}`,
+    {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(updates),
+    }
+  );
+
+  return jsonResponse({
+    success: true,
+    cloudSynced: Boolean(res && res.ok),
+    orderId,
+    updates,
+  });
+}
+
 
