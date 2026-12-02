@@ -72,11 +72,6 @@ const AboutUsPage = lazy(() =>
     default: m.AboutUsPage,
   }))
 );
-const AppInstallLandingPage = lazy(() =>
-  import('./components/pwa/AppInstallLandingPage').then((m) => ({
-    default: m.AppInstallLandingPage,
-  }))
-);
 const AccessGate = lazy(() =>
   import('./components/gate/AccessGate').then((m) => ({ default: m.AccessGate }))
 );
@@ -1848,14 +1843,31 @@ export const App: React.FC = () => {
     };
   }, [profile?.workshopId, profile?.id, profile?.role, switchedWorkshopContext]);
 
-  // Listen to open permissions modal event
+  // Listen to open permissions modal event & auto-bind Web Push right after native install
   useEffect(() => {
     const handleOpenPermissions = () => {
       setIsPermissionsModalOpen(true);
     };
+    const handlePostInstallNotificationsGranted = () => {
+      const uid = profile?.workshopId || profile?.id || '';
+      if (!uid) return;
+      registerServiceWorker()
+        .then(() =>
+          subscribeToWebPush({
+            workshopId: uid,
+            email: profile?.email,
+            isSuperAdmin: Boolean(profile && isUserAdmin(profile) && !switchedWorkshopContext),
+          })
+        )
+        .catch(() => {});
+    };
     window.addEventListener('alshams_open_permissions_modal', handleOpenPermissions);
-    return () => window.removeEventListener('alshams_open_permissions_modal', handleOpenPermissions);
-  }, []);
+    window.addEventListener('alshams_notifications_granted_after_install', handlePostInstallNotificationsGranted);
+    return () => {
+      window.removeEventListener('alshams_open_permissions_modal', handleOpenPermissions);
+      window.removeEventListener('alshams_notifications_granted_after_install', handlePostInstallNotificationsGranted);
+    };
+  }, [profile?.workshopId, profile?.id, profile?.email]);
 
   useEffect(() => {
     const handleProfileSynced = (e: Event) => {
@@ -2324,8 +2336,7 @@ export const App: React.FC = () => {
       | 'client_portal'
       | 'free_calculator'
       | 'package_funnel'
-      | 'about'
-      | 'install_app';
+      | 'about';
     slug?: string;
     productId?: string;
     funnelRole?: 'artisan' | 'supplier';
@@ -2334,14 +2345,6 @@ export const App: React.FC = () => {
     if (typeof window === 'undefined') return { type: 'app' };
     const pathname = window.location.pathname || '';
     const hash = window.location.hash || '';
-
-    // 0000. Direct App Install / Download Page (/install-app, /install, /download, /app, /apk)
-    if (
-      /^\/(?:install-app|install|download|app|apk)(?:\/|$)/i.test(pathname) ||
-      /^#\/?(?:install-app|install|download|apk)(?:\/|$)/i.test(hash)
-    ) {
-      return { type: 'install_app' };
-    }
 
     // 000. Dedicated About Us / Our Story Page (/about, /about-us, /our-story, /story, /من-نحن)
     let decodedPath = pathname;
@@ -2648,74 +2651,6 @@ export const App: React.FC = () => {
     navigateCleanPath(clean);
     setActiveRoute(parseAppRoute());
   };
-
-  // Render Direct App Install Page (/install-app, /download, /app, /apk)
-  if (activeRoute.type === 'install_app') {
-    return (
-      <Suspense fallback={<AppScreenFallback />}>
-        <AppInstallLandingPage
-          isDarkMode={isDarkMode}
-          onToggleTheme={handleToggleTheme}
-          onJoinFamily={() => {
-            if (profile) {
-              navigateCleanPath('/');
-              setActiveRoute({ type: 'app' });
-              setActiveView('home');
-              return;
-            }
-            setAuthRegisterRole('artisan');
-            setAuthGatewayMode('signup');
-            setPortalAuthSlug(undefined);
-            setShowAuthGateway(true);
-            navigateCleanPath('/signup');
-            setActiveRoute({ type: 'app' });
-          }}
-          onJoinSupplier={() => {
-            if (profile) {
-              navigateCleanPath('/');
-              setActiveRoute({ type: 'app' });
-              setActiveView('home');
-              return;
-            }
-            setAuthRegisterRole('supplier');
-            setAuthGatewayMode('signup');
-            setPortalAuthSlug(undefined);
-            setShowAuthGateway(true);
-            navigateCleanPath('/signup/supplier');
-            setActiveRoute({ type: 'app' });
-          }}
-          onOpenLogin={() => {
-            if (profile) {
-              navigateCleanPath('/');
-              setActiveRoute({ type: 'app' });
-              setActiveView('home');
-              return;
-            }
-            setAuthGatewayMode('login');
-            setPortalAuthSlug(undefined);
-            setShowAuthGateway(true);
-            navigateCleanPath('/login');
-            setActiveRoute({ type: 'app' });
-          }}
-          onOpenMarket={() => {
-            navigateCleanPath('/market');
-            setActiveRoute({ type: 'market' });
-          }}
-          onOpenSuppliersMarket={() => {
-            navigateCleanPath('/suppliers-market');
-            setActiveRoute({ type: 'suppliers_market' });
-          }}
-          onOpenAbout={() => openFunnelPathCleanly('/about')}
-          onOpenFunnelPath={openFunnelPathCleanly}
-          onGoHome={() => {
-            navigateCleanPath('/');
-            setActiveRoute({ type: 'app' });
-            setActiveView('home');
-          }}
-        />
-      </Suspense>
-    );
-  }
 
   // Render Dedicated About Us / Our Story Page (/about, /about-us, /our-story)
   if (activeRoute.type === 'about') {

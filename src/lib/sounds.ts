@@ -121,8 +121,11 @@ export function toggleSound(): boolean {
   return next;
 }
 
+let masterInputGain: GainNode | null = null;
+let masterLimiter: DynamicsCompressorNode | null = null;
+
 /**
- * فتح وتنشيط محرك الصوت فوراً عند أول تفاعل (يُستدعى أيضاً من زر التفعيل السريع)
+ * فتح وتنشيط محرك الصوت وقنوات HTMLAudio فوراً عند أول تفاعل (ضروري جداً لصوت الإشعارات العالي على الموبايل)
  */
 export function unlockAudioEngine(): void {
   hasUserInteracted = true;
@@ -135,19 +138,17 @@ export function unlockAudioEngine(): void {
       audioCtx.resume().catch(() => {});
     }
   } catch {}
+  primeMobileAudioElements();
 }
 
 /**
- * تسجيل أول تفاعل للمستخدم لفتح سياق الصوت (AudioContext) وفق سياسات الأمان بالمتصفحات
+ * تسجيل أول تفاعل للمستخدم لفتح سياق الصوت (AudioContext) وقنوات <audio> وفق سياسات الأمان بالمتصفحات
  */
 function initUserInteractionListener() {
   if (typeof window === 'undefined') return;
 
   const handleFirstInteraction = () => {
-    hasUserInteracted = true;
-    if (audioCtx && audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
-    }
+    unlockAudioEngine();
     window.removeEventListener('pointerdown', handleFirstInteraction);
     window.removeEventListener('keydown', handleFirstInteraction);
     window.removeEventListener('touchstart', handleFirstInteraction);
@@ -158,10 +159,8 @@ function initUserInteractionListener() {
   window.addEventListener('touchstart', handleFirstInteraction, { once: true, passive: true });
 }
 
-let masterCompressor: DynamicsCompressorNode | null = null;
-
 /**
- * الحصول على سياق الصوت وضمان استئنافه بأمان
+ * الحصول على سياق الصوت وضمان استئنافه بأمان مع مضخم صوت + محدد ذروة (Loud & Crisp, Zero Clipping)
  */
 function getAudioContext(allowBeforeInteraction = false): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -176,14 +175,21 @@ function getAudioContext(allowBeforeInteraction = false): AudioContext | null {
       }
     }
 
-    if (audioCtx && !masterCompressor && typeof audioCtx.createDynamicsCompressor === 'function') {
-      masterCompressor = audioCtx.createDynamicsCompressor();
-      masterCompressor.threshold.setValueAtTime(-10, audioCtx.currentTime);
-      masterCompressor.knee.setValueAtTime(12, audioCtx.currentTime);
-      masterCompressor.ratio.setValueAtTime(6, audioCtx.currentTime);
-      masterCompressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
-      masterCompressor.release.setValueAtTime(0.15, audioCtx.currentTime);
-      masterCompressor.connect(audioCtx.destination);
+    if (audioCtx && !masterInputGain && typeof audioCtx.createGain === 'function') {
+      masterInputGain = audioCtx.createGain();
+      masterInputGain.gain.setValueAtTime(1.75, audioCtx.currentTime);
+      if (typeof audioCtx.createDynamicsCompressor === 'function') {
+        masterLimiter = audioCtx.createDynamicsCompressor();
+        masterLimiter.threshold.setValueAtTime(-1.5, audioCtx.currentTime);
+        masterLimiter.knee.setValueAtTime(4, audioCtx.currentTime);
+        masterLimiter.ratio.setValueAtTime(12, audioCtx.currentTime);
+        masterLimiter.attack.setValueAtTime(0.002, audioCtx.currentTime);
+        masterLimiter.release.setValueAtTime(0.1, audioCtx.currentTime);
+        masterInputGain.connect(masterLimiter);
+        masterLimiter.connect(audioCtx.destination);
+      } else {
+        masterInputGain.connect(audioCtx.destination);
+      }
     }
 
     if (audioCtx && audioCtx.state === 'suspended') {
@@ -242,7 +248,7 @@ function playTone(
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     osc.connect(gain);
-    gain.connect(masterCompressor || ctx.destination);
+    gain.connect(masterInputGain || ctx.destination);
 
     osc.start(startTime);
     osc.stop(startTime + duration);
@@ -252,15 +258,20 @@ function playTone(
 }
 
 /**
- * مولّد ملف WAV قصير وعالي الصوت في الذاكرة ليعمل عبر <audio> على الموبايل حتى لو تعثر WebAudio
+ * مولّد ملفات WAV عالية الصوت ومضبوطة لسماعات الموبايل مع تهيئة مسبقة (Pre-unlocked <audio>)
+ * يعمل بقوة صوت 100% حتى مع التنبيهات اللحظية الواردة من الخلفية!
  */
-let cachedOrderWavUrl: string | null = null;
-function getLoudOrderWavUrl(): string | null {
+type LoudAlertPreset = 'order' | 'urgent' | 'chime';
+const cachedWavUrls: Partial<Record<LoudAlertPreset, string>> = {};
+const pooledAudioEls: Partial<Record<LoudAlertPreset, HTMLAudioElement>> = {};
+let audioPoolPrimed = false;
+
+function buildLoudBellWavUrl(preset: LoudAlertPreset): string | null {
   if (typeof window === 'undefined' || typeof URL === 'undefined') return null;
-  if (cachedOrderWavUrl) return cachedOrderWavUrl;
+  if (cachedWavUrls[preset]) return cachedWavUrls[preset]!;
   try {
     const sampleRate = 22050;
-    const durationSec = 1.05;
+    const durationSec = preset === 'order' ? 1.35 : preset === 'urgent' ? 1.05 : 0.78;
     const numSamples = Math.floor(sampleRate * durationSec);
     const buffer = new ArrayBuffer(44 + numSamples * 2);
     const view = new DataView(buffer);
@@ -281,32 +292,122 @@ function getLoudOrderWavUrl(): string | null {
     writeStr(36, 'data');
     view.setUint32(40, numSamples * 2, true);
 
-    // 4-note bright celebratory cash-register / store-bell fanfare (C6 -> E6 -> G6 -> C7)
-    const notes = [
-      { f: 1046.5, start: 0.0, dur: 0.24 },
-      { f: 1318.5, start: 0.14, dur: 0.24 },
-      { f: 1567.98, start: 0.28, dur: 0.28 },
-      { f: 2093.0, start: 0.44, dur: 0.55 },
-    ];
+    const notes =
+      preset === 'order'
+        ? [
+            // جرس كاشير وطلب جديد رنّان مزدوج (واضح جداً على سماعة الموبايل)
+            { f: 1046.5, start: 0.0, dur: 0.24 },
+            { f: 1318.5, start: 0.12, dur: 0.24 },
+            { f: 1567.98, start: 0.24, dur: 0.28 },
+            { f: 2093.0, start: 0.36, dur: 0.38 },
+            { f: 1567.98, start: 0.76, dur: 0.22 },
+            { f: 2093.0, start: 0.88, dur: 0.44 },
+          ]
+        : preset === 'urgent'
+        ? [
+            // رنين بريد وتنبيه عاجل مزدوج وعالي
+            { f: 1174.66, start: 0.0, dur: 0.22 },
+            { f: 1567.98, start: 0.13, dur: 0.28 },
+            { f: 1174.66, start: 0.48, dur: 0.22 },
+            { f: 1760.0, start: 0.61, dur: 0.40 },
+          ]
+        : [
+            // جرس إشعار كريستالي واضح وقوي
+            { f: 1046.5, start: 0.0, dur: 0.22 },
+            { f: 1318.5, start: 0.12, dur: 0.24 },
+            { f: 1760.0, start: 0.25, dur: 0.46 },
+          ];
+
     for (let i = 0; i < numSamples; i++) {
       const t = i / sampleRate;
       let sample = 0;
       for (const n of notes) {
         if (t >= n.start && t <= n.start + n.dur) {
           const lt = t - n.start;
-          const env = Math.min(1, lt / 0.008) * Math.exp(-lt * 4.2);
-          // Fundamental + bright 2nd harmonic for crisp mobile speaker projection
-          sample += (Math.sin(2 * Math.PI * n.f * lt) * 0.72 + Math.sin(2 * Math.PI * n.f * 2 * lt) * 0.28) * env;
+          const env = Math.min(1, lt / 0.005) * Math.exp(-lt * 3.4);
+          // Rich multi-harmonic bell spectrum (cuts right through ambient noise on mobile speakers)
+          const h1 = Math.sin(2 * Math.PI * n.f * lt);
+          const h2 = Math.sin(2 * Math.PI * n.f * 2 * lt);
+          const h3 = Math.sin(2 * Math.PI * n.f * 3 * lt);
+          sample += (h1 * 0.58 + h2 * 0.28 + h3 * 0.14) * env;
         }
       }
-      const clamped = Math.max(-0.96, Math.min(0.96, sample * 0.75));
-      view.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
+      // Soft-clip saturation at 0.98 for maximum perceived loudness without harsh distortion
+      const boosted = Math.tanh(sample * 1.45) * 0.98;
+      view.setInt16(44 + i * 2, Math.round(boosted * 32767), true);
     }
+
     const blob = new Blob([buffer], { type: 'audio/wav' });
-    cachedOrderWavUrl = URL.createObjectURL(blob);
-    return cachedOrderWavUrl;
+    const url = URL.createObjectURL(blob);
+    cachedWavUrls[preset] = url;
+    return url;
   } catch {
     return null;
+  }
+}
+
+function getPooledAudioElement(preset: LoudAlertPreset): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!pooledAudioEls[preset]) {
+    const url = buildLoudBellWavUrl(preset);
+    if (!url) return null;
+    try {
+      const el = new Audio(url);
+      el.preload = 'auto';
+      pooledAudioEls[preset] = el;
+    } catch {
+      return null;
+    }
+  }
+  return pooledAudioEls[preset] || null;
+}
+
+function primeMobileAudioElements(): void {
+  if (audioPoolPrimed || typeof window === 'undefined' || typeof Audio === 'undefined') return;
+  audioPoolPrimed = true;
+  const presets: LoudAlertPreset[] = ['order', 'urgent', 'chime'];
+  for (const preset of presets) {
+    const el = getPooledAudioElement(preset);
+    if (!el) continue;
+    try {
+      el.muted = true;
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          try {
+            el.pause();
+            el.currentTime = 0;
+            el.muted = false;
+          } catch {}
+        }).catch(() => {
+          el.muted = false;
+        });
+      } else {
+        el.pause();
+        el.currentTime = 0;
+        el.muted = false;
+      }
+    } catch {
+      el.muted = false;
+    }
+  }
+}
+
+function playPooledLoudBell(preset: LoudAlertPreset, vol: number): boolean {
+  const el = getPooledAudioElement(preset);
+  if (!el) return false;
+  try {
+    el.muted = false;
+    el.pause();
+    el.currentTime = 0;
+    el.volume = Math.min(1, Math.max(0.55, vol));
+    const p = el.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -565,12 +666,13 @@ export function playNotificationChimeSound(): void {
   if (!isSoundEnabled()) return;
   const vol = getAlertVolumeMultiplier();
 
+  playPooledLoudBell('chime', vol);
+
   runWithActiveAudioContext((ctx) => {
     const now = ctx.currentTime;
-    playTone(ctx, 1046.5, now + 0.00, 0.24, 0.58 * vol, 'triangle');
-    playTone(ctx, 1318.5, now + 0.10, 0.28, 0.68 * vol, 'triangle');
-    playTone(ctx, 1567.98, now + 0.20, 0.45, 0.78 * vol, 'sine');
-    playTone(ctx, 2093.0, now + 0.30, 0.48, 0.52 * vol, 'sine');
+    playTone(ctx, 1046.5, now + 0.00, 0.24, 0.78 * vol, 'triangle');
+    playTone(ctx, 1318.5, now + 0.10, 0.28, 0.85 * vol, 'triangle');
+    playTone(ctx, 1760.0, now + 0.20, 0.46, 0.92 * vol, 'sine');
   });
 }
 
@@ -584,32 +686,19 @@ export function playNewOrderAlarmSound(): void {
   if (!isSoundEnabled()) return;
   const vol = getAlertVolumeMultiplier();
 
-  // 1. محاولة تشغيل WAV المولّد عبر HTMLAudio (صوت عالي جداً ومستقر على الموبايل)
-  try {
-    const wavUrl = getLoudOrderWavUrl();
-    if (wavUrl && typeof Audio !== 'undefined') {
-      const a = new Audio(wavUrl);
-      a.volume = Math.min(1, Math.max(0.45, vol));
-      const p = a.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          // Fallback to boosted WebAudio below
-        });
-      }
-    }
-  } catch {}
+  // 1. تشغيل WAV عالي الصوت ومُهيّأ مسبقاً عبر HTMLAudio (يعمل بقوة 100% على الموبايل)
+  playPooledLoudBell('order', vol);
 
   // 2. طبقة WebAudio متزامنة عالية الوضوح مع نغمة متكررة مرتين لتنبيه صاحب المتجر فوراً
   runWithActiveAudioContext((ctx) => {
     const now = ctx.currentTime;
-    // رنة أولى: جرس كاشير تصاعدي قوي
-    playTone(ctx, 1046.5, now + 0.00, 0.18, 0.72 * vol, 'triangle');
-    playTone(ctx, 1318.5, now + 0.10, 0.20, 0.78 * vol, 'triangle');
-    playTone(ctx, 1567.98, now + 0.20, 0.25, 0.85 * vol, 'sawtooth');
-    playTone(ctx, 2093.0, now + 0.30, 0.42, 0.88 * vol, 'triangle');
-    // رنة ثانية مؤكدة بعد نصف ثانية
-    playTone(ctx, 1567.98, now + 0.78, 0.18, 0.76 * vol, 'triangle');
-    playTone(ctx, 2093.0, now + 0.90, 0.48, 0.88 * vol, 'sine');
+    playTone(ctx, 1046.5, now + 0.00, 0.20, 0.82 * vol, 'triangle');
+    playTone(ctx, 1318.5, now + 0.10, 0.22, 0.88 * vol, 'triangle');
+    playTone(ctx, 1567.98, now + 0.20, 0.28, 0.92 * vol, 'sawtooth');
+    playTone(ctx, 2093.0, now + 0.30, 0.44, 0.95 * vol, 'triangle');
+    // رنة ثانية مؤكدة
+    playTone(ctx, 1567.98, now + 0.76, 0.20, 0.86 * vol, 'triangle');
+    playTone(ctx, 2093.0, now + 0.88, 0.48, 0.95 * vol, 'sine');
   });
 }
 
@@ -623,14 +712,14 @@ export function playUrgentNotificationSound(): void {
   if (!isSoundEnabled()) return;
   const vol = getAlertVolumeMultiplier();
 
+  playPooledLoudBell('urgent', vol);
+
   runWithActiveAudioContext((ctx) => {
     const now = ctx.currentTime;
-    playTone(ctx, 987.77, now + 0.00, 0.16, 0.70 * vol, 'triangle');
-    playTone(ctx, 1318.51, now + 0.10, 0.18, 0.78 * vol, 'triangle');
-    playTone(ctx, 1567.98, now + 0.20, 0.35, 0.85 * vol, 'sine');
-    // نبضة تأكيد ثانية
-    playTone(ctx, 1318.51, now + 0.60, 0.16, 0.72 * vol, 'triangle');
-    playTone(ctx, 1760.0, now + 0.72, 0.38, 0.85 * vol, 'sine');
+    playTone(ctx, 1174.66, now + 0.00, 0.18, 0.82 * vol, 'triangle');
+    playTone(ctx, 1567.98, now + 0.11, 0.26, 0.90 * vol, 'triangle');
+    playTone(ctx, 1174.66, now + 0.48, 0.18, 0.84 * vol, 'triangle');
+    playTone(ctx, 1760.0, now + 0.60, 0.40, 0.94 * vol, 'sine');
   });
 }
 
@@ -644,11 +733,13 @@ export function playAlertSound(): void {
   if (!isSoundEnabled()) return;
   const vol = getAlertVolumeMultiplier();
 
+  playPooledLoudBell('chime', vol);
+
   runWithActiveAudioContext((ctx) => {
     const now = ctx.currentTime;
-    playTone(ctx, 920, now + 0.00, 0.18, 0.62 * vol, 'triangle');
-    playTone(ctx, 1240, now + 0.10, 0.32, 0.74 * vol, 'triangle');
-    playTone(ctx, 1640, now + 0.22, 0.34, 0.68 * vol, 'sine');
+    playTone(ctx, 1046.5, now + 0.00, 0.18, 0.76 * vol, 'triangle');
+    playTone(ctx, 1318.5, now + 0.10, 0.30, 0.86 * vol, 'triangle');
+    playTone(ctx, 1760.0, now + 0.22, 0.36, 0.88 * vol, 'sine');
   });
 }
 
@@ -746,77 +837,23 @@ export function playPageFlipSound(): void {
 }
 
 /**
- * 10. نغمة إشعار وصول رسائل البريد والمراسلات (النغمة المخصصة رقم 7):
- * تشغّل ملف النغمة المعتمد (/assets/aistudio/7_e9b28b0b.mp3) مع تهيئة مسبقة
- * وبديل صوتي برمجي آمن في حال تعذر تحميل الملف.
+ * 10. نغمة إشعار وصول رسائل البريد والمراسلات (رنين مزدوج عالي الصوت + اهتزاز قوي):
  */
-const MAIL_RINGTONE_SRC = '/assets/aistudio/7_e9b28b0b.mp3';
-let mailRingtoneAudio: HTMLAudioElement | null = null;
-
-function getMailRingtoneAudio(): HTMLAudioElement | null {
-  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
-  if (!mailRingtoneAudio) {
-    try {
-      mailRingtoneAudio = new Audio(MAIL_RINGTONE_SRC);
-      mailRingtoneAudio.preload = 'auto';
-      mailRingtoneAudio.volume = 0.85;
-    } catch {
-      return null;
-    }
-  }
-  return mailRingtoneAudio;
-}
-
-function playSynthesizedPostaFallback(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  try {
-    const now = ctx.currentTime;
-    const f1 = 440;
-    const f2 = 480;
-    const pulseDuration = 0.038;
-    const pulseGap = 0.022;
-    const pulsesPerRing = 12;
-
-    for (let ring = 0; ring < 2; ring++) {
-      const ringStart = now + ring * 0.65;
-      for (let i = 0; i < pulsesPerRing; i++) {
-        const t = ringStart + i * (pulseDuration + pulseGap);
-        const baseFreq = i % 2 === 0 ? f1 : f2;
-        playTone(ctx, baseFreq, t, pulseDuration, 0.16, 'sine');
-      }
-    }
-  } catch {}
-}
-
 export function playPostaNotificationSound(): void {
   markSoundPlayed();
   triggerStrongVibration('urgent');
   if (!isSoundEnabled()) return;
   const vol = getAlertVolumeMultiplier();
 
-  const audio = getMailRingtoneAudio();
-  if (audio) {
-    try {
-      audio.pause();
-      audio.currentTime = 0;
-      audio.volume = Math.min(1, Math.max(0.55, vol));
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch((err) => {
-          if (err && err.name !== 'NotAllowedError' && err.name !== 'AbortError') {
-            playSynthesizedPostaFallback();
-          }
-        });
-      }
-      return;
-    } catch (err) {
-      console.warn('[Mail Ringtone #7] Fallback triggered:', err);
-    }
-  }
+  playPooledLoudBell('urgent', vol);
 
-  playSynthesizedPostaFallback();
+  runWithActiveAudioContext((ctx) => {
+    const now = ctx.currentTime;
+    playTone(ctx, 1174.66, now + 0.00, 0.20, 0.82 * vol, 'triangle');
+    playTone(ctx, 1567.98, now + 0.12, 0.26, 0.90 * vol, 'triangle');
+    playTone(ctx, 1174.66, now + 0.46, 0.20, 0.84 * vol, 'triangle');
+    playTone(ctx, 1760.0, now + 0.58, 0.38, 0.94 * vol, 'sine');
+  });
 }
 
 // Aliases for clear semantic usage

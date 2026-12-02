@@ -362,11 +362,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       >
         {isSuperAdminMode ? (
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <AlShamsBrandIcon size="sm" className="lg:hidden scale-90" alt="منظومة الشمساوية" />
+            <AlShamsBrandIcon size="sm" className="xl:hidden scale-90" alt="منظومة الشمساوية" />
             <AlShamsBrandLogo
               maxWidth={96}
               maxHeight={30}
-              className="hidden lg:block"
+              className="hidden xl:block"
               alt="منظومة الشمساوية"
             />
             <span className="px-1.5 py-0.5 rounded-md bg-[#0C1427] dark:bg-[#132040] text-[#FBBF24] border border-[#EA580C]/65 font-mono text-[8px] sm:text-[9px] font-black tracking-wide uppercase whitespace-nowrap">
@@ -381,18 +381,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               alt={profile?.brandName || 'شعار الورشة'}
             />
             {profile?.brandName && (
-              <span className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] hidden md:inline-block max-w-[140px] truncate">
+              <span className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] hidden lg:inline-block max-w-[130px] truncate">
                 {profile.brandName}
               </span>
             )}
           </div>
         ) : (
           <div className="flex items-center shrink-0">
-            <AlShamsBrandIcon size="sm" className="sm:hidden" alt="منظومة الشمساوية" />
+            <AlShamsBrandIcon size="sm" className="xl:hidden" alt="منظومة الشمساوية" />
             <AlShamsBrandLogo
-              maxWidth={120}
-              maxHeight={40}
-              className="hidden sm:block"
+              maxWidth={112}
+              maxHeight={36}
+              className="hidden xl:block"
               alt="منظومة الشمساوية"
             />
           </div>

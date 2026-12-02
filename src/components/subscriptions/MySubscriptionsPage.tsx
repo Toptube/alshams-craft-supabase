@@ -64,6 +64,10 @@ import {
   StandaloneFunnelKey,
 } from '../../data/packageFunnels';
 import { supabase } from '../../lib/supabase';
+import {
+  fetchMemberPersonalProfile,
+  getCachedMemberPersonalProfile,
+} from '../../db/memberProfileService';
 
 interface MySubscriptionsPageProps {
   profile: UserProfile;
@@ -96,9 +100,18 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
   const [accountWallet, setAccountWallet] = useState(() =>
     getAccountWalletsLocal(profile.workshopId || profile.email || profile.id || 'workshop')
   );
+  const [isVerifiedTrainer, setIsVerifiedTrainer] = useState<boolean>(() => {
+    if (isSupplier) return false;
+    const cached = getCachedMemberPersonalProfile(userId);
+    return Boolean(
+      (profile as any)?.isCertifiedTrainer ||
+        (profile as any)?.accountRole === 'trainer' ||
+        cached?.profile?.trainerVerified
+    );
+  });
   const memberTrack: ReferralTrack = isSupplier
     ? 'supplier'
-    : (profile as any)?.isCertifiedTrainer || (profile as any)?.accountRole === 'trainer'
+    : isVerifiedTrainer
     ? 'trainer'
     : 'artisan';
   const [referralProfile, setReferralProfile] = useState(() =>
@@ -165,6 +178,13 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
   useEffect(() => {
     const key = profile.workshopId || profile.email || profile.id || 'workshop';
     const displayName = profile.brandName || profile.artistName || profile.email || 'عضو الشمساوية';
+    if (!isSupplier && userId) {
+      fetchMemberPersonalProfile(userId)
+        .then((mp) => {
+          if (mp?.profile?.trainerVerified) setIsVerifiedTrainer(true);
+        })
+        .catch(() => {});
+    }
     syncPublicLoyaltyFromServer().then(({ config }) => setLoyaltyCfg(config));
     supabase.auth.getSession().then(({ data }) => {
       const token = data?.session?.access_token;
@@ -826,7 +846,10 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                   <Wallet className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
-                  <span>محفظة الباقات ({isSupplier ? 'المورّد' : 'الورشة'})</span>
+                  <span>
+                    محفظة الباقات (
+                    {isSupplier ? 'المورّد' : memberTrack === 'trainer' ? 'المدرب المعتمد' : 'الورشة'})
+                  </span>
                 </div>
                 <span className="text-[11px] font-mono tabular-nums font-bold text-[#C2410C] dark:text-[#FBBF24]">
                   1 نقطة = {loyaltyCfg.pointValueEgp} ج.م

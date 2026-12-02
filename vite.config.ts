@@ -77,12 +77,12 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'alshams-v2026-push-v5',
+          cacheId: 'alshams-v2026-fast-v6',
           importScripts: ['/sw-push.js'],
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/ws\//,
@@ -104,8 +104,37 @@ export default defineConfig(() => {
             /^\/c\//,
             /^\/client/,
           ],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          // Precache ONLY the lightweight shell (~60KB) so first mobile boot is instant (no 20MB background download!)
+          globPatterns: ['index.html', 'manifest.webmanifest', 'pwa-192x192.png', 'apple-touch-icon.png'],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/.*\.(?:js|css)$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'alshams-code-chunks-v6',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 14,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\.(?:png|jpg|jpeg|webp|svg|ico)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'alshams-images-v6',
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

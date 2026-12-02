@@ -114,6 +114,29 @@ export function usePWAInstall() {
     };
   }, [deferredPrompt]);
 
+  const triggerPostInstallPermissions = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+    try {
+      // 1) Request Notifications & bind background Web Push seamlessly right after install
+      if ('Notification' in window && Notification.permission === 'default') {
+        const perm = await Notification.requestPermission().catch(() => 'default' as NotificationPermission);
+        if (perm === 'granted') {
+          window.dispatchEvent(new CustomEvent('alshams_notifications_granted_after_install'));
+        }
+      }
+    } catch {}
+    try {
+      // 2) Request Location permission cleanly if geolocation is available
+      if ('geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          () => {},
+          () => {},
+          { enableHighAccuracy: false, timeout: 6000, maximumAge: 600000 }
+        );
+      }
+    } catch {}
+  }, []);
+
   const install = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
     const activePrompt = deferredPrompt || (typeof window !== 'undefined' ? window.__alshamsDeferredInstallPrompt : null);
     if (!activePrompt) return 'unavailable';
@@ -129,6 +152,7 @@ export function usePWAInstall() {
         }
         setIsInstalled(true);
         setDeferredPrompt(null);
+        void triggerPostInstallPermissions();
       }
       return outcome;
     } catch {
@@ -136,7 +160,7 @@ export function usePWAInstall() {
     } finally {
       setInstalling(false);
     }
-  }, [deferredPrompt]);
+  }, [deferredPrompt, triggerPostInstallPermissions]);
 
   return {
     isInstalled,

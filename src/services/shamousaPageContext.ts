@@ -289,30 +289,6 @@ export function resolveLivePageSnapshot(ctx?: PageAwarenessContextInput): LivePa
     };
   }
 
-  // 3) Dedicated App Install Page (/install-app, /download, /app, /apk)
-  if (/^\/(?:install-app|install|download|app|apk)(?:\/|$)/i.test(lowerPath)) {
-    return {
-      pathname: cleanPath,
-      fullPathWithQuery,
-      pageNameAr: 'صفحة تثبيت تطبيق الشمساوية على الموبايل',
-      pageCategoryAr: 'تثبيت التطبيق المباشر',
-      summaryAr:
-        'إحنا دلوقتي في **صفحة تثبيت تطبيق الشمساوية** — منها تقدر تثبّت المنظومة كتطبيق مستقل بأيقونة على موبايلك (أندرويد أو آيفون) وتستقبل إشعارات الأوردرات في الخلفية وكل التحديثات توصلك تلقائياً.',
-      highlightsAr: [
-        'تثبيت مباشر بضغطة واحدة على أندرويد (Chrome WebAPK)',
-        'تحديثات فورية أوتوماتيك بدون إعادة تحميل التطبيق',
-        'إشعارات أوردرات فورية في الخلفية بصوت قوي واهتزاز',
-      ],
-      visibleHeadingsAr,
-      referrerName,
-      refCode,
-      relatedLinks: [
-        { label: 'الصفحة الرئيسية 🏠', path: '/' },
-        { label: 'حكاية الشمساوية 💛', path: '/about' },
-      ],
-    };
-  }
-
   // 4) Dedicated Package Funnels (/go/artisan/*, /go/supplier/*, /go/falcon, /go/shamousa)
   const goMatch = lowerPath.match(/^\/go\/(artisan|supplier)\/([^/]+)/i);
   if (goMatch) {
@@ -542,7 +518,7 @@ export function resolveLivePageSnapshot(ctx?: PageAwarenessContextInput): LivePa
       refCode,
       relatedLinks: [
         { label: 'حكاية الشمساوية 💛', path: '/about' },
-        { label: 'تثبيت التطبيق على الموبايل 📲', path: '/install-app' },
+        { label: 'سوق الشمساوية 🛍️', path: '/market' },
       ],
     };
   }
@@ -567,8 +543,8 @@ export function resolveLivePageSnapshot(ctx?: PageAwarenessContextInput): LivePa
     relatedLinks: [
       { label: 'اقرأ حكاية الشمساوية (من نحن) 💛', path: '/about' },
       { label: 'جرّب الحاسبة المجانية 🧮', path: '/free-calculator' },
-      { label: 'ثبّت التطبيق على موبايلك 📲', path: '/install-app' },
       { label: 'سوق الشمساوية 🛍️', path: '/market' },
+      { label: 'سوق الموردين 🚚', path: '/suppliers-market' },
     ],
   };
 }
@@ -632,11 +608,9 @@ export function tryAnswerPageAwarenessQuestion(
     if (/(تحميل|تثبيت|تسطيب|تطبيق|apk|ابك|موبايل)/.test(norm)) {
       return {
         text:
-          `تحت أمرك 📲☀️ تقدر تثبّت **تطبيق الشمساوية** على موبايلك مباشرة (أندرويد أو آيفون) من صفحة التثبيت المخصصة، وكل التحديثات الجديدة بتوصلك أوتوماتيك بدون ما تعيد التحميل:\n` +
-          `• 🔗 **صفحة التثبيت المباشرة:** \`/install-app\`\n\n` +
-          `اضغط على الزر تحت عشان تفتح صفحة التثبيت فوراً أو تبعتها لأي حد من صحابك!`,
+          `تحت أمرك 📲☀️ هتلاقي **أيقونة التثبيت المباشر (سهم التنزيل)** موجودة فوق في الشريط العلوي أول ما تفتح المنظومة على متصفح Chrome أو Edge — بضغطة واحدة عليها التطبيق بيتثبّت فوراً على جهازك وبيطلب منك السماح بالإشعارات والموقع تلقائياً، وكل التحديثات الجديدة بتوصلك أوتوماتيك!`,
         extraLinks: [
-          { label: 'افتح صفحة تثبيت التطبيق الآن 📲', path: '/install-app' },
+          { label: 'الصفحة الرئيسية 🏠', path: '/' },
           { label: 'حكاية الشمساوية 💛', path: '/about' },
         ],
         snapshot,
@@ -692,13 +666,12 @@ export function tryAnswerPageAwarenessQuestion(
         `• 🛍️ **سوق الشمساوية للمنتجات:** \`/market\`\n` +
         `• 🚚 **سوق الموردين للخامات:** \`/suppliers-market\`\n` +
         `• 🏪 **باقة المتجر العالمي (74 سمة):** \`/go/artisan/store\`\n` +
-        `• 🦅 **استوديو صقر للبوستات:** \`/go/falcon\`\n` +
-        `• 📲 **تثبيت التطبيق على الموبايل:** \`/install-app\``,
+        `• 🦅 **استوديو صقر للبوستات:** \`/go/falcon\``,
       extraLinks: [
         { label: 'حكاية الشمساوية 💛', path: '/about' },
         { label: 'الحاسبة المجانية 🧮', path: '/free-calculator' },
-        { label: 'تثبيت التطبيق 📲', path: '/install-app' },
         { label: 'سوق الشمساوية 🛍️', path: '/market' },
+        { label: 'سوق الموردين 🚚', path: '/suppliers-market' },
       ],
       snapshot,
     };

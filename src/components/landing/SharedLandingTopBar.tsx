@@ -3,6 +3,7 @@ import { Layers, Menu, Moon, Sun } from 'lucide-react';
 import { AlShamsBrandIcon } from '../brand/BrandAssets';
 import { AlShamsAudioPlayer, AlShamsAudioPlayerHandle } from './AlShamsAudioPlayer';
 import { LandingSystemsDrawer } from './LandingSystemsShowcase';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import {
   LandingCmsConfig,
   getStoredLandingCmsConfig,
@@ -166,25 +167,20 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
             {mode === 'main' ? (
               <a
                 href="#top"
+                aria-label={isEn ? 'Al-Shamsawiya' : 'منظومة الشمساوية'}
                 className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink focus-visible:outline-none"
               >
                 <AlShamsBrandIcon
                   size="sm"
                   isDark={theme.isDarkTheme}
-                  className="w-7 h-7 sm:w-9 sm:h-9 shrink-0"
+                  className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
                 />
-                <div className="min-w-0 leading-tight">
+                <div className="hidden md:block min-w-0 leading-tight">
                   <span
                     style={{ color: theme.inkColor }}
-                    className="block text-[13px] sm:text-base font-black tracking-tight truncate"
+                    className="block text-sm sm:text-base font-black tracking-tight truncate"
                   >
                     {isEn ? 'Al-Shamsawiya' : 'الشمساوية'}
-                  </span>
-                  <span
-                    style={{ color: theme.mutedColor }}
-                    className="hidden sm:block text-[10px] font-bold truncate"
-                  >
-                    {isEn ? 'Workshops & Suppliers Cloud' : 'منظومة الورش والموردين'}
                   </span>
                 </div>
               </a>
@@ -192,25 +188,20 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
               <button
                 type="button"
                 onClick={onGoHome}
+                aria-label={isEn ? 'Al-Shamsawiya' : 'منظومة الشمساوية'}
                 className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink focus-visible:outline-none text-start cursor-pointer"
               >
                 <AlShamsBrandIcon
                   size="sm"
                   isDark={theme.isDarkTheme}
-                  className="w-7 h-7 sm:w-9 sm:h-9 shrink-0"
+                  className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
                 />
-                <div className="min-w-0 leading-tight">
+                <div className="hidden md:block min-w-0 leading-tight">
                   <span
                     style={{ color: theme.inkColor }}
-                    className="block text-[13px] sm:text-base font-black tracking-tight truncate"
+                    className="block text-sm sm:text-base font-black tracking-tight truncate"
                   >
                     {isEn ? 'Al-Shamsawiya' : 'الشمساوية'}
-                  </span>
-                  <span
-                    style={{ color: theme.mutedColor }}
-                    className="hidden sm:block text-[10px] font-bold truncate"
-                  >
-                    {isEn ? 'Workshops & Suppliers Cloud' : 'منظومة الورش والموردين'}
                   </span>
                 </div>
               </button>
@@ -364,6 +355,18 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
               >
                 {theme.isDarkTheme ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
+            )}
+
+            {!isPreview && (
+              <PWAInstallButton
+                variant="landing"
+                buttonRadiusClass={theme.buttonRadius}
+                buttonStyle={{
+                  backgroundColor: theme.accentBg,
+                  borderColor: theme.accentBg,
+                  color: theme.accentInk,
+                }}
+              />
             )}
 
             {!isPreview && (

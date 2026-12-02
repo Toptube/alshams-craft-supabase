@@ -2512,22 +2512,6 @@ async function resolveDynamicOgForPath(
   };
 
   if (
-    cleanPathname === '/install-app' ||
-    cleanPathname === '/install' ||
-    cleanPathname === '/download' ||
-    cleanPathname === '/app' ||
-    cleanPathname === '/apk'
-  ) {
-    return {
-      title: 'تثبيت تطبيق منظومة الشمساوية على الموبايل بضغطة واحدة',
-      description:
-        'ثبّت تطبيق منظومة الشمساوية على موبايلك أندرويد أو آيفون — أيقونة فورية، إشعارات طلبات في الخلفية، وتحديث تلقائي لكل ميزة جديدة.',
-      image: defaultImage,
-      pageUrl: `${url.origin}/install-app${url.search || ''}`,
-    };
-  }
-
-  if (
     cleanPathname === '/about' ||
     cleanPathname === '/about-us' ||
     cleanPathname === '/our-story' ||

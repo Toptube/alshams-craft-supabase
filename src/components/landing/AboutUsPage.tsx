@@ -981,7 +981,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
                     {/* الصورة الجماعية الأصلية باللافتة */}
                     <div className="rounded-2xl overflow-hidden border-2 border-[#EA580C]/50 shadow-2xl bg-[#101E3A]">
                       <img
-                        src={aboutCfg.familyHeart.imageUrl || '/assets/about/family-group-og.png'}
+                        src={aboutCfg.familyHeart.imageUrl || '/assets/about/family-group-og.jpg'}
                         alt="أفراد عيلة الشمساوية مع المهندس حسام بسيوني — إحنا مش بنبني منصة إحنا بنبني عيلة كلنا في ضهر بعض"
                         className="w-full h-auto object-cover"
                         loading="lazy"

@@ -120,13 +120,23 @@
         } catch(e) {}
       })();
     </script>
-    <!-- Google Fonts: Cairo & IBM Plex Sans Arabic -->
+    <!-- Google Fonts: Non-blocking async load so first paint is instant -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet"></noscript>
+    <style>
+      @keyframes alshamsSpin { to { transform: rotate(360deg); } }
+    </style>
   </head>
   <body class="bg-[#F2ECE1] text-[#0C1427] dark:bg-[#060B18] dark:text-[#F7F3EA] antialiased selection:bg-[#EA580C] selection:text-white">
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:Cairo,system-ui,-apple-system,sans-serif;direction:rtl;">
+        <img src="/pwa-192x192.png" alt="الشمساوية" width="60" height="60" style="border-radius:16px;box-shadow:0 8px 24px rgba(11,21,43,0.16);" />
+        <div style="width:28px;height:28px;border:3px solid rgba(234,88,12,0.22);border-top-color:#EA580C;border-radius:9999px;animation:alshamsSpin 0.75s linear infinite;"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
