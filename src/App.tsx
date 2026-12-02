@@ -295,6 +295,7 @@ const PackageFunnelLandingPage = lazy(() =>
 import { PackageSelectionOnboardingModal } from './components/subscriptions/MySubscriptionsPage';
 import {
   SubscriptionPackageId,
+  getStoredUserSubscription,
   saveUserSubscription,
   syncUserSubscriptionAndData,
   useUserSubscription,
@@ -695,7 +696,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // التفعيل السلس التلقائي للباقة القادمة من رابط تسويقي (/go/... أو /free-calculator) بدون شاشة بيع مزعجة
+  // التفعيل السلس التلقائي للباقة القادمة من أي رابط من الـ 20 رابط (مباشر أو إحالة — تسجيل جديد أو تسجيل دخول)
   useEffect(() => {
     if (!profile) return;
     const intent = consumePendingFunnelSignupIntent();
@@ -710,12 +711,26 @@ export const App: React.FC = () => {
         refCode: intent.refCode,
       });
     }
-    const targetIds: SubscriptionPackageId[] = Array.from(
-      new Set<SubscriptionPackageId>(['core_free', intent.packageId])
+    const existingSub = getStoredUserSubscription(uid);
+    const mergedPackageIds: SubscriptionPackageId[] = Array.from(
+      new Set<SubscriptionPackageId>([
+        ...(existingSub?.activePackageIds || []),
+        'core_free',
+        intent.packageId,
+      ])
+    );
+    const mergedAiChoices = Array.from(
+      new Set([
+        ...(existingSub?.aiAssistantChoices || []),
+        ...(intent.aiChoices || []),
+        ...(intent.packageId === 'ai_assistants' && (!intent.aiChoices || intent.aiChoices.length === 0)
+          ? (['shamousa', 'falcon'] as const)
+          : []),
+      ])
     );
     const saved = saveUserSubscription(uid, {
-      activePackageIds: targetIds,
-      aiAssistantChoices: intent.aiChoices,
+      activePackageIds: mergedPackageIds,
+      aiAssistantChoices: mergedAiChoices.length > 0 ? mergedAiChoices : existingSub?.aiAssistantChoices,
       hasSelectedPackages: true,
       promoClaimed: true,
     });

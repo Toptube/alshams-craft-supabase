@@ -201,6 +201,14 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
     const refCode = captureReferralCodeFromCurrentUrl() || undefined;
     document.title = funnel.ogTitleAr;
     window.scrollTo({ top: 0, behavior: 'auto' });
+    // حفظ نية تفعيل الباقة تلقائياً بمجرد الدخول لأي رابط من الـ 20 رابط (مباشر أو إحالة) لضمان تفعيلها فور التسجيل أو تسجيل الدخول
+    savePendingFunnelSignupIntent({
+      role: funnel.role,
+      packageId: funnel.packageId || 'ai_assistants',
+      aiChoices: funnel.aiChoices,
+      refCode,
+      sourceFunnelKey: funnel.key,
+    });
     trackAnalyticsEvent({
       targetType: 'funnel',
       targetKey: funnel.key,
@@ -208,7 +216,7 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
       eventType: 'funnel_view',
       refCode,
     });
-  }, [funnel.ogTitleAr, funnel.key, funnel.titleAr]);
+  }, [funnel.ogTitleAr, funnel.key, funnel.titleAr, funnel.role, funnel.packageId, funnel.aiChoices]);
 
   const activeRefCode = useMemo(() => captureReferralCodeFromCurrentUrl(), []);
   const activeReferrerName = useMemo(() => captureReferrerNameFromCurrentUrl(), []);
@@ -285,10 +293,23 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
     savePendingFunnelSignupIntent({
       role,
       packageId: funnel.packageId || 'ai_assistants',
+      aiChoices: funnel.aiChoices,
       refCode,
       sourceFunnelKey: funnel.key,
     });
     onStartSignupWithIntent(role);
+  };
+
+  const handleOpenLoginWithIntent = () => {
+    const refCode = captureReferralCodeFromCurrentUrl() || undefined;
+    savePendingFunnelSignupIntent({
+      role: funnel.role,
+      packageId: funnel.packageId || 'ai_assistants',
+      aiChoices: funnel.aiChoices,
+      refCode,
+      sourceFunnelKey: funnel.key,
+    });
+    onOpenLogin();
   };
 
   const shamousaFunnelContext: ShamousaFunnelContext = useMemo(
@@ -1315,7 +1336,7 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
         mode="funnel"
         activeNavKey="funnel"
         onGoHome={onGoHome}
-        onOpenLogin={onOpenLogin}
+        onOpenLogin={handleOpenLoginWithIntent}
         onOpenRegister={() => handleStartSignup()}
         onOpenRegisterSupplier={() => handleStartSignup('supplier')}
         onOpenMarketplace={onOpenMarket}
@@ -1325,27 +1346,52 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
         onToggleTheme={onToggleTheme}
       />
 
-      {/* Personalized Member Referral or Official Package Invitation Ribbon */}
-      <div className="bg-[#0B152B] text-[#FAF6EE] border-b border-[#EA580C]/40">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-2 h-2 rounded-full bg-[#EA580C] shrink-0 animate-pulse" />
-            <p className="text-xs sm:text-sm font-black leading-snug">
-              {inviteBanner.headlineText}{' '}
-              <span className="font-semibold text-[#F3EBD9] hidden md:inline">
-                — {inviteBanner.subText}
-              </span>
-            </p>
+      {/* Show personalized member referral strip ONLY when visitor came via an actual member referral link */}
+      {(activeRefCode || activeReferrerName) && (
+        <div className="bg-[#0B152B] text-[#FAF6EE] border-b border-[#EA580C]/40">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-[#EA580C] shrink-0" />
+              <p className="text-xs sm:text-sm font-black leading-snug">
+                {inviteBanner.headlineText}{' '}
+                <span className="font-semibold text-[#F3EBD9] hidden md:inline">
+                  — {inviteBanner.subText}
+                </span>
+              </p>
+            </div>
+            <span className="text-[11px] font-bold text-[#FBBF24] shrink-0">
+              {inviteBanner.badgeText}
+            </span>
           </div>
-          <span className="text-[11px] font-bold text-[#FBBF24] shrink-0">
-            {inviteBanner.badgeText}
-          </span>
         </div>
-      </div>
+      )}
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-12 pb-28">
-        {/* 2. Bespoke Package Hero */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        {/* 2. Bespoke Package Hero with visible translucent craft photography behind text */}
+        <section className="relative overflow-hidden rounded-3xl p-5 sm:p-8 border" style={{ borderColor: theme.borderColor }}>
+          <div className="pointer-events-none absolute inset-0 overflow-hidden select-none" aria-hidden="true">
+            <img
+              src={
+                funnel.defaultImageUrl && funnel.defaultImageUrl !== '/og-image.jpg'
+                  ? funnel.defaultImageUrl
+                  : funnel.role === 'supplier'
+                  ? '/assets/about/tygos-craft-tech.jpg'
+                  : '/assets/about/shams-craft-origin.jpg'
+              }
+              alt=""
+              className="w-full h-full object-cover scale-105"
+              style={{ opacity: theme.isDarkTheme ? 0.22 : 0.20 }}
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background: theme.isDarkTheme
+                  ? 'linear-gradient(135deg, rgba(7,11,20,0.62) 0%, rgba(7,11,20,0.42) 100%)'
+                  : 'linear-gradient(135deg, rgba(250,246,238,0.58) 0%, rgba(250,246,238,0.34) 100%)',
+              }}
+            />
+          </div>
+          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 space-y-5">
             <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
               {funnel.role === 'supplier' ? (
@@ -1364,12 +1410,12 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
 
             <h1
               style={{ fontFamily: headingFont, fontWeight: headingWeight, color: theme.inkColor }}
-              className="text-3xl sm:text-5xl leading-[1.18] tracking-tight"
+              className="text-2xl sm:text-4xl leading-[1.22] tracking-tight"
             >
               {funnel.headlineAr}
             </h1>
 
-            <p className="text-sm sm:text-lg font-semibold leading-relaxed" style={{ color: theme.mutedColor }}>
+            <p className="text-sm sm:text-base font-semibold leading-relaxed" style={{ color: theme.mutedColor }}>
               {funnel.subheadlineAr}
             </p>
 
@@ -1491,6 +1537,7 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
                 )}
               </div>
             )}
+          </div>
           </div>
         </section>
 

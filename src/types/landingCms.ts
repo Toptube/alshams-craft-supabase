@@ -128,6 +128,13 @@ export interface LandingDesignConfig {
   };
 }
 
+export interface AboutEmbeddedVideoItem {
+  id: string;
+  title: string;
+  url: string;
+  position: 'above' | 'below';
+}
+
 export interface AboutPageSectionCms {
   eyebrow: string;
   headline: string;
@@ -139,15 +146,25 @@ export interface AboutPageSectionCms {
   ctaLabel: string;
   imageUrl?: string;
   bgImageUrl?: string;
+  videos?: AboutEmbeddedVideoItem[];
+  defaultOpen?: boolean;
 }
 
 export interface AboutPageCmsConfig {
+  pageHeaderTitle?: string;
+  themePreset?: string;
+  typography?: {
+    headingFont: string;
+    bodyFont: string;
+    headingScale: number;
+    bodyScale: number;
+  };
   colors: {
     navyHeadline: string;
     bodyInk: string;
     accentOrange: string;
     beigeBg: string;
-    bgImageOpacity: number; // 0 to 35
+    bgImageOpacity: number; // 0 to 65
   };
   og: {
     title: string;
@@ -193,25 +210,34 @@ export interface AboutPageCmsConfig {
     primaryCtaLabel: string;
     supplierCtaLabel: string;
     marketCtaLabel: string;
+    videos?: AboutEmbeddedVideoItem[];
   };
 }
 
 export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
+  pageHeaderTitle: 'حكاية الشمساوية',
+  themePreset: 'shamsawiyah_royal',
+  typography: {
+    headingFont: 'Cairo',
+    bodyFont: 'Cairo',
+    headingScale: 1,
+    bodyScale: 1,
+  },
   colors: {
     navyHeadline: '#0B152B',
     bodyInk: '#111827',
     accentOrange: '#EA580C',
     beigeBg: '#FAF6EE',
-    bgImageOpacity: 12,
+    bgImageOpacity: 24,
   },
   og: {
-    title: 'من نحن | حكاية عيلة الشمساوية — كلنا في ضهر بعض',
+    title: 'حكاية الشمساوية — عيلة كلنا في ضهر بعض',
     description:
       'إحنا مش بنبني منصة... إحنا بنبني عيلة. عيلة كلنا في ضهر بعض. تعرّف على قصة الشمس كرافت وتايجوس ورؤية المهندس حسام بسيوني.',
     imageUrl: '/assets/about/family-group-og.png',
   },
   hero: {
-    eyebrow: 'من نحن · حكاية عيلة الشمساوية',
+    eyebrow: 'حكاية الشمساوية',
     headline: 'مش لازم تكون كبير علشان تبدأ كبير...',
     headlineHighlight: 'المهم تلاقي اللي يقف في ضهرك.',
     subheadline:
@@ -222,16 +248,14 @@ export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
       'عيلة كل واحد فيها يقدر يكبر بطريقته، ويستفيد من خبرة غيره، ويلاقي مساحة تساعده يبدأ ويستمر وينجح.',
     ],
     moreTitle: 'ليه بنقول على الشمساوية «عيلة» مش مجرد منصة؟',
-    moreDetails: [
-      'لأن المنصات التقليدية بتسيبك تواجه السوق لوحدك بعد ما تفتح حساب، أما في الشمساوية فكل فنان وصاحب ورشة ومورد وخبير بيكملوا بعض داخل بيت واحد.',
-      'هنا هتلاقي أدوات حقيقية تحفظ مجهودك وتضبط أسعارك، ومساحة إنسانية دافئة تقدر تسأل فيها وتتعلم وتعرض شغلك بكرامة وقيمة حقيقية.',
-      'انضمامك للعيلة مجاني بالكامل في الباقة الأساسية، وبابنا مفتوح لكل حد بيشتغل بإيده وعنده شغف يطور نفسه.',
-    ],
-    ctaLabel: 'يشرفنا تكون عضو في عيلة الشمساوية',
-    secondaryCtaLabel: 'اكتشف حكايتنا',
+    moreDetails: [],
+    ctaLabel: 'خليك جزء من الحكاية',
+    secondaryCtaLabel: 'كمّل الحكاية',
     captionQuote: '«إحنا مش بنبني منصة... إحنا بنبني عيلة. عيلة كلنا في ضهر بعض.»',
     imageUrl: '/assets/about/hero-family.jpg',
     bgImageUrl: '/assets/about/hero-family.jpg',
+    videos: [],
+    defaultOpen: true,
   },
   origin: {
     eyebrow: 'البداية · AlSHams craft · منذ 2019',
@@ -250,21 +274,19 @@ export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
     ],
     turningQuestion: '«ليه كل واحد بيحاول ينجح لوحده، وإحنا ممكن نساعد بعض وننجح مع بعض؟»',
     turningAnswer: 'ومن هنا بدأت فكرة الشمساوية.',
-    moreTitle: 'إيه اللي اتعلمناه من 7 سنين شغل حقيقي وسط الورش؟',
-    moreDetails: [
-      'أكبر سبب لخسارة ورش ممتازة مش قلة الجودة، لكن عدم حساب الهالك الحقيقي ووقت الإيد والمصاريف غير المباشرة.',
-      'توحيد لغة الخامات بين المورد والورشة بيوفر ساعات من اللف والبحث وبيقلل التكلفة على الجميع.',
-      'لما الفنان يلاقي متجر باسمه وأدوات تسويق جاهزة، بيقدر يركز في إبداعه بدل ما يضيع وقته في التشتت.',
-    ],
-    ctaLabel: 'عيلتك في انتظارك — ابدأ رحلتك معنا',
+    moreTitle: 'بدايتنا من الشمس كرافت',
+    moreDetails: [],
+    ctaLabel: 'ابدأ معانا الحكاية',
     imageUrl: '/assets/about/shams-craft-origin.jpg',
     bgImageUrl: '/assets/about/shams-craft-origin.jpg',
+    videos: [],
+    defaultOpen: true,
   },
   founder: {
     eyebrow: 'صاحب الرؤية',
-    headline: 'الفكرة بدأت من أرض الواقع... ومن فهم تفاصيل الشغل من كل جوانبه.',
+    headline: 'من هو حسام بسيوني؟',
     subheadline:
-      'رؤية إنسانية وهندسية ومحاسبية اتكونت من الممارسة الحقيقية وسط الورش والمشروعات.',
+      'الفكرة بدأت من أرض الواقع... ومن فهم تفاصيل الشغل من كل جوانبه.',
     founderName: 'المهندس حسام بسيوني',
     founderTitle: 'مؤسس الشمس كرافت، وتايجوس، وصاحب رؤية منظومة الشمساوية.',
     bodyParagraphs: [
@@ -294,9 +316,11 @@ export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
       'بنينا الشمساوية عشان تكون البيت اللي يجمعنا كلنا، وتحفظ حق اللي بيتعب وتفتح له طريق واضح للنمو والاستمرارية.',
       'الباب مفتوح دايماً لأي اقتراح أو فكرة تطويرية من أفراد العيلة — لأن المنظومة دي اتعملت بيكم وليكم.',
     ],
-    ctaLabel: 'انضم لعيلة الشمساوية الآن',
+    ctaLabel: 'إيدك في إيدينا',
     imageUrl: '/assets/about/founder-hossam-portrait.jpg',
     bgImageUrl: '/assets/about/shams-craft-origin.jpg',
+    videos: [],
+    defaultOpen: true,
   },
   tygos: {
     eyebrow: 'شركتنا التقنية · Tygos',
@@ -327,15 +351,13 @@ export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
     ],
     closingLine:
       'لأننا مؤمنين إن التكنولوجيا الناجحة مش اللي تعقد الشغل، لكن اللي تفهمه وتسهّله وتخلي كل جزء فيه يكمل التاني.',
-    moreTitle: 'كيف تحول تايجوس التعقيد اليومي إلى سهولة حقيقية؟',
-    moreDetails: [
-      'نظام باقات مرن «فصّل اشتراكك على قد شغلك» — تبدأ مجاناً وتضيف بس الأدوات اللي ورشتك أو مخزنك محتاجها فعلاً.',
-      'مساعدان ذكيان متخصصان (صقر الشمساوية وشموسة) فاهمين طبيعة الحرف والورش المصرية والعربية بالكامل.',
-      'تحديثات مستمرة مبنية على ملاحظات وتجارب أفراد العيلة الحقيقية على أرض الواقع.',
-    ],
-    ctaLabel: 'جرّب أدوات الشمساوية مجاناً الآن',
+    moreTitle: 'تايجوس — التكنولوجيا لخدمة الرؤية',
+    moreDetails: [],
+    ctaLabel: 'جرّب أدواتنا مجاناً',
     imageUrl: '/assets/about/tygos-craft-tech.jpg',
     bgImageUrl: '/assets/about/tygos-craft-tech.jpg',
+    videos: [],
+    defaultOpen: true,
   },
   familyHeart: {
     eyebrow: 'القلب الحقيقي لمنظومة الشمساوية',
@@ -355,15 +377,13 @@ export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
     ],
     monumentStatement: '«إيد واحدة ممكن تعمل منتج...',
     monumentHighlight: 'لكن إيدينا مع بعض ممكن تبني مستقبل.»',
-    moreTitle: 'كيف بنعيش روح العيلة يومياً جوه الشمساوية؟',
-    moreDetails: [
-      'في «طبلية العيلة» بنتبادل الخبرات والفيديوهات التعليمية والردود السريعة على أي سؤال يقف قدام أي فنان أو مبتدئ.',
-      'برنامج «اكسب مع عيلتك» بيكافئ كل عضو يدعو فنان أو مورد جديد بنقاط حقيقية تغطي باقاته على المنظومة.',
-      'من غير أي تمييز بين ورشة كبيرة وفنان لسه بيبدأ من بيته — الكل ليه نفس الاحترام والدعم.',
-    ],
-    ctaLabel: 'احجز مكانك وسط العيلة الآن',
+    moreTitle: 'عيلة الشمساوية',
+    moreDetails: [],
+    ctaLabel: 'مكانك وسطنا محفوظ',
     imageUrl: '/assets/about/family-group-og.png',
     bgImageUrl: '/assets/about/family-group-og.png',
+    videos: [],
+    defaultOpen: true,
   },
   ecosystem: {
     eyebrow: 'عيلتنا بتكبر بإيه؟',
@@ -371,13 +391,12 @@ export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
     subheadline:
       'كل أداة ووحدة في منظومة الشمساوية اتعملت علشان تخدم فرد حقيقي من أفراد العيلة وتسهّل خطواته اليومية.',
     bodyParagraphs: [],
-    moreTitle: 'تعرّف على ميزة تفصيل الاشتراك على قد شغلك',
-    moreDetails: [
-      'الباقة الأساسية مجانية للأبد وبتديك ملفك الشخصي وطبلية العيلة وحضورك وسط المجتمع.',
-      'وباقي الباقات (المتجر، التسعير، المخازن، المالية، فريق العمل والفروع، وصقر وشموسة AI) مفتوحة حالياً مجاناً بمناسبة الإطلاق لتجربها بالكامل.',
-      'كل باقة ليها صفحتها الخاصة وشرحها التفاعلي بحيث تختار بس اللي يناسب مرحلتك الحالية.',
-    ],
-    ctaLabel: 'افتح حسابك واكتشف كل الوحدات',
+    moreTitle: 'وحدات المنظومة',
+    moreDetails: [],
+    ctaLabel: 'يشرفنا تكون جزء من المنظومة',
+    bgImageUrl: '/assets/about/hero-family.jpg',
+    videos: [],
+    defaultOpen: true,
   },
   vision: {
     eyebrow: 'رؤيتنا للمستقبل',
@@ -395,15 +414,13 @@ export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
       'وشباب يلاقوا فرصة حقيقية في المجال اللي بيحبوه.',
       'والأهم إننا نشوف مجتمع بيكبر، وكل فرد فيه بيساعد التاني.',
     ],
-    moreTitle: 'خطواتنا القادمة مع عيلة الشمساوية',
-    moreDetails: [
-      'توسيع شبكة موردي الخامات المعتمدين لتوصيل خامات بأسعار عادلة لكل محافظات مصر والعالم العربي.',
-      'إطلاق مساحات قصص النجاح والفيديوهات التعليمية القصيرة لتوثيق رحلات فنانينا وإلهام المبتدئين.',
-      'تطوير أدوات الشحن وبوابات الدفع المتكاملة لتوصيل منتجات فنانينا لعملائهم بكل سهولة وأمان.',
-    ],
-    ctaLabel: 'كن جزءاً من حلمنا ومستقبلنا',
+    moreTitle: 'رؤيتنا للمستقبل',
+    moreDetails: [],
+    ctaLabel: 'نكبر سوا خطوة بخطوة',
     imageUrl: '/assets/about/future-vision.jpg',
     bgImageUrl: '/assets/about/future-vision.jpg',
+    videos: [],
+    defaultOpen: true,
   },
   finalInvitation: {
     eyebrow: 'دعوة من القلب',
@@ -411,17 +428,13 @@ export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
     headlineHighlight: 'أياً كان دورك.',
     bodyParagraphs: [
       'سواء كنت فنان لسه بتبدأ خطوتك الأولى، أو صاحب ورشة بتدور على تنظيم ونمو، أو مورد خامات عايز توصل لعملاء حقيقيين، أو خبير حابب تشارك خبرتك وتسيب أثر... ليك مكان وسط عيلة الشمساوية.',
-      'يشرفنا وجودك معانا، وعيلتك في انتظارك نكبر وننجح سوا.',
     ],
-    moreTitle: 'كيف تبدأ في أقل من دقيقتين؟',
-    moreDetails: [
-      '١. اضغط على «يشرفنا انضمامك للعيلة» واختر حسابك (فنان / ورشة أو مورد خامات).',
-      '٢. أكمل بياناتك البسيطة واستلم هديتك الترحيبية ونقاط محفظة الباقات فور التسجيل.',
-      '٣. ابدأ فوراً بمتجرك وحاسبة تسعيرك وطبلية العيلة مع دعم مستمر من شموسة وصقر.',
-    ],
-    primaryCtaLabel: 'يشرفنا انضمامك للعيلة (فنان / ورشة)',
-    supplierCtaLabel: 'انضم كمورد خامات معتمد',
+    moreTitle: 'انضم للعيلة',
+    moreDetails: [],
+    primaryCtaLabel: 'خليك جزء من العيلة (فنان / ورشة)',
+    supplierCtaLabel: 'انضم كمورد خامات',
     marketCtaLabel: 'تصفح سوق الشمساوية',
+    videos: [],
   },
 };
 
@@ -1297,6 +1310,12 @@ export function normalizeLandingCmsConfig(raw?: Partial<LandingCmsConfig> | null
       ...(r.welcomeGate || {}),
     },
     aboutPageConfig: {
+      pageHeaderTitle: r.aboutPageConfig?.pageHeaderTitle || DEFAULT_ABOUT_PAGE_CMS.pageHeaderTitle,
+      themePreset: r.aboutPageConfig?.themePreset || DEFAULT_ABOUT_PAGE_CMS.themePreset,
+      typography: {
+        ...DEFAULT_ABOUT_PAGE_CMS.typography!,
+        ...(r.aboutPageConfig?.typography || {}),
+      },
       colors: {
         ...DEFAULT_ABOUT_PAGE_CMS.colors,
         ...(r.aboutPageConfig?.colors || {}),

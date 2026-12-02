@@ -655,8 +655,8 @@ ${
         style={{ backgroundImage: theme.heroGradient }}
         className="relative py-10 sm:py-16 lg:py-20 px-4 sm:px-6 overflow-hidden"
       >
-        {/* Optional Behind-Text Backdrop Image with live Opacity, Scrim & Blur */}
-        {heroPlacement === 'behind' && !heroImgFailed && heroImageSrc && (
+        {/* Translucent Behind-Text Backdrop Image — genuinely visible with Super Admin live Opacity, Scrim & Blur */}
+        {heroPlacement !== 'hidden' && !heroImgFailed && heroImageSrc && (
           <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
             <img
               src={heroImageSrc}
@@ -664,7 +664,10 @@ ${
               aria-hidden="true"
               onError={() => setHeroImgFailed(true)}
               style={{
-                opacity: heroBackdropOpacity / 100,
+                opacity:
+                  heroPlacement === 'behind'
+                    ? Math.max(0.18, heroBackdropOpacity / 100)
+                    : Math.min(0.24, Math.max(0.14, (heroBackdropOpacity / 100) * 0.22)),
                 filter: heroBlurAmount > 0 ? `blur(${heroBlurAmount}px)` : undefined,
               }}
               className="w-full h-full object-cover scale-105"
@@ -672,8 +675,10 @@ ${
             <div
               className="absolute inset-0"
               style={{
-                backgroundColor: theme.pageBg,
-                opacity: heroScrimOpacity / 100,
+                background: theme.isDarkTheme
+                  ? `linear-gradient(90deg, rgba(7,11,20,0.55) 0%, rgba(7,11,20,0.32) 55%, rgba(7,11,20,0.58) 100%)`
+                  : `linear-gradient(90deg, rgba(250,246,238,0.52) 0%, rgba(250,246,238,0.28) 55%, rgba(250,246,238,0.54) 100%)`,
+                opacity: heroPlacement === 'behind' ? Math.min(0.65, heroScrimOpacity / 100) : 0.45,
               }}
             />
           </div>

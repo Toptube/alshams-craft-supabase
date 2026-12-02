@@ -161,6 +161,12 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
   useEffect(() => {
     const refCode = captureReferralCodeFromCurrentUrl() || undefined;
     document.title = funnel.ogTitleAr;
+    savePendingFunnelSignupIntent({
+      role: 'artisan',
+      packageId: 'production_pricing',
+      refCode,
+      sourceFunnelKey: funnel.key,
+    });
     trackAnalyticsEvent({
       targetType: 'funnel',
       targetKey: funnel.key,
@@ -336,7 +342,16 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
         mode="funnel"
         activeNavKey="calculator"
         onGoHome={onGoHome}
-        onOpenLogin={onOpenLogin}
+        onOpenLogin={() => {
+          const refCode = captureReferralCodeFromCurrentUrl() || undefined;
+          savePendingFunnelSignupIntent({
+            role: 'artisan',
+            packageId: 'production_pricing',
+            refCode,
+            sourceFunnelKey: funnel.key,
+          });
+          onOpenLogin();
+        }}
         onOpenRegister={handleSaveAndSignup}
         onOpenRegisterSupplier={() => onStartSignupWithIntent('supplier')}
         onOpenMarketplace={onOpenMarket}
@@ -345,27 +360,46 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
         onToggleTheme={onToggleTheme}
       />
 
-      {/* Personalized Member Referral / Official Invitation Ribbon */}
-      <div className="bg-[#0B152B] text-[#FAF6EE] border-b border-[#EA580C]/40">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-2 h-2 rounded-full bg-[#EA580C] shrink-0 animate-pulse" />
-            <p className="text-xs sm:text-sm font-black leading-snug">
-              {inviteBanner.headlineText}{' '}
-              <span className="font-semibold text-[#F3EBD9] hidden md:inline">
-                — {inviteBanner.subText}
-              </span>
-            </p>
+      {/* Show personalized member referral strip ONLY when visitor came via an actual member referral link */}
+      {(activeRefCode || activeReferrerName) && (
+        <div className="bg-[#0B152B] text-[#FAF6EE] border-b border-[#EA580C]/40">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-[#EA580C] shrink-0" />
+              <p className="text-xs sm:text-sm font-black leading-snug">
+                {inviteBanner.headlineText}{' '}
+                <span className="font-semibold text-[#F3EBD9] hidden md:inline">
+                  — {inviteBanner.subText}
+                </span>
+              </p>
+            </div>
+            <span className="text-[11px] font-bold text-[#FBBF24] shrink-0">
+              {inviteBanner.badgeText}
+            </span>
           </div>
-          <span className="text-[11px] font-bold text-[#FBBF24] shrink-0">
-            {inviteBanner.badgeText}
-          </span>
         </div>
-      </div>
+      )}
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8 pb-24">
-        {/* Editorial Hero Header */}
-        <section className="space-y-4 max-w-3xl">
+        {/* Editorial Hero Header with visible translucent workshop photography behind text */}
+        <section className="relative overflow-hidden rounded-3xl p-5 sm:p-7 border border-[#DFD2BA] dark:border-[#1F325C]">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden select-none" aria-hidden="true">
+            <img
+              src="/assets/about/shams-craft-origin.jpg"
+              alt=""
+              className="w-full h-full object-cover scale-105"
+              style={{ opacity: theme.isDarkTheme ? 0.22 : 0.20 }}
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background: theme.isDarkTheme
+                  ? 'linear-gradient(135deg, rgba(7,11,20,0.62) 0%, rgba(7,11,20,0.40) 100%)'
+                  : 'linear-gradient(135deg, rgba(250,246,238,0.58) 0%, rgba(250,246,238,0.34) 100%)',
+              }}
+            />
+          </div>
+          <div className="relative z-10 space-y-4 max-w-3xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-black text-[#C2410C] dark:text-[#FBBF24]">
               <Calculator className="w-4 h-4" />
@@ -421,6 +455,7 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
                 {preset.label}
               </button>
             ))}
+          </div>
           </div>
         </section>
 

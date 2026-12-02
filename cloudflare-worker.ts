@@ -2231,7 +2231,7 @@ async function resolveDynamicOgForPath(
     cleanPathname === '/our-story' ||
     cleanPathname === '/story'
   ) {
-    let aboutTitle = 'من نحن | حكاية عيلة الشمساوية — كلنا في ضهر بعض';
+    let aboutTitle = 'حكاية الشمساوية — عيلة كلنا في ضهر بعض';
     let aboutDesc =
       'إحنا مش بنبني منصة... إحنا بنبني عيلة. عيلة كلنا في ضهر بعض. تعرّف على قصة الشمس كرافت وتايجوس ورؤية المهندس حسام بسيوني.';
     let aboutImage = `${url.origin}/assets/about/family-group-og.png`;
@@ -2259,15 +2259,13 @@ async function resolveDynamicOgForPath(
 
     const inviterName = await resolveInviterName();
     if (inviterName) {
-      aboutTitle = `يشرفني أنا ${inviterName} من عيلة الشمساوية | حكاية عيلتنا`;
+      aboutTitle = `يشرفني أنا ${inviterName} من عيلة الشمساوية | حكاية الشمساوية`;
       aboutDesc = `أنا في انتظارك تتعرف على حكاية عيلة الشمساوية وتنضم معانا — كلنا في ضهر بعض. ${aboutDesc}`.slice(
         0,
         180
       );
     } else if (rawRefParam) {
-      aboutTitle = `يشرفنا انضمامك لعيلة الشمساوية (دعوة خاصة) | من نحن`;
-    } else {
-      aboutTitle = `يشرفنا تكون عضو في عيلة الشمساوية | ${aboutTitle}`.slice(0, 110);
+      aboutTitle = `يشرفنا انضمامك لعيلة الشمساوية | حكاية الشمساوية`;
     }
 
     return {
