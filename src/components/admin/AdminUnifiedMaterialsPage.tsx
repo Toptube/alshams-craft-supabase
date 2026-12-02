@@ -465,76 +465,67 @@ export const AdminUnifiedMaterialsPage: React.FC<AdminUnifiedMaterialsPageProps>
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5" dir="rtl">
       {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#D4CCBC] dark:border-[#22355E]">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#D4CCBC] dark:border-[#22355E]">
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="px-3 py-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] text-xs font-black inline-flex items-center gap-1.5 hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] text-xs font-black inline-flex items-center gap-1 hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowRight className="w-4 h-4" />
             <span>الرئيسية</span>
           </button>
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+            <h1 className="text-base sm:text-xl font-black text-[#0C1427] dark:text-[#F7F3EA] leading-snug">
               منظومة الخامات الموحدة (4 مستويات)
             </h1>
-            <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
-              القسم · الصنف الأم · المواصفة وحقول الجسر · الـ SKU التجاري للموردين والأسماء المرتبطة
+            <p className="text-[11px] sm:text-xs text-[#475569] dark:text-[#94A3B8] leading-snug">
+              القسم · الصنف الأم · المواصفة وحقول الجسر · الـ SKU التجاري للموردين
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={handleRecalculateMarketPrices}
             disabled={recalculatingPrices}
-            title="إعادة حساب متوسطات أسعار السوق وأسعار الماركات تلقائياً من أرصاد الأعضاء المشاركين (يتطلب رصدين مستقلين على الأقل)"
-            className="px-3 py-2 rounded-xl border border-amber-500/50 bg-amber-500/12 hover:bg-amber-600 hover:text-white text-amber-900 dark:text-amber-300 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition disabled:opacity-60"
+            title="إعادة حساب متوسطات أسعار السوق وأسعار الماركات تلقائياً من أرصاد الأعضاء المشاركين"
+            className="px-2.5 py-2 rounded-xl border border-amber-500/50 bg-amber-500/12 hover:bg-amber-600 hover:text-white text-amber-900 dark:text-amber-300 text-[11px] sm:text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition disabled:opacity-60"
           >
-            <TrendingUp className={`w-3.5 h-3.5 ${recalculatingPrices ? 'animate-pulse' : ''}`} />
-            <span>{recalculatingPrices ? 'جاري احتساب المتوسطات...' : 'تحديث متوسطات السوق تلقائياً'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleSyncToSupabase}
-            disabled={syncingSupabase}
-            className="px-3 py-2 rounded-xl border border-emerald-600/40 bg-emerald-600/10 hover:bg-emerald-600 hover:text-white text-emerald-800 dark:text-emerald-300 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition disabled:opacity-60"
-          >
-            <CloudUpload className={`w-3.5 h-3.5 ${syncingSupabase ? 'animate-bounce' : ''}`} />
-            <span>{syncingSupabase ? 'جاري الترحيل لـ Supabase...' : 'مزامنة وترحيل لـ Supabase'}</span>
+            <TrendingUp className={`w-3.5 h-3.5 shrink-0 ${recalculatingPrices ? 'animate-pulse' : ''}`} />
+            <span>{recalculatingPrices ? 'جاري الاحتساب...' : 'تحديث متوسطات السوق'}</span>
           </button>
           <button
             type="button"
             onClick={reloadData}
-            className="px-3 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#0D162E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#0D162E] text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? 'animate-spin' : ''}`} />
             <span>تحديث</span>
           </button>
           <button
             type="button"
             onClick={openAddMasterModal}
-            className="px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            className="px-3 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] sm:text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
-            <span>إضافة صنف أم جديد</span>
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>إضافة صنف أم</span>
           </button>
         </div>
       </header>
 
       {/* شريط حالة الترحيل والحفظ المباشر مع قاعدة بيانات Supabase */}
       <section
-        className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+        className={`rounded-2xl border px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5 ${
           storageSource === 'supabase'
             ? 'bg-emerald-500/8 dark:bg-emerald-950/30 border-emerald-500/35'
             : 'bg-amber-500/10 dark:bg-amber-950/30 border-amber-500/40'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
           <CheckCircle2
-            className={`w-5 h-5 shrink-0 ${
+            className={`w-5 h-5 shrink-0 mt-0.5 sm:mt-0 ${
               storageSource === 'supabase'
                 ? 'text-emerald-600 dark:text-emerald-400'
                 : 'text-amber-600 dark:text-amber-400'
@@ -543,24 +534,26 @@ export const AdminUnifiedMaterialsPage: React.FC<AdminUnifiedMaterialsPageProps>
           <div className="min-w-0">
             <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
               {storageSource === 'supabase'
-                ? 'متصل ومربوط مباشرة بقاعدة بيانات Supabase (الحفظ والترحيل تلقائي وفوري)'
-                : 'وضع الاحتياطي المحلي — اضغط زر الترحيل لإتمام المزامنة مع قاعدة البيانات'}
+                ? 'متصل ومربوط مباشرة بقاعدة بيانات Supabase (الحفظ تلقائي وفوري)'
+                : 'وضع الاحتياطي المحلي — يمكنك إتمام المزامنة من مركز المزامنة بالقائمة الجانبية'}
             </div>
             <p className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8]">
-              أي خامة أو مواصفة أو ماركة أو اعتماد تضيفه أو تعدله هنا يُحفَظ مباشرة داخل جداول Supabase دون الحاجة لفتح قاعدة البيانات يدوياً
+              أي خامة أو مواصفة أو ماركة تضيفها أو تعدلها تُحفظ مباشرة في قاعدة البيانات
               {lastSyncedAt ? ` · آخر مزامنة: ${lastSyncedAt}` : ''}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleSyncToSupabase}
-          disabled={syncingSupabase}
-          className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition disabled:opacity-60"
-        >
-          <CloudUpload className={`w-3.5 h-3.5 ${syncingSupabase ? 'animate-bounce' : ''}`} />
-          <span>{syncingSupabase ? 'جاري الترحيل...' : 'ترحيل ومزامنة فورية مع قاعدة البيانات'}</span>
-        </button>
+        {storageSource !== 'supabase' && (
+          <button
+            type="button"
+            onClick={handleSyncToSupabase}
+            disabled={syncingSupabase}
+            className="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition disabled:opacity-60"
+          >
+            <CloudUpload className={`w-3.5 h-3.5 ${syncingSupabase ? 'animate-bounce' : ''}`} />
+            <span>{syncingSupabase ? 'جاري المزامنة...' : 'مزامنة الآن'}</span>
+          </button>
+        )}
       </section>
 
       {/* Metrics Summary Strip (Tabular Numerals) */}

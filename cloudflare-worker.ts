@@ -13,6 +13,32 @@
  *   • Native Supabase REST public & auth routes
  */
 
+import {
+  UNIFIED_CATEGORIES,
+  UNIT_CHAINS,
+  FIXED_UNIT_CONVERSIONS,
+  SEEDED_BRANDS,
+  SEEDED_UNIFIED_MASTERS,
+  SEEDED_UNIFIED_SPECS,
+  SEEDED_UNIFIED_ALIASES,
+  generateNextMasterCode,
+  generateNextSpecCode,
+  generateNextAliasCode,
+  generateNextBrandCode,
+  type UnifiedCategoryPrefix,
+  type UnifiedMaterialMaster,
+  type UnifiedMaterialSpec,
+  type UnifiedMaterialAlias,
+  type UnifiedBrandRecord,
+  type UnifiedMaterialNotification,
+  type MemberMaterialCustomization,
+} from './src/registry/unifiedMaterialsRegistry';
+import {
+  getDefaultMarketBasePrice,
+  getDefaultBrandPrices,
+  computeTrimmedMarketAverage,
+} from './src/utils/unifiedMarketPricing';
+
 interface AssetsFetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 }
@@ -2510,6 +2536,68 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
 
   if (path === '/api/admin/inbox/mark-read' && method === 'POST') {
     return handleEdgeAdminInboxMarkRead(request, env);
+  }
+
+  // 16. Native Unified Materials System (4-Level Registry + Supabase Sync + Market Pricing)
+  if (path === '/api/unified-materials' && method === 'GET') {
+    return handleEdgeGetUnifiedMaterials(request, url, env);
+  }
+
+  if (path === '/api/admin/unified-materials/sync-supabase' && method === 'POST') {
+    return handleEdgeSyncUnifiedMaterialsToSupabase(request, env);
+  }
+
+  if (path === '/api/admin/unified-materials/recalculate-prices' && method === 'POST') {
+    return handleEdgeRecalculateUnifiedMarketPrices(request, env);
+  }
+
+  if (path === '/api/unified-materials/master' && method === 'POST') {
+    return handleEdgeCreateUnifiedMaster(request, env);
+  }
+
+  if (path === '/api/unified-materials/spec' && method === 'POST') {
+    return handleEdgeCreateUnifiedSpec(request, env);
+  }
+
+  if (path === '/api/unified-materials/alias' && method === 'POST') {
+    return handleEdgeCreateUnifiedAlias(request, env);
+  }
+
+  if (path === '/api/unified-materials/brand' && method === 'POST') {
+    return handleEdgeCreateUnifiedBrand(request, env);
+  }
+
+  if (
+    path.startsWith('/api/unified-materials/notifications/') &&
+    path.endsWith('/resolve') &&
+    method === 'POST'
+  ) {
+    const notifId = decodeURIComponent(
+      path.slice('/api/unified-materials/notifications/'.length, -'/resolve'.length)
+    ).trim();
+    if (notifId) {
+      return handleEdgeResolveUnifiedNotification(request, env, notifId);
+    }
+  }
+
+  if (
+    path.startsWith('/api/unified-materials/') &&
+    path.endsWith('/contribute') &&
+    method === 'POST'
+  ) {
+    const code = decodeURIComponent(
+      path.slice('/api/unified-materials/'.length, -'/contribute'.length)
+    ).trim();
+    if (code) {
+      return handleEdgeContributeUnifiedMaster(request, env, code);
+    }
+  }
+
+  if (path.startsWith('/api/unified-materials/') && method === 'PATCH') {
+    const code = decodeURIComponent(path.slice('/api/unified-materials/'.length)).trim();
+    if (code && !code.includes('/')) {
+      return handleEdgePatchUnifiedMaster(request, env, code);
+    }
   }
 
   // Default fallback for unmapped advanced Express-only routes
@@ -6260,3 +6348,1336 @@ async function sendWebPushToTargets(
 
   return { sent, failed, matched: matchedSubs.length };
 }
+
+// ============================================================================
+// Native Edge Unified Materials Engine (Supabase REST + Seeded 401+ Registry)
+// ============================================================================
+
+const EDGE_GLOBAL_PRICING_MEMBER_ID = '__global_market__';
+
+function edgeSanitizePositivePrice(val: any): number | undefined {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  return num >= 50 ? Math.round(num) : Number(num.toFixed(2));
+}
+
+function edgeSanitizeBrandPricesMap(raw: any): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const cleanKey = String(k || '').trim();
+    const p = edgeSanitizePositivePrice(v);
+    if (cleanKey && p !== undefined) {
+      out[cleanKey] = p;
+    }
+  }
+  return out;
+}
+
+function edgeExtractGlobalPricingAndObsCounts(customizations: MemberMaterialCustomization[]) {
+  const globalMap = new Map<string, Record<string, any>>();
+  const obsCounts = new Map<string, number>();
+  for (const c of customizations) {
+    const code = String(c.masterCode || '').toUpperCase();
+    if (!code) continue;
+    const ov = c.bridgeOverrides || {};
+    if (c.memberId === EDGE_GLOBAL_PRICING_MEMBER_ID) {
+      globalMap.set(code, ov);
+    } else {
+      const hasBase = edgeSanitizePositivePrice((ov as any).personalBasePrice) !== undefined;
+      const hasBrands = Object.keys(edgeSanitizeBrandPricesMap((ov as any).personalBrandPrices)).length > 0;
+      if (hasBase || hasBrands) {
+        obsCounts.set(code, (obsCounts.get(code) || 0) + 1);
+      }
+    }
+  }
+  return { globalMap, obsCounts };
+}
+
+function edgeHydrateMasterPricing(
+  master: UnifiedMaterialMaster,
+  globalOv?: Record<string, any>,
+  obsCount?: number
+): UnifiedMaterialMaster {
+  const defaultBase = getDefaultMarketBasePrice(master);
+  const ovBase = edgeSanitizePositivePrice(globalOv?.marketBasePrice);
+  const masterBase = edgeSanitizePositivePrice(master.marketBasePrice);
+  const effectiveBase = ovBase ?? masterBase ?? defaultBase;
+
+  const defaultBrands = getDefaultBrandPrices(master, effectiveBase);
+  const masterBrands = edgeSanitizeBrandPricesMap(master.brandPrices);
+  const ovBrands = edgeSanitizeBrandPricesMap(globalOv?.brandPrices);
+  const mergedBrands: Record<string, number> = {
+    ...defaultBrands,
+    ...masterBrands,
+    ...ovBrands,
+  };
+
+  const priceSource =
+    (globalOv?.priceSource as UnifiedMaterialMaster['priceSource']) ||
+    master.priceSource ||
+    'seeded_market';
+
+  return {
+    ...master,
+    marketBasePrice: effectiveBase,
+    brandPrices: mergedBrands,
+    priceSource,
+    priceLastUpdatedAt: globalOv?.priceLastUpdatedAt || master.priceLastUpdatedAt,
+    priceObservationsCount:
+      typeof obsCount === 'number' && obsCount > 0 ? obsCount : master.priceObservationsCount || 0,
+  };
+}
+
+function edgeRowToMaster(r: any): UnifiedMaterialMaster {
+  return {
+    code: String(r.code),
+    prefix: String(r.prefix) as UnifiedCategoryPrefix,
+    seqNum: Number(r.seq_num || 0),
+    canonicalName: String(r.canonical_name || ''),
+    unitChain: r.unit_chain || 'ل1',
+    unitNote: r.unit_note || undefined,
+    bridgeFields: Array.isArray(r.bridge_fields) ? r.bridge_fields : [],
+    specFields: Array.isArray(r.spec_fields) ? r.spec_fields : [],
+    artistAliases: Array.isArray(r.artist_aliases) ? r.artist_aliases : [],
+    supplierAliases: Array.isArray(r.supplier_aliases) ? r.supplier_aliases : [],
+    defaultBrands: Array.isArray(r.default_brands) ? r.default_brands : [],
+    workshopTags: Array.isArray(r.workshop_tags) ? r.workshop_tags : [],
+    safetyNote: r.safety_note || undefined,
+    isAssetOnly: Boolean(r.is_asset_only),
+    isAddedForEquations: Boolean(r.is_added_for_equations),
+    marketBasePrice: edgeSanitizePositivePrice(r.market_base_price),
+    brandPrices: r.brand_prices && typeof r.brand_prices === 'object' ? edgeSanitizeBrandPricesMap(r.brand_prices) : undefined,
+    priceSource:
+      r.price_source === 'super_admin' || r.price_source === 'auto_average' || r.price_source === 'seeded_market'
+        ? r.price_source
+        : undefined,
+    priceLastUpdatedAt: r.price_last_updated_at || undefined,
+    priceObservationsCount: Number(r.price_observations_count || 0) || undefined,
+    status: (r.status || 'active') as any,
+    reviewStatus: (r.review_status || 'approved') as any,
+    createdByRole: (r.created_by_role || 'system') as any,
+    createdById: r.created_by_id || undefined,
+    createdByName: r.created_by_name || undefined,
+    archiveReason: r.archive_reason || undefined,
+    createdAt: r.created_at || undefined,
+    updatedAt: r.updated_at || undefined,
+  };
+}
+
+function edgeMasterToRow(master: UnifiedMaterialMaster, includePricingCols = false) {
+  const row: Record<string, any> = {
+    code: master.code,
+    prefix: master.prefix,
+    seq_num: master.seqNum,
+    canonical_name: master.canonicalName,
+    unit_chain: master.unitChain,
+    unit_note: master.unitNote || '',
+    bridge_fields: Array.isArray(master.bridgeFields) ? master.bridgeFields : [],
+    spec_fields: Array.isArray(master.specFields) ? master.specFields : [],
+    artist_aliases: Array.isArray(master.artistAliases) ? master.artistAliases : [],
+    supplier_aliases: Array.isArray(master.supplierAliases) ? master.supplierAliases : [],
+    default_brands: Array.isArray(master.defaultBrands) ? master.defaultBrands : [],
+    workshop_tags: Array.isArray(master.workshopTags) ? master.workshopTags : [],
+    safety_note: master.safetyNote || '',
+    is_asset_only: Boolean(master.isAssetOnly),
+    is_added_for_equations: Boolean(master.isAddedForEquations),
+    status: master.status || 'active',
+    review_status: master.reviewStatus || 'approved',
+    created_by_role: master.createdByRole || 'system',
+    created_by_id: master.createdById || '',
+    created_by_name: master.createdByName || '',
+    archive_reason: master.archiveReason || '',
+    updated_at: master.updatedAt || new Date().toISOString(),
+  };
+  if (includePricingCols) {
+    row.market_base_price = Number(master.marketBasePrice || 0);
+    row.brand_prices = master.brandPrices && typeof master.brandPrices === 'object' ? master.brandPrices : {};
+    row.price_source = master.priceSource || 'seeded_market';
+    row.price_last_updated_at = master.priceLastUpdatedAt || null;
+    row.price_observations_count = Number(master.priceObservationsCount || 0);
+  }
+  return row;
+}
+
+function edgeRowToSpec(r: any): UnifiedMaterialSpec {
+  return {
+    specCode: String(r.spec_code),
+    masterCode: String(r.master_code),
+    specIndex: Number(r.spec_index || 1),
+    label: String(r.label || ''),
+    thicknessMm: r.thickness_mm !== null && r.thickness_mm !== undefined ? Number(r.thickness_mm) : undefined,
+    plies: r.plies !== null && r.plies !== undefined ? Number(r.plies) : undefined,
+    sizeLabel: r.size_label || undefined,
+    color: r.color || undefined,
+    origin: r.origin || undefined,
+    bridgeValues: r.bridge_values && typeof r.bridge_values === 'object' ? r.bridge_values : {},
+    status: (r.status || 'active') as any,
+    reviewStatus: (r.review_status || 'approved') as any,
+    createdByRole: (r.created_by_role || 'system') as any,
+    createdById: r.created_by_id || undefined,
+    createdByName: r.created_by_name || undefined,
+    createdAt: r.created_at || undefined,
+  };
+}
+
+function edgeSpecToRow(spec: UnifiedMaterialSpec) {
+  return {
+    spec_code: spec.specCode,
+    master_code: spec.masterCode,
+    spec_index: spec.specIndex,
+    label: spec.label,
+    thickness_mm: spec.thicknessMm ?? null,
+    plies: spec.plies ?? null,
+    size_label: spec.sizeLabel || '',
+    color: spec.color || '',
+    origin: spec.origin || '',
+    bridge_values: spec.bridgeValues || {},
+    status: spec.status || 'active',
+    review_status: spec.reviewStatus || 'approved',
+    created_by_role: spec.createdByRole || 'system',
+    created_by_id: spec.createdById || '',
+    created_by_name: spec.createdByName || '',
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function edgeRowToAlias(r: any): UnifiedMaterialAlias {
+  return {
+    aliasCode: String(r.alias_code),
+    targetCode: String(r.target_code),
+    aliasName: String(r.alias_name),
+    aliasType: (r.alias_type || 'common') as any,
+    contextHint: r.context_hint || undefined,
+    isAmbiguous: Boolean(r.is_ambiguous),
+    createdByRole: (r.created_by_role || 'system') as any,
+    createdById: r.created_by_id || undefined,
+  };
+}
+
+function edgeAliasToRow(alias: UnifiedMaterialAlias) {
+  return {
+    alias_code: alias.aliasCode,
+    target_code: alias.targetCode,
+    alias_name: alias.aliasName,
+    alias_type: alias.aliasType || 'common',
+    context_hint: alias.contextHint || '',
+    is_ambiguous: Boolean(alias.isAmbiguous),
+    created_by_role: alias.createdByRole || 'system',
+    created_by_id: alias.createdById || '',
+  };
+}
+
+function edgeRowToBrand(r: any): UnifiedBrandRecord {
+  return {
+    brandCode: String(r.brand_code),
+    brandName: String(r.brand_name),
+    categoryHint: r.category_hint || '',
+    needsReview: Boolean(r.needs_review),
+    reviewNote: r.review_note || undefined,
+    status: (r.status || 'active') as any,
+  };
+}
+
+function edgeBrandToRow(brand: UnifiedBrandRecord) {
+  return {
+    brand_code: brand.brandCode,
+    brand_name: brand.brandName,
+    category_hint: brand.categoryHint || '',
+    needs_review: Boolean(brand.needsReview),
+    review_note: brand.reviewNote || '',
+    status: brand.status || 'active',
+  };
+}
+
+function edgeRowToNotif(r: any): UnifiedMaterialNotification {
+  return {
+    id: String(r.id),
+    eventType: r.event_type,
+    targetCode: String(r.target_code),
+    targetName: String(r.target_name || ''),
+    actorRole: r.actor_role || 'artisan',
+    actorId: String(r.actor_id || ''),
+    actorName: String(r.actor_name || ''),
+    reason: r.reason || '',
+    payload: r.payload || {},
+    status: r.status || 'pending',
+    resolvedBy: r.resolved_by || undefined,
+    resolvedAt: r.resolved_at || undefined,
+    createdAt: r.created_at || new Date().toISOString(),
+  };
+}
+
+function edgeRowToCustom(r: any): MemberMaterialCustomization {
+  return {
+    memberRole: r.member_role === 'supplier' ? 'supplier' : 'artisan',
+    memberId: String(r.member_id),
+    masterCode: String(r.master_code),
+    specCode: r.spec_code || '',
+    customName: r.custom_name || undefined,
+    isHidden: Boolean(r.is_hidden),
+    hideReason: r.hide_reason || undefined,
+    bridgeOverrides: r.bridge_overrides && typeof r.bridge_overrides === 'object' ? r.bridge_overrides : {},
+    updatedAt: r.updated_at || undefined,
+  };
+}
+
+function parseSupabaseContentRangeTotal(res: Response | null): number {
+  if (!res) return 0;
+  const cr = res.headers.get('content-range') || res.headers.get('Content-Range') || '';
+  const match = cr.match(/\/(\d+)$/);
+  return match ? Number(match[1]) || 0 : 0;
+}
+
+async function edgeSupabaseSelectRows(env: CloudflareEnv, restPath: string): Promise<{ ok: boolean; rows: any[]; status: number }> {
+  const res = await supabaseRestFetch(env, restPath, { method: 'GET' });
+  if (!res) return { ok: false, rows: [], status: 503 };
+  if (!res.ok) return { ok: false, rows: [], status: res.status };
+  const data = await res.json().catch(() => []);
+  return { ok: true, rows: Array.isArray(data) ? data : [], status: res.status };
+}
+
+async function edgeSupabaseTableCount(env: CloudflareEnv, table: string, col = '*'): Promise<{ exists: boolean; count: number }> {
+  const res = await supabaseRestFetch(env, `${table}?select=${col}&limit=1`, {
+    method: 'HEAD',
+    headers: { Prefer: 'count=exact' },
+  });
+  if (!res) return { exists: false, count: 0 };
+  if (!res.ok) return { exists: false, count: 0 };
+  return { exists: true, count: parseSupabaseContentRangeTotal(res) };
+}
+
+async function edgeHasNativePricingCols(env: CloudflareEnv): Promise<boolean> {
+  const res = await supabaseRestFetch(
+    env,
+    'unified_materials_master?select=code,market_base_price,brand_prices&limit=1',
+    { method: 'GET' }
+  );
+  return Boolean(res && res.ok);
+}
+
+async function handleEdgeGetUnifiedMaterials(
+  request: Request,
+  url: URL,
+  env: CloudflareEnv
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  const isSuperAdmin = Boolean(user && SUPER_ADMIN_EMAILS.has(user.email));
+  const memberId = String(url.searchParams.get('memberId') || user?.id || '').trim();
+
+  const [mastersQ, specsQ, aliasesQ, brandsQ, notifsQ, customQ, pricingIdxQ] = await Promise.all([
+    edgeSupabaseSelectRows(env, 'unified_materials_master?select=*&order=code.asc&limit=2000'),
+    edgeSupabaseSelectRows(env, 'unified_material_specs?select=*&order=spec_code.asc&limit=2000'),
+    edgeSupabaseSelectRows(env, 'unified_material_aliases?select=*&order=alias_code.asc&limit=2000'),
+    edgeSupabaseSelectRows(env, 'unified_material_brands?select=*&order=brand_code.asc&limit=1000'),
+    isSuperAdmin
+      ? edgeSupabaseSelectRows(env, 'unified_material_notifications?select=*&order=created_at.desc&limit=300')
+      : Promise.resolve({ ok: true, rows: [], status: 200 }),
+    isSuperAdmin
+      ? edgeSupabaseSelectRows(env, 'member_material_customizations?select=*&limit=5000')
+      : memberId
+      ? edgeSupabaseSelectRows(
+          env,
+          `member_material_customizations?select=*&member_id=eq.${encodeURIComponent(memberId)}&limit=2000`
+        )
+      : Promise.resolve({ ok: true, rows: [], status: 200 }),
+    edgeSupabaseSelectRows(env, 'unified_market_pricing_index?select=*&limit=2000'),
+  ]);
+
+  if (!mastersQ.ok || mastersQ.rows.length === 0) {
+    const hydratedSeeded = SEEDED_UNIFIED_MASTERS.map((m) => edgeHydrateMasterPricing(m));
+    return jsonResponse({
+      success: true,
+      categories: UNIFIED_CATEGORIES,
+      unitChains: UNIT_CHAINS,
+      fixedConversions: FIXED_UNIT_CONVERSIONS,
+      brands: SEEDED_BRANDS,
+      masters: hydratedSeeded,
+      specs: SEEDED_UNIFIED_SPECS,
+      aliases: SEEDED_UNIFIED_ALIASES,
+      notifications: [],
+      memberCustomizations: [],
+      reservedMasterSeqs: {},
+      storageSource: 'local_fallback',
+    });
+  }
+
+  const rawCustomizations = customQ.ok ? customQ.rows.map(edgeRowToCustom) : [];
+  const { globalMap, obsCounts } = edgeExtractGlobalPricingAndObsCounts(rawCustomizations);
+
+  if (pricingIdxQ.ok) {
+    for (const pr of pricingIdxQ.rows) {
+      const code = String(pr.master_code || '').toUpperCase();
+      if (code && pr.bridge_overrides && typeof pr.bridge_overrides === 'object') {
+        globalMap.set(code, pr.bridge_overrides as Record<string, any>);
+      }
+    }
+  }
+
+  const masters = mastersQ.rows.map((r) => {
+    const m = edgeRowToMaster(r);
+    return edgeHydrateMasterPricing(m, globalMap.get(m.code), obsCounts.get(m.code));
+  });
+  const specs = specsQ.ok && specsQ.rows.length > 0 ? specsQ.rows.map(edgeRowToSpec) : SEEDED_UNIFIED_SPECS;
+  const aliases = aliasesQ.ok && aliasesQ.rows.length > 0 ? aliasesQ.rows.map(edgeRowToAlias) : SEEDED_UNIFIED_ALIASES;
+  const brands = brandsQ.ok && brandsQ.rows.length > 0 ? brandsQ.rows.map(edgeRowToBrand) : SEEDED_BRANDS;
+  const notifications = notifsQ.ok
+    ? notifsQ.rows.map(edgeRowToNotif).filter((n) => n.eventType !== 'member_local_remove')
+    : [];
+  const memberCustomizations = rawCustomizations
+    .filter((c) => c.memberId !== EDGE_GLOBAL_PRICING_MEMBER_ID)
+    .map((c) => ({ ...c, isHidden: false }));
+
+  return jsonResponse({
+    success: true,
+    categories: UNIFIED_CATEGORIES,
+    unitChains: UNIT_CHAINS,
+    fixedConversions: FIXED_UNIT_CONVERSIONS,
+    brands,
+    masters,
+    specs,
+    aliases,
+    notifications,
+    memberCustomizations,
+    reservedMasterSeqs: {},
+    storageSource: 'supabase',
+  });
+}
+
+async function handleEdgeSyncUnifiedMaterialsToSupabase(
+  request: Request,
+  env: CloudflareEnv
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email)) {
+    return jsonResponse({ success: false, ok: false, error: 'صلاحية السوبر أدمن مطلوبة' }, 403);
+  }
+
+  const syncedAt = new Date().toISOString();
+  const requiredTables = [
+    'unified_material_categories',
+    'unified_material_brands',
+    'unified_materials_master',
+    'unified_material_specs',
+    'unified_material_aliases',
+    'unified_material_notifications',
+    'member_material_customizations',
+  ];
+
+  const probes = await Promise.all(requiredTables.map((t) => edgeSupabaseTableCount(env, t)));
+  const tablesMissing = requiredTables.filter((_, idx) => !probes[idx].exists);
+
+  if (tablesMissing.length > 0) {
+    return jsonResponse({
+      success: false,
+      ok: false,
+      tablesReady: false,
+      tablesMissing,
+      error: `جداول الخامات الموحدة غير منشأة بعد في Supabase (${tablesMissing.length} جدول مفقود).`,
+      syncedAt,
+    });
+  }
+
+  try {
+    // Preserve any existing custom records already in Supabase before upserting seeded catalog
+    const [existingMastersQ, existingBrandsQ, existingSpecsQ, existingAliasesQ, hasPricingCols] = await Promise.all([
+      edgeSupabaseSelectRows(env, 'unified_materials_master?select=*&limit=2000'),
+      edgeSupabaseSelectRows(env, 'unified_material_brands?select=*&limit=1000'),
+      edgeSupabaseSelectRows(env, 'unified_material_specs?select=*&limit=2000'),
+      edgeSupabaseSelectRows(env, 'unified_material_aliases?select=*&limit=2000'),
+      edgeHasNativePricingCols(env),
+    ]);
+
+    const brandMap = new Map<string, UnifiedBrandRecord>();
+    SEEDED_BRANDS.forEach((b) => brandMap.set(b.brandCode, b));
+    existingBrandsQ.rows.map(edgeRowToBrand).forEach((b) => brandMap.set(b.brandCode, b));
+
+    const masterMap = new Map<string, UnifiedMaterialMaster>();
+    SEEDED_UNIFIED_MASTERS.forEach((m) => masterMap.set(m.code, edgeHydrateMasterPricing(m)));
+    existingMastersQ.rows.map(edgeRowToMaster).forEach((m) => {
+      const seeded = masterMap.get(m.code);
+      masterMap.set(
+        m.code,
+        edgeHydrateMasterPricing({
+          ...(seeded || m),
+          ...m,
+          marketBasePrice: m.marketBasePrice ?? seeded?.marketBasePrice,
+          brandPrices: { ...(seeded?.brandPrices || {}), ...(m.brandPrices || {}) },
+        })
+      );
+    });
+
+    const specMap = new Map<string, UnifiedMaterialSpec>();
+    SEEDED_UNIFIED_SPECS.forEach((s) => specMap.set(s.specCode, s));
+    existingSpecsQ.rows.map(edgeRowToSpec).forEach((s) => specMap.set(s.specCode, s));
+
+    const aliasMap = new Map<string, UnifiedMaterialAlias>();
+    SEEDED_UNIFIED_ALIASES.forEach((a) => aliasMap.set(a.aliasCode, a));
+    existingAliasesQ.rows.map(edgeRowToAlias).forEach((a) => aliasMap.set(a.aliasCode, a));
+
+    const allMasters = Array.from(masterMap.values());
+    const allBrands = Array.from(brandMap.values());
+    const allSpecs = Array.from(specMap.values());
+    const allAliases = Array.from(aliasMap.values());
+
+    // 1. Upsert categories (12)
+    const catRows = UNIFIED_CATEGORIES.map((c, idx) => ({
+      prefix: c.prefix,
+      name_ar: c.nameAr,
+      default_unit_chain: c.defaultUnitChain || 'ل1',
+      next_seq: Math.max(
+        1,
+        ...allMasters.filter((m) => m.prefix === c.prefix).map((m) => Number(m.seqNum || 0) + 1)
+      ),
+      sort_order: idx + 1,
+      updated_at: syncedAt,
+    }));
+    const catRes = await supabaseRestFetch(env, 'unified_material_categories?on_conflict=prefix', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(catRows),
+    });
+    if (!catRes || !catRes.ok) {
+      throw new Error(`unified_material_categories: ${catRes ? await catRes.text() : 'no response'}`);
+    }
+
+    // 2. Upsert brands
+    const brandRows = allBrands.map(edgeBrandToRow);
+    if (brandRows.length > 0) {
+      const bRes = await supabaseRestFetch(env, 'unified_material_brands?on_conflict=brand_code', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(brandRows),
+      });
+      if (!bRes || !bRes.ok) {
+        throw new Error(`unified_material_brands: ${bRes ? await bRes.text() : 'no response'}`);
+      }
+    }
+
+    // 3. Upsert masters in batches of 100
+    const masterRows = allMasters.map((m) => edgeMasterToRow(m, hasPricingCols));
+    for (let i = 0; i < masterRows.length; i += 100) {
+      const batch = masterRows.slice(i, i + 100);
+      const mRes = await supabaseRestFetch(env, 'unified_materials_master?on_conflict=code', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(batch),
+      });
+      if (!mRes || !mRes.ok) {
+        throw new Error(`unified_materials_master[${i}]: ${mRes ? await mRes.text() : 'no response'}`);
+      }
+    }
+
+    // 4. Upsert specs
+    const specRows = allSpecs.map(edgeSpecToRow);
+    if (specRows.length > 0) {
+      const sRes = await supabaseRestFetch(env, 'unified_material_specs?on_conflict=spec_code', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(specRows),
+      });
+      if (!sRes || !sRes.ok) {
+        throw new Error(`unified_material_specs: ${sRes ? await sRes.text() : 'no response'}`);
+      }
+    }
+
+    // 5. Upsert aliases
+    const aliasRows = allAliases.map(edgeAliasToRow);
+    if (aliasRows.length > 0) {
+      const aRes = await supabaseRestFetch(env, 'unified_material_aliases?on_conflict=alias_code', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(aliasRows),
+      });
+      if (!aRes || !aRes.ok) {
+        throw new Error(`unified_material_aliases: ${aRes ? await aRes.text() : 'no response'}`);
+      }
+    }
+
+    // Verify exact counts
+    const [cCat, cBrand, cMaster, cSpec, cAlias, cNotif, cCustom] = await Promise.all([
+      edgeSupabaseTableCount(env, 'unified_material_categories', 'prefix'),
+      edgeSupabaseTableCount(env, 'unified_material_brands', 'brand_code'),
+      edgeSupabaseTableCount(env, 'unified_materials_master', 'code'),
+      edgeSupabaseTableCount(env, 'unified_material_specs', 'spec_code'),
+      edgeSupabaseTableCount(env, 'unified_material_aliases', 'alias_code'),
+      edgeSupabaseTableCount(env, 'unified_material_notifications', 'id'),
+      edgeSupabaseTableCount(env, 'member_material_customizations', 'id'),
+    ]);
+
+    return jsonResponse({
+      success: true,
+      ok: true,
+      tablesReady: true,
+      tablesMissing: [],
+      verifiedCounts: {
+        categories: cCat.count,
+        brands: cBrand.count,
+        masters: cMaster.count,
+        specs: cSpec.count,
+        aliases: cAlias.count,
+        notifications: cNotif.count,
+        memberCustomizations: cCustom.count,
+      },
+      syncedAt,
+    });
+  } catch (err: any) {
+    return jsonResponse(
+      {
+        success: false,
+        ok: false,
+        tablesReady: true,
+        tablesMissing: [],
+        error: err?.message || 'تعذر إتمام المزامنة مع قاعدة البيانات',
+        syncedAt,
+      },
+      500
+    );
+  }
+}
+
+async function handleEdgeRecalculateUnifiedMarketPrices(
+  request: Request,
+  env: CloudflareEnv
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email)) {
+    return jsonResponse({ success: false, error: 'صلاحية السوبر أدمن مطلوبة' }, 403);
+  }
+
+  const body: any = await request.json().catch(() => ({}));
+  const minObservations = Math.max(2, Number(body?.minObservations || 2));
+  const ranAt = new Date().toISOString();
+
+  const [customQ, pricingIdxQ, hasPricingCols] = await Promise.all([
+    edgeSupabaseSelectRows(env, 'member_material_customizations?select=*&limit=5000'),
+    edgeSupabaseSelectRows(env, 'unified_market_pricing_index?select=*&limit=2000'),
+    edgeHasNativePricingCols(env),
+  ]);
+
+  const customizations = customQ.ok ? customQ.rows.map(edgeRowToCustom) : [];
+  const existingGlobalMap = new Map<string, Record<string, any>>();
+  for (const pr of pricingIdxQ.rows) {
+    const code = String(pr.master_code || '').toUpperCase();
+    if (code && pr.bridge_overrides && typeof pr.bridge_overrides === 'object') {
+      existingGlobalMap.set(code, pr.bridge_overrides);
+    }
+  }
+
+  const baseObsByMaster = new Map<string, Map<string, number>>();
+  const brandObsByMaster = new Map<string, Map<string, Map<string, number>>>();
+  let totalObservationsScanned = 0;
+
+  for (const c of customizations) {
+    if (c.memberId === EDGE_GLOBAL_PRICING_MEMBER_ID) continue;
+    const code = String(c.masterCode || '').toUpperCase();
+    const memberKey = `${c.memberRole}:${c.memberId}`;
+    const ov = c.bridgeOverrides || {};
+
+    const pBase = edgeSanitizePositivePrice((ov as any).personalBasePrice);
+    if (pBase !== undefined) {
+      totalObservationsScanned += 1;
+      if (!baseObsByMaster.has(code)) baseObsByMaster.set(code, new Map());
+      baseObsByMaster.get(code)!.set(memberKey, pBase);
+    }
+
+    const pBrands = edgeSanitizeBrandPricesMap((ov as any).personalBrandPrices);
+    for (const [bName, bPrice] of Object.entries(pBrands)) {
+      totalObservationsScanned += 1;
+      if (!brandObsByMaster.has(code)) brandObsByMaster.set(code, new Map());
+      const perBrand = brandObsByMaster.get(code)!;
+      if (!perBrand.has(bName)) perBrand.set(bName, new Map());
+      perBrand.get(bName)!.set(memberKey, bPrice);
+    }
+  }
+
+  const touchedCodes = new Set<string>([
+    ...Array.from(baseObsByMaster.keys()),
+    ...Array.from(brandObsByMaster.keys()),
+  ]);
+
+  let updatedMastersCount = 0;
+  let updatedBrandsCount = 0;
+  const pricingUpserts: any[] = [];
+
+  for (const code of touchedCodes) {
+    const prev = existingGlobalMap.get(code) || {};
+    let nextBase = edgeSanitizePositivePrice(prev.marketBasePrice);
+    const nextBrands: Record<string, number> = { ...edgeSanitizeBrandPricesMap(prev.brandPrices) };
+    let changed = false;
+
+    const baseValues = Array.from(baseObsByMaster.get(code)?.values() || []);
+    if (baseValues.length >= minObservations) {
+      const avg = computeTrimmedMarketAverage(baseValues);
+      if (avg !== null) {
+        nextBase = avg;
+        changed = true;
+      }
+    }
+
+    const brandMap = brandObsByMaster.get(code);
+    if (brandMap) {
+      for (const [bName, obsMap] of brandMap.entries()) {
+        const vals = Array.from(obsMap.values());
+        if (vals.length >= minObservations) {
+          const avg = computeTrimmedMarketAverage(vals);
+          if (avg !== null) {
+            nextBrands[bName] = avg;
+            updatedBrandsCount += 1;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    if (changed) {
+      updatedMastersCount += 1;
+      const bridgeOverrides = {
+        ...prev,
+        ...(nextBase !== undefined ? { marketBasePrice: nextBase } : {}),
+        brandPrices: nextBrands,
+        priceSource: 'auto_average',
+        priceLastUpdatedAt: ranAt,
+      };
+      pricingUpserts.push({
+        master_code: code,
+        bridge_overrides: bridgeOverrides,
+        updated_at: ranAt,
+      });
+
+      if (hasPricingCols) {
+        await supabaseRestFetch(env, `unified_materials_master?code=eq.${encodeURIComponent(code)}`, {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify({
+            ...(nextBase !== undefined ? { market_base_price: nextBase } : {}),
+            brand_prices: nextBrands,
+            price_source: 'auto_average',
+            price_last_updated_at: ranAt,
+            price_observations_count: baseValues.length,
+            updated_at: ranAt,
+          }),
+        });
+      }
+    }
+  }
+
+  if (pricingUpserts.length > 0 && pricingIdxQ.ok) {
+    await supabaseRestFetch(env, 'unified_market_pricing_index?on_conflict=master_code', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(pricingUpserts),
+    });
+  }
+
+  return jsonResponse({
+    success: true,
+    updatedMastersCount,
+    updatedBrandsCount,
+    totalObservationsScanned,
+    ranAt,
+  });
+}
+
+async function handleEdgeCreateUnifiedMaster(request: Request, env: CloudflareEnv): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user) return jsonResponse({ success: false, error: 'يجب تسجيل الدخول أولاً' }, 401);
+  const isSuperAdmin = SUPER_ADMIN_EMAILS.has(user.email);
+
+  const body: any = await request.json().catch(() => ({}));
+  const prefix = String(body?.prefix || 'TH').toUpperCase() as UnifiedCategoryPrefix;
+  const canonicalName = String(body?.canonicalName || '').trim();
+  if (!canonicalName) {
+    return jsonResponse({ success: false, error: 'اسم الخامة مطلوب' }, 400);
+  }
+
+  const [mastersQ, specsQ, hasPricingCols] = await Promise.all([
+    edgeSupabaseSelectRows(env, 'unified_materials_master?select=code,prefix,seq_num,canonical_name&limit=2000'),
+    edgeSupabaseSelectRows(env, 'unified_material_specs?select=spec_code,master_code,spec_index&limit=2000'),
+    edgeHasNativePricingCols(env),
+  ]);
+
+  const existingMasters = mastersQ.rows.map(edgeRowToMaster);
+  const { code, seqNum } = generateNextMasterCode(prefix, [...SEEDED_UNIFIED_MASTERS, ...existingMasters], {});
+
+  const now = new Date().toISOString();
+  const masterBase = edgeSanitizePositivePrice(body?.marketBasePrice);
+  const brandPrices = edgeSanitizeBrandPricesMap(body?.brandPrices);
+  const master: UnifiedMaterialMaster = edgeHydrateMasterPricing({
+    code,
+    prefix,
+    seqNum,
+    canonicalName,
+    unitChain: body?.unitChain || 'ل1',
+    bridgeFields: Array.isArray(body?.bridgeFields) ? body.bridgeFields : [],
+    specFields: Array.isArray(body?.specFields) ? body.specFields : [],
+    artistAliases: Array.isArray(body?.artistAliases) ? body.artistAliases : [],
+    supplierAliases: Array.isArray(body?.supplierAliases) ? body.supplierAliases : [],
+    defaultBrands: Array.isArray(body?.defaultBrands) ? body.defaultBrands : [],
+    workshopTags: Array.isArray(body?.workshopTags) ? body.workshopTags : [],
+    safetyNote: body?.safetyNote || undefined,
+    marketBasePrice: masterBase,
+    brandPrices: Object.keys(brandPrices).length > 0 ? brandPrices : undefined,
+    priceSource: isSuperAdmin && masterBase ? 'super_admin' : 'seeded_market',
+    priceLastUpdatedAt: masterBase ? now : undefined,
+    status: 'active',
+    reviewStatus: isSuperAdmin ? 'approved' : 'new',
+    createdByRole: isSuperAdmin ? 'super_admin' : body?.actorRole === 'supplier' ? 'supplier' : 'artisan',
+    createdById: String(body?.actorId || user.id),
+    createdByName: String(body?.actorName || user.email),
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const mRes = await supabaseRestFetch(env, 'unified_materials_master?on_conflict=code', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify(edgeMasterToRow(master, hasPricingCols)),
+  });
+  if (!mRes || !mRes.ok) {
+    return jsonResponse({ success: false, error: 'تعذر حفظ الخامة الموحدة في Supabase' }, 500);
+  }
+
+  const createdSpecs: UnifiedMaterialSpec[] = [];
+  const thicknesses: number[] = Array.isArray(body?.availableThicknessesMm)
+    ? body.availableThicknessesMm.map((n: any) => Number(n)).filter((n: number) => Number.isFinite(n) && n > 0)
+    : [];
+  const existingSpecs = specsQ.rows.map(edgeRowToSpec);
+
+  if (thicknesses.length > 0) {
+    for (const mm of thicknesses) {
+      const nextS = generateNextSpecCode(code, [...existingSpecs, ...createdSpecs]);
+      const spec: UnifiedMaterialSpec = {
+        specCode: nextS.specCode,
+        masterCode: code,
+        specIndex: nextS.specIndex,
+        label: `سمك ${mm} مم`,
+        thicknessMm: mm,
+        bridgeValues: {},
+        status: 'active',
+        reviewStatus: isSuperAdmin ? 'approved' : 'new',
+        createdByRole: master.createdByRole,
+        createdById: master.createdById,
+        createdByName: master.createdByName,
+        createdAt: now,
+      };
+      createdSpecs.push(spec);
+    }
+  } else if (body?.initialSpecLabel) {
+    const nextS = generateNextSpecCode(code, existingSpecs);
+    createdSpecs.push({
+      specCode: nextS.specCode,
+      masterCode: code,
+      specIndex: nextS.specIndex,
+      label: String(body.initialSpecLabel).trim(),
+      thicknessMm: body?.initialSpecThicknessMm ? Number(body.initialSpecThicknessMm) : undefined,
+      origin: body?.initialSpecOrigin || undefined,
+      bridgeValues: body?.initialBridgeValues || {},
+      status: 'active',
+      reviewStatus: isSuperAdmin ? 'approved' : 'new',
+      createdByRole: master.createdByRole,
+      createdById: master.createdById,
+      createdByName: master.createdByName,
+      createdAt: now,
+    });
+  }
+
+  if (createdSpecs.length > 0) {
+    await supabaseRestFetch(env, 'unified_material_specs?on_conflict=spec_code', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(createdSpecs.map(edgeSpecToRow)),
+    });
+  }
+
+  let notification: UnifiedMaterialNotification | null = null;
+  if (!isSuperAdmin) {
+    notification = {
+      id: `umn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      eventType: 'new_master',
+      targetCode: code,
+      targetName: canonicalName,
+      actorRole: body?.actorRole === 'supplier' ? 'supplier' : 'artisan',
+      actorId: String(body?.actorId || user.id),
+      actorName: String(body?.actorName || user.email),
+      reason: 'خامة جديدة مضافة من عضو',
+      payload: { code, canonicalName, prefix },
+      status: 'pending',
+      createdAt: now,
+    };
+    await supabaseRestFetch(env, 'unified_material_notifications?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        id: notification.id,
+        event_type: notification.eventType,
+        target_code: notification.targetCode,
+        target_name: notification.targetName,
+        actor_role: notification.actorRole,
+        actor_id: notification.actorId,
+        actor_name: notification.actorName,
+        reason: notification.reason,
+        payload: notification.payload,
+        status: notification.status,
+        created_at: notification.createdAt,
+      }),
+    });
+  }
+
+  return jsonResponse({
+    success: true,
+    master,
+    spec: createdSpecs[0] || null,
+    specs: createdSpecs,
+    notification,
+  });
+}
+
+async function handleEdgeCreateUnifiedSpec(request: Request, env: CloudflareEnv): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user) return jsonResponse({ success: false, error: 'يجب تسجيل الدخول أولاً' }, 401);
+  const isSuperAdmin = SUPER_ADMIN_EMAILS.has(user.email);
+
+  const body: any = await request.json().catch(() => ({}));
+  const masterCode = String(body?.masterCode || '').trim().toUpperCase();
+  const label = String(body?.label || '').trim();
+  if (!masterCode || !label) {
+    return jsonResponse({ success: false, error: 'كود الصنف الأم ووصف المواصفة مطلوبان' }, 400);
+  }
+
+  const specsQ = await edgeSupabaseSelectRows(
+    env,
+    `unified_material_specs?select=spec_code,master_code,spec_index&master_code=eq.${encodeURIComponent(masterCode)}&limit=500`
+  );
+  const { specCode, specIndex } = generateNextSpecCode(masterCode, specsQ.rows.map(edgeRowToSpec));
+  const spec: UnifiedMaterialSpec = {
+    specCode,
+    masterCode,
+    specIndex,
+    label,
+    thicknessMm: body?.thicknessMm ? Number(body.thicknessMm) : undefined,
+    plies: body?.plies ? Number(body.plies) : undefined,
+    sizeLabel: body?.sizeLabel || undefined,
+    color: body?.color || undefined,
+    origin: body?.origin || undefined,
+    bridgeValues: body?.bridgeValues || {},
+    status: 'active',
+    reviewStatus: isSuperAdmin ? 'approved' : 'new',
+    createdByRole: isSuperAdmin ? 'super_admin' : body?.actorRole === 'supplier' ? 'supplier' : 'artisan',
+    createdById: String(body?.actorId || user.id),
+    createdByName: String(body?.actorName || user.email),
+    createdAt: new Date().toISOString(),
+  };
+
+  const sRes = await supabaseRestFetch(env, 'unified_material_specs?on_conflict=spec_code', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify(edgeSpecToRow(spec)),
+  });
+  if (!sRes || !sRes.ok) {
+    return jsonResponse({ success: false, error: 'تعذر حفظ المواصفة في Supabase' }, 500);
+  }
+
+  return jsonResponse({ success: true, spec });
+}
+
+async function handleEdgeCreateUnifiedAlias(request: Request, env: CloudflareEnv): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user) return jsonResponse({ success: false, error: 'يجب تسجيل الدخول أولاً' }, 401);
+  const isSuperAdmin = SUPER_ADMIN_EMAILS.has(user.email);
+
+  const body: any = await request.json().catch(() => ({}));
+  const targetCode = String(body?.targetCode || '').trim().toUpperCase();
+  const aliasName = String(body?.aliasName || '').trim();
+  if (!targetCode || !aliasName) {
+    return jsonResponse({ success: false, error: 'كود الخامة والاسم الدارج مطلوبان' }, 400);
+  }
+
+  const aliasesQ = await edgeSupabaseSelectRows(env, 'unified_material_aliases?select=alias_code&limit=2000');
+  const aliasCode = generateNextAliasCode([...SEEDED_UNIFIED_ALIASES, ...aliasesQ.rows.map(edgeRowToAlias)]);
+  const alias: UnifiedMaterialAlias = {
+    aliasCode,
+    targetCode,
+    aliasName,
+    aliasType: body?.aliasType || 'common',
+    contextHint: body?.contextHint || undefined,
+    isAmbiguous: Boolean(body?.isAmbiguous),
+    createdByRole: isSuperAdmin ? 'super_admin' : body?.actorRole === 'supplier' ? 'supplier' : 'artisan',
+    createdById: String(body?.actorId || user.id),
+  };
+
+  const aRes = await supabaseRestFetch(env, 'unified_material_aliases?on_conflict=alias_code', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify(edgeAliasToRow(alias)),
+  });
+  if (!aRes || !aRes.ok) {
+    return jsonResponse({ success: false, error: 'تعذر حفظ الاسم الدارج في Supabase' }, 500);
+  }
+
+  return jsonResponse({ success: true, alias });
+}
+
+async function handleEdgeCreateUnifiedBrand(request: Request, env: CloudflareEnv): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user) return jsonResponse({ success: false, error: 'يجب تسجيل الدخول أولاً' }, 401);
+
+  const body: any = await request.json().catch(() => ({}));
+  const brandName = String(body?.brandName || '').trim();
+  if (!brandName) {
+    return jsonResponse({ success: false, error: 'اسم الماركة مطلوب' }, 400);
+  }
+
+  const brandsQ = await edgeSupabaseSelectRows(env, 'unified_material_brands?select=brand_code,brand_name&limit=1000');
+  const existing = [...SEEDED_BRANDS, ...brandsQ.rows.map(edgeRowToBrand)];
+  const duplicate = existing.find((b) => b.brandName.trim().toLowerCase() === brandName.toLowerCase());
+  if (duplicate) {
+    return jsonResponse({ success: true, brand: duplicate });
+  }
+
+  const brandCode = generateNextBrandCode(existing);
+  const brand: UnifiedBrandRecord = {
+    brandCode,
+    brandName,
+    categoryHint: String(body?.categoryHint || '').trim(),
+    needsReview: false,
+    status: 'active',
+  };
+
+  const bRes = await supabaseRestFetch(env, 'unified_material_brands?on_conflict=brand_code', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify(edgeBrandToRow(brand)),
+  });
+  if (!bRes || !bRes.ok) {
+    return jsonResponse({ success: false, error: 'تعذر حفظ الماركة في Supabase' }, 500);
+  }
+
+  return jsonResponse({ success: true, brand });
+}
+
+async function handleEdgePatchUnifiedMaster(
+  request: Request,
+  env: CloudflareEnv,
+  rawCode: string
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user) return jsonResponse({ success: false, error: 'يجب تسجيل الدخول أولاً' }, 401);
+  const isSuperAdmin = SUPER_ADMIN_EMAILS.has(user.email);
+  const code = rawCode.toUpperCase();
+  const body: any = await request.json().catch(() => ({}));
+  const action = String(body?.action || 'update');
+  const now = new Date().toISOString();
+
+  if (isSuperAdmin) {
+    const patch: Record<string, any> = { updated_at: now };
+    if (action === 'archive') {
+      patch.status = 'archived';
+      patch.archive_reason = String(body?.reason || '').trim();
+    } else if (action === 'restore') {
+      patch.status = 'active';
+      patch.archive_reason = '';
+    } else if (action === 'delete_unused') {
+      patch.status = 'reserved_deleted';
+      patch.archive_reason = String(body?.reason || '').trim();
+    } else if (action === 'approve') {
+      patch.review_status = 'approved';
+    } else {
+      if (body?.canonicalName) patch.canonical_name = String(body.canonicalName).trim();
+      if (body?.unitChain) patch.unit_chain = body.unitChain;
+      if (Array.isArray(body?.bridgeFields)) patch.bridge_fields = body.bridgeFields;
+      if (Array.isArray(body?.artistAliases)) patch.artist_aliases = body.artistAliases;
+      if (Array.isArray(body?.supplierAliases)) patch.supplier_aliases = body.supplierAliases;
+      if (Array.isArray(body?.workshopTags)) patch.workshop_tags = body.workshopTags;
+      if (typeof body?.safetyNote === 'string') patch.safety_note = body.safetyNote;
+    }
+
+    const marketBase = edgeSanitizePositivePrice(body?.marketBasePrice);
+    const brandPrices = body?.brandPrices ? edgeSanitizeBrandPricesMap(body.brandPrices) : undefined;
+    const hasPricingCols = await edgeHasNativePricingCols(env);
+    if (hasPricingCols && (marketBase !== undefined || brandPrices)) {
+      if (marketBase !== undefined) patch.market_base_price = marketBase;
+      if (brandPrices) patch.brand_prices = brandPrices;
+      patch.price_source = 'super_admin';
+      patch.price_last_updated_at = now;
+    }
+
+    const res = await supabaseRestFetch(env, `unified_materials_master?code=eq.${encodeURIComponent(code)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(patch),
+    });
+    if (!res || !res.ok) {
+      return jsonResponse({ success: false, error: 'تعذر تحديث الخامة في Supabase' }, 500);
+    }
+
+    if (marketBase !== undefined || brandPrices) {
+      await supabaseRestFetch(env, 'unified_market_pricing_index?on_conflict=master_code', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          master_code: code,
+          bridge_overrides: {
+            ...(marketBase !== undefined ? { marketBasePrice: marketBase } : {}),
+            ...(brandPrices ? { brandPrices } : {}),
+            priceSource: 'super_admin',
+            priceLastUpdatedAt: now,
+          },
+          updated_at: now,
+        }),
+      }).catch(() => {});
+    }
+
+    return jsonResponse({ success: true, scope: 'global' });
+  }
+
+  // Member-local customization
+  const memberRole = body?.actorRole === 'supplier' ? 'supplier' : 'artisan';
+  const memberId = String(body?.actorId || user.id);
+  const cRes = await supabaseRestFetch(
+    env,
+    'member_material_customizations?on_conflict=member_role,member_id,master_code,spec_code',
+    {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        member_role: memberRole,
+        member_id: memberId,
+        master_code: code,
+        spec_code: '',
+        custom_name: body?.canonicalName || '',
+        is_hidden: false,
+        hide_reason: '',
+        bridge_overrides: {
+          ...(body?.marketBasePrice ? { personalBasePrice: Number(body.marketBasePrice) } : {}),
+          ...(body?.brandPrices ? { personalBrandPrices: edgeSanitizeBrandPricesMap(body.brandPrices) } : {}),
+        },
+        updated_at: now,
+      }),
+    }
+  );
+  if (!cRes || !cRes.ok) {
+    return jsonResponse({ success: false, error: 'تعذر حفظ تخصيص الخامة' }, 500);
+  }
+  return jsonResponse({ success: true, scope: 'member_only' });
+}
+
+async function handleEdgeContributeUnifiedMaster(
+  request: Request,
+  env: CloudflareEnv,
+  rawCode: string
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user) return jsonResponse({ success: false, error: 'يجب تسجيل الدخول أولاً' }, 401);
+  const code = rawCode.toUpperCase();
+  const body: any = await request.json().catch(() => ({}));
+  const now = new Date().toISOString();
+
+  const masterQ = await edgeSupabaseSelectRows(
+    env,
+    `unified_materials_master?select=*&code=eq.${encodeURIComponent(code)}&limit=1`
+  );
+  if (!masterQ.ok || masterQ.rows.length === 0) {
+    return jsonResponse({ success: false, error: 'لم يتم العثور على الخامة المطلوبة' }, 404);
+  }
+  const master = edgeRowToMaster(masterQ.rows[0]);
+
+  const addedAliases: string[] = [];
+  if (Array.isArray(body?.newAliases)) {
+    for (const a of body.newAliases) {
+      const clean = String(a || '').trim();
+      if (clean && !master.artistAliases.includes(clean)) {
+        master.artistAliases.push(clean);
+        addedAliases.push(clean);
+      }
+    }
+  }
+
+  const addedBrands: UnifiedBrandRecord[] = [];
+  if (Array.isArray(body?.newBrands)) {
+    const brandsQ = await edgeSupabaseSelectRows(env, 'unified_material_brands?select=brand_code,brand_name&limit=1000');
+    const existingBrands = [...SEEDED_BRANDS, ...brandsQ.rows.map(edgeRowToBrand)];
+    for (const b of body.newBrands) {
+      const clean = String(b || '').trim();
+      if (!clean) continue;
+      if (!master.defaultBrands.includes(clean)) master.defaultBrands.push(clean);
+      if (!existingBrands.some((eb) => eb.brandName.trim().toLowerCase() === clean.toLowerCase())) {
+        const brandCode = generateNextBrandCode([...existingBrands, ...addedBrands]);
+        const rec: UnifiedBrandRecord = {
+          brandCode,
+          brandName: clean,
+          categoryHint: master.prefix,
+          needsReview: false,
+          status: 'active',
+        };
+        addedBrands.push(rec);
+      }
+    }
+    if (addedBrands.length > 0) {
+      await supabaseRestFetch(env, 'unified_material_brands?on_conflict=brand_code', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(addedBrands.map(edgeBrandToRow)),
+      });
+    }
+  }
+
+  if (addedAliases.length > 0 || addedBrands.length > 0) {
+    await supabaseRestFetch(env, `unified_materials_master?code=eq.${encodeURIComponent(code)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        artist_aliases: master.artistAliases,
+        default_brands: master.defaultBrands,
+        updated_at: now,
+      }),
+    });
+  }
+
+  // Record member personal price observation safely
+  const personalBasePrice = edgeSanitizePositivePrice(body?.personalBasePrice);
+  const personalBrandPrices = edgeSanitizeBrandPricesMap(body?.personalBrandPrices);
+  if (personalBasePrice !== undefined || Object.keys(personalBrandPrices).length > 0) {
+    const memberRole = body?.actorRole === 'supplier' ? 'supplier' : 'artisan';
+    const memberId = String(body?.actorId || user.id);
+    await supabaseRestFetch(
+      env,
+      'member_material_customizations?on_conflict=member_role,member_id,master_code,spec_code',
+      {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          member_role: memberRole,
+          member_id: memberId,
+          master_code: code,
+          spec_code: '',
+          custom_name: '',
+          is_hidden: false,
+          hide_reason: '',
+          bridge_overrides: {
+            ...(personalBasePrice !== undefined ? { personalBasePrice } : {}),
+            ...(Object.keys(personalBrandPrices).length > 0 ? { personalBrandPrices } : {}),
+            updatedAt: now,
+          },
+          updated_at: now,
+        }),
+      }
+    );
+  }
+
+  let notification: UnifiedMaterialNotification | null = null;
+  if (body?.suggestionNote && String(body.suggestionNote).trim()) {
+    const notifObj: UnifiedMaterialNotification = {
+      id: `umn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      eventType: 'member_edit_proposal',
+      targetCode: code,
+      targetName: master.canonicalName,
+      actorRole: body?.actorRole === 'supplier' ? 'supplier' : 'artisan',
+      actorId: String(body?.actorId || user.id),
+      actorName: String(body?.actorName || user.email),
+      reason: String(body.suggestionNote).trim(),
+      payload: { addedAliases, personalBasePrice, personalBrandPrices },
+      status: 'pending',
+      createdAt: now,
+    };
+    notification = notifObj;
+    await supabaseRestFetch(env, 'unified_material_notifications?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        id: notifObj.id,
+        event_type: notifObj.eventType,
+        target_code: notifObj.targetCode,
+        target_name: notifObj.targetName,
+        actor_role: notifObj.actorRole,
+        actor_id: notifObj.actorId,
+        actor_name: notifObj.actorName,
+        reason: notifObj.reason,
+        payload: notifObj.payload,
+        status: notifObj.status,
+        created_at: notifObj.createdAt,
+      }),
+    });
+  }
+
+  return jsonResponse({
+    success: true,
+    master,
+    addedAliases,
+    addedBrands,
+    submittedBasePrice: personalBasePrice,
+    submittedBrandPrices: Object.keys(personalBrandPrices).length > 0 ? personalBrandPrices : undefined,
+    notification,
+    supabaseSynced: true,
+  });
+}
+
+async function handleEdgeResolveUnifiedNotification(
+  request: Request,
+  env: CloudflareEnv,
+  notifId: string
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email)) {
+    return jsonResponse({ success: false, error: 'صلاحية السوبر أدمن مطلوبة' }, 403);
+  }
+
+  const body: any = await request.json().catch(() => ({}));
+  const decision = String(body?.decision || 'dismiss');
+  const now = new Date().toISOString();
+
+  const notifQ = await edgeSupabaseSelectRows(
+    env,
+    `unified_material_notifications?select=*&id=eq.${encodeURIComponent(notifId)}&limit=1`
+  );
+  const existing = notifQ.rows[0] ? edgeRowToNotif(notifQ.rows[0]) : null;
+  const statusMap: Record<string, string> = {
+    accept_global: 'accepted_global',
+    keep_local: 'kept_local',
+    archive: 'archived',
+    dismiss: 'dismissed',
+  };
+  const nextStatus = statusMap[decision] || 'dismissed';
+
+  await supabaseRestFetch(env, `unified_material_notifications?id=eq.${encodeURIComponent(notifId)}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({
+      status: nextStatus,
+      resolved_by: user.email,
+      resolved_at: now,
+    }),
+  });
+
+  if (existing?.targetCode) {
+    if (decision === 'accept_global') {
+      await supabaseRestFetch(
+        env,
+        `unified_materials_master?code=eq.${encodeURIComponent(existing.targetCode)}`,
+        {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify({ review_status: 'approved', updated_at: now }),
+        }
+      );
+    } else if (decision === 'archive') {
+      await supabaseRestFetch(
+        env,
+        `unified_materials_master?code=eq.${encodeURIComponent(existing.targetCode)}`,
+        {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify({ status: 'archived', updated_at: now }),
+        }
+      );
+    }
+  }
+
+  return jsonResponse({
+    success: true,
+    notification: existing
+      ? { ...existing, status: nextStatus as any, resolvedBy: user.email, resolvedAt: now }
+      : { id: notifId, status: nextStatus },
+  });
+}
+

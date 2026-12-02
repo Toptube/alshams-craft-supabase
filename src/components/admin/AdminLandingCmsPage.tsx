@@ -29,9 +29,6 @@ import {
   CheckCircle2,
   Layers,
   Copy,
-  CloudUpload,
-  Bell,
-  Loader2,
 } from 'lucide-react';
 import {
   LandingCmsConfig,
@@ -60,8 +57,6 @@ import { playSuccessSound, playErrorSound } from '../../lib/sounds';
 import { archiveReplacedImage } from '../../services/imageRollbackService';
 import { ImageRollbackBar } from '../common/ImageRollbackBar';
 import { AlShamsBrandLogo } from '../brand/BrandAssets';
-import { authedFetch } from '../../lib/apiClient';
-import { sendServerTestPush, subscribeToWebPush } from '../../lib/pushNotifications';
 
 export type CmsSectionTab =
   | 'design_injector'
@@ -177,91 +172,7 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
   const [processingSlot, setProcessingSlot] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<Record<string, string>>({});
   const [brokenAssetPreviews, setBrokenAssetPreviews] = useState<Record<string, boolean>>({});
-  const [migratingMedia, setMigratingMedia] = useState<boolean>(false);
-  const [migrationNote, setMigrationNote] = useState<string | null>(null);
-  const [testingPush, setTestingPush] = useState<boolean>(false);
-  const [pushTestNote, setPushTestNote] = useState<string | null>(null);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
-
-  const handleRunStorageMigration = async () => {
-    if (migratingMedia) return;
-    setMigratingMedia(true);
-    setMigrationNote('جاري فحص وترحيل الصور الحالية إلى Supabase Storage (alshams-media)...');
-    let totalMoved = 0;
-    try {
-      for (let round = 0; round < 30; round++) {
-        const res = await authedFetch('/api/admin/storage/migrate-existing', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ batchSize: 12 }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.ok) {
-          setMigrationNote(data?.error || 'تعذر تشغيل الترحيل — تأكد من رفع التحديث الأخير على Cloudflare Workers.');
-          return;
-        }
-        const movedNow = Number(data.migratedCount || 0);
-        totalMoved += movedNow;
-        const remaining = Number(data.remainingEstimate || 0);
-        if (movedNow === 0 || remaining === 0) {
-          playSuccessSound();
-          setMigrationNote(
-            totalMoved > 0
-              ? `تم ترحيل ${totalMoved} صورة بنجاح إلى حاوية alshams-media وأصبحت قاعدة البيانات خفيفة بالكامل.`
-              : 'كل الصور الحالية موجودة بالفعل على حاوية alshams-media ولا توجد صور قديمة تحتاج ترحيل.'
-          );
-          return;
-        }
-        setMigrationNote(`تم ترحيل ${totalMoved} صورة حتى الآن... جاري استكمال الباقي (${remaining} متبقي).`);
-      }
-      setMigrationNote(`تم ترحيل ${totalMoved} صورة — يمكنك الضغط مرة أخرى لاستكمال باقي الدفعات.`);
-    } catch {
-      setMigrationNote('حدث خطأ اتصال أثناء الترحيل، يرجى المحاولة مرة أخرى.');
-    } finally {
-      setMigratingMedia(false);
-    }
-  };
-
-  const handleVerifyMobileOrderPush = async () => {
-    if (testingPush) return;
-    setTestingPush(true);
-    setPushTestNote(null);
-    try {
-      const isIos =
-        typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent || '');
-      const isStandalone =
-        typeof window !== 'undefined' &&
-        (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true);
-
-      if (isIos && !isStandalone) {
-        setPushTestNote(
-          'على الآيفون: افتح المنظومة من سفاري واضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية»، وافتحها من الأيقونة لتصلك الإشعارات الفورية.'
-        );
-        return;
-      }
-
-      if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
-        const perm = await Notification.requestPermission();
-        if (perm !== 'granted') {
-          setPushTestNote('يرجى السماح بالإشعارات من إعدادات المتصفح أولاً لتصلك تنبيهات الأوردرات.');
-          return;
-        }
-      }
-
-      await subscribeToWebPush({ isSuperAdmin: true });
-      const sent = await sendServerTestPush({ isSuperAdmin: true });
-      if (sent) {
-        playSuccessSound();
-        setPushTestNote('تم إرسال إشعار أوردر تجريبي فعلي لجهازك الآن — جرب قفل الشاشة وتأكد من وصول الصوت والاهتزاز.');
-      } else {
-        setPushTestNote('تعذر إرسال الإشعار التجريبي — تأكد من تثبيت التطبيق والسماح بالإشعارات على هذا الجهاز.');
-      }
-    } catch {
-      setPushTestNote('تعذر فحص الإشعارات حالياً، يرجى المحاولة مرة أخرى.');
-    } finally {
-      setTestingPush(false);
-    }
-  };
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -521,57 +432,6 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
 
   const renderBrandAssetsGrid = () => (
     <div className="space-y-4">
-      {/* أدوات سريعة: ترحيل الصور القديمة لحاوية alshams-media + تجربة إشعار الأوردرات */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-[#EFE9DC] dark:bg-[#132040] border border-emerald-500/35 p-3.5 space-y-2">
-          <div className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
-            <CloudUpload className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-            <span>ترحيل الصور القديمة إلى حاوية alshams-media</span>
-          </div>
-          <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
-            نقل جميع صور المنتجات والشعارات والملفات الشخصية تلقائياً إلى التخزين السحابي السريع.
-          </p>
-          <button
-            type="button"
-            onClick={handleRunStorageMigration}
-            disabled={migratingMedia}
-            className="w-full py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
-          >
-            {migratingMedia ? <Loader2 className="w-4 h-4 animate-spin" /> : <CloudUpload className="w-4 h-4" />}
-            <span>{migratingMedia ? 'جاري الترحيل...' : 'بدء ترحيل الصور الآن'}</span>
-          </button>
-          {migrationNote && (
-            <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 bg-white/75 dark:bg-[#0B1328] p-2 rounded-xl border border-emerald-300/60 dark:border-emerald-800/60">
-              {migrationNote}
-            </p>
-          )}
-        </div>
-
-        <div className="rounded-2xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#EA580C]/35 p-3.5 space-y-2">
-          <div className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
-            <Bell className="w-4 h-4 text-[#EA580C] shrink-0" />
-            <span>اختبار إشعار الأوردرات الفوري (أندرويد وآيفون)</span>
-          </div>
-          <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
-            إرسال تنبيه أوردر تجريبي حقيقي لهذا الجهاز للتأكد من وصول الصوت والاهتزاز فورياً.
-          </p>
-          <button
-            type="button"
-            onClick={handleVerifyMobileOrderPush}
-            disabled={testingPush}
-            className="w-full py-2 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
-          >
-            {testingPush ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bell className="w-4 h-4" />}
-            <span>{testingPush ? 'جاري الإرسال...' : 'إرسال إشعار أوردر تجريبي لموبايلي'}</span>
-          </button>
-          {pushTestNote && (
-            <p className="text-[11px] font-bold text-[#9A3412] dark:text-amber-300 bg-white/75 dark:bg-[#0B1328] p-2 rounded-xl border border-amber-300/60 dark:border-amber-800/60">
-              {pushTestNote}
-            </p>
-          )}
-        </div>
-      </div>
-
       <div className="rounded-2xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
           <h4 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-2">

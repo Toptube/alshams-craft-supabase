@@ -47,6 +47,7 @@ interface SidebarDrawerProps {
   onOpenCraftsSelector: () => void;
   onOpenUserGuide: (sectionId?: string) => void;
   onOpenCloudMigration: () => void;
+  onOpenSyncCenter?: () => void;
   onOpenSupport?: () => void;
   onStartTour?: () => void;
   onOpenPermissionsModal?: () => void;
@@ -86,6 +87,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onOpenProfileSettings,
   onOpenUserGuide,
   onOpenCloudMigration,
+  onOpenSyncCenter,
   onOpenSupport,
   onStartTour,
   onLogout,
@@ -575,6 +577,24 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             </button>
           )}
 
+          {/* مركز المزامنة والإشعارات الموحد (أيقونة واحدة لمزامنة الصور والخامات والبيانات + تجربة الإشعارات) */}
+          {onOpenSyncCenter && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSyncCenter();
+                onClose();
+              }}
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 text-right transition-colors cursor-pointer bg-emerald-50/90 text-emerald-950 border-emerald-500/40 hover:border-emerald-600 dark:bg-emerald-950/35 dark:text-emerald-200 dark:border-emerald-700/50 dark:hover:border-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CloudUpload className="w-4 h-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                <span className="text-xs font-black truncate">مركز المزامنة والإشعارات</span>
+              </div>
+              <ChevronLeft className="w-4 h-4 shrink-0 opacity-75" />
+            </button>
+          )}
+
 
           {/* مجتمع عيلة الشمساويه في نهاية القائمة */}
           {(isAdmin ||
@@ -654,11 +674,12 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             <button
               type="button"
               onClick={() => {
-                onOpenCloudMigration();
+                if (onOpenSyncCenter) onOpenSyncCenter();
+                else onOpenCloudMigration();
                 onClose();
               }}
-              title="النسخ والرفع السحابي"
-              aria-label="النسخ والرفع السحابي"
+              title="مركز المزامنة والإشعارات"
+              aria-label="مركز المزامنة والإشعارات"
               className="flex-1 min-h-[40px] py-2 rounded-xl bg-[#F7F3EA] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#1D3566] dark:text-[#FBBF24] hover:text-[#EA580C] flex items-center justify-center transition-colors cursor-pointer active:scale-95"
             >
               <CloudUpload className="w-4 h-4" />

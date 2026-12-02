@@ -188,6 +188,11 @@ const CloudMigrationModal = lazy(() =>
     default: m.CloudMigrationModal,
   }))
 );
+const AdminSyncCenterModal = lazy(() =>
+  import('./components/admin/AdminSyncCenterModal').then((m) => ({
+    default: m.AdminSyncCenterModal,
+  }))
+);
 const SupportModal = lazy(() =>
   import('./components/support/SupportModal').then((m) => ({ default: m.SupportModal }))
 );
@@ -823,6 +828,7 @@ export const App: React.FC = () => {
   const [isUserGuideOpen, setIsUserGuideOpen] = useState<boolean>(false);
   const [userGuideSection, setUserGuideSection] = useState<string | undefined>(undefined);
   const [isCloudMigrationOpen, setIsCloudMigrationOpen] = useState<boolean>(false);
+  const [isSyncCenterOpen, setIsSyncCenterOpen] = useState<boolean>(false);
   const [isSupportOpen, setIsSupportOpen] = useState<boolean>(false);
   const [isTourOpen, setIsTourOpen] = useState<boolean>(false);
   const [isExchangeRatesOpen, setIsExchangeRatesOpen] = useState<boolean>(false);
@@ -3410,6 +3416,7 @@ export const App: React.FC = () => {
     isCraftsSelectorOpen ||
     isUserGuideOpen ||
     isCloudMigrationOpen ||
+    isSyncCenterOpen ||
     isSupportOpen ||
     isTourOpen ||
     isExchangeRatesOpen ||
@@ -4526,6 +4533,7 @@ export const App: React.FC = () => {
             setIsUserGuideOpen(true);
           }}
           onOpenCloudMigration={() => setIsCloudMigrationOpen(true)}
+          onOpenSyncCenter={() => setIsSyncCenterOpen(true)}
           onOpenSupport={() => setIsSupportOpen(true)}
           onStartTour={() => setIsTourOpen(true)}
           onOpenPermissionsModal={() => setIsPermissionsModalOpen(true)}
@@ -4653,6 +4661,20 @@ export const App: React.FC = () => {
             flushProductSync(profile.workshopId || profile.id).catch(() => {});
           }}
         />
+      )}
+
+      {/* Unified Sync & Notifications Center Modal */}
+      {isSyncCenterOpen && (
+        <Suspense fallback={null}>
+          <AdminSyncCenterModal
+            isOpen={isSyncCenterOpen}
+            onClose={() => setIsSyncCenterOpen(false)}
+            workshopId={profile.workshopId || profile.id}
+            userEmail={profile.email}
+            isSuperAdmin={isUserAdmin(profile)}
+            onOpenDetailedWorkshopBackup={() => setIsCloudMigrationOpen(true)}
+          />
+        </Suspense>
       )}
 
       {/* Support & Community Modal */}

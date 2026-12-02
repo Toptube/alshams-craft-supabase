@@ -30,13 +30,10 @@ import {
   Code2,
   GraduationCap,
   Rocket,
-  CloudUpload,
   Radar,
   Crown,
   HelpCircle,
   Coins,
-  Bell,
-  Loader2,
   HandHeart,
 } from 'lucide-react';
 import {
@@ -47,8 +44,6 @@ import {
   formatWhatsAppPhone,
 } from './adminTypes';
 import { playSuccessSound } from '../../lib/sounds';
-import { authedFetch } from '../../lib/apiClient';
-import { sendServerTestPush, subscribeToWebPush } from '../../lib/pushNotifications';
 
 interface AdminHomeViewProps {
   workshops: EnrichedWorkshopProfile[];
@@ -95,95 +90,9 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
   onOpenLandingDesignInjector,
   onOpenAboutCmsEditor,
   onOpenThemeStoreGovernance,
-  onSyncUnifiedMaterialsToDb,
-  syncingMaterialsToDb = false,
 }) => {
   const [quickSearch, setQuickSearch] = useState('');
   const [showManageMenu, setShowManageMenu] = useState(false);
-  const [migratingMedia, setMigratingMedia] = useState(false);
-  const [migrationNote, setMigrationNote] = useState<string | null>(null);
-  const [testingPush, setTestingPush] = useState(false);
-  const [pushTestNote, setPushTestNote] = useState<string | null>(null);
-
-  const handleRunStorageMigration = async () => {
-    if (migratingMedia) return;
-    setMigratingMedia(true);
-    setMigrationNote('جاري فحص وترحيل الصور الحالية إلى Supabase Storage...');
-    let totalMoved = 0;
-    try {
-      for (let round = 0; round < 30; round++) {
-        const res = await authedFetch('/api/admin/storage/migrate-existing', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ batchSize: 12 }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.ok) {
-          setMigrationNote(data?.error || 'تعذر تشغيل الترحيل — تأكد من تشغيل كود SQL في Supabase أولاً.');
-          return;
-        }
-        const movedNow = Number(data.migratedCount || 0);
-        totalMoved += movedNow;
-        const remaining = Number(data.remainingEstimate || 0);
-        if (movedNow === 0 || remaining === 0) {
-          playSuccessSound();
-          setMigrationNote(
-            totalMoved > 0
-              ? `تم ترحيل ${totalMoved} صورة بنجاح إلى Supabase Storage (alshams-media) وأصبحت قاعدة البيانات خفيفة بالكامل.`
-              : 'كل الصور الحالية موجودة بالفعل على Supabase Storage ولا توجد صور قديمة تحتاج ترحيل.'
-          );
-          return;
-        }
-        setMigrationNote(`تم ترحيل ${totalMoved} صورة حتى الآن... جاري استكمال الباقي (${remaining} متبقي).`);
-      }
-      setMigrationNote(`تم ترحيل ${totalMoved} صورة — يمكنك الضغط مرة أخرى لاستكمال باقي الدفعات.`);
-    } catch {
-      setMigrationNote('حدث خطأ اتصال أثناء الترحيل، يرجى المحاولة مرة أخرى.');
-    } finally {
-      setMigratingMedia(false);
-    }
-  };
-
-  const handleVerifyMobileOrderPush = async () => {
-    if (testingPush) return;
-    setTestingPush(true);
-    setPushTestNote(null);
-    try {
-      const isIos =
-        typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent || '');
-      const isStandalone =
-        typeof window !== 'undefined' &&
-        (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true);
-
-      if (isIos && !isStandalone) {
-        setPushTestNote(
-          'على الآيفون: افتح المنظومة من سفاري واضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية»، وافتحها من الأيقونة لتصلك الإشعارات الفورية.'
-        );
-        return;
-      }
-
-      if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
-        const perm = await Notification.requestPermission();
-        if (perm !== 'granted') {
-          setPushTestNote('يرجى السماح بالإشعارات من إعدادات المتصفح أولاً لتصلك تنبيهات الأوردرات.');
-          return;
-        }
-      }
-
-      await subscribeToWebPush({ isSuperAdmin: true });
-      const sent = await sendServerTestPush({ isSuperAdmin: true });
-      if (sent) {
-        playSuccessSound();
-        setPushTestNote('تم إرسال إشعار أوردر تجريبي فعلي لجهازك الآن — جرب قفل الشاشة وتأكد من وصول الصوت والاهتزاز.');
-      } else {
-        setPushTestNote('تعذر إرسال الإشعار التجريبي — تأكد من تثبيت التطبيق والسماح بالإشعارات على هذا الجهاز.');
-      }
-    } catch {
-      setPushTestNote('تعذر فحص الإشعارات حالياً، يرجى المحاولة مرة أخرى.');
-    } finally {
-      setTestingPush(false);
-    }
-  };
 
   const matchingWorkshops = useMemo(() => {
     const q = quickSearch.trim().toLowerCase();
@@ -403,49 +312,6 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 space-y-5">
-      {/* شريط الإجراءات الفورية للسوبر أدمن: ترحيل الصور إلى alshams-media + تجربة إشعار الأوردرات */}
-      <section
-        aria-label="تخزين الصور وإشعارات الأوردرات الفورية"
-        className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-3 sm:p-4 space-y-2.5 shadow-xs"
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={handleRunStorageMigration}
-            disabled={migratingMedia}
-            className="w-full py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition shadow-xs"
-          >
-            {migratingMedia ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <CloudUpload className="w-4 h-4 shrink-0" />}
-            <span>{migratingMedia ? 'جاري ترحيل الصور...' : 'بدء ترحيل الصور إلى alshams-media'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleVerifyMobileOrderPush}
-            disabled={testingPush}
-            className="w-full py-2.5 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition shadow-xs"
-          >
-            {testingPush ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Bell className="w-4 h-4 shrink-0" />}
-            <span>{testingPush ? 'جاري إرسال الإشعار...' : 'إرسال إشعار أوردر تجريبي لموبايلي'}</span>
-          </button>
-        </div>
-
-        {(migrationNote || pushTestNote) && (
-          <div className="space-y-1.5">
-            {migrationNote && (
-              <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 bg-white/80 dark:bg-[#0B1328] p-2 rounded-xl border border-emerald-300/60 dark:border-emerald-800/60">
-                {migrationNote}
-              </p>
-            )}
-            {pushTestNote && (
-              <p className="text-[11px] font-bold text-[#9A3412] dark:text-amber-300 bg-white/80 dark:bg-[#0B1328] p-2 rounded-xl border border-amber-300/60 dark:border-amber-800/60">
-                {pushTestNote}
-              </p>
-            )}
-          </div>
-        )}
-      </section>
-
       {/* شبكة أزرار التحكم السريع */}
       <section aria-label="لوحة التحكم السريع">
         <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
@@ -479,43 +345,6 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
                   >
                     <Code2 className="w-3 h-3 shrink-0" />
                     <span>حقن تصميم</span>
-                  </button>
-                </div>
-              );
-            }
-
-            if (card.id === 'unified_materials' && onSyncUnifiedMaterialsToDb) {
-              return (
-                <div
-                  key={card.id}
-                  className="relative rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] dark:hover:border-[#FBBF24] p-2.5 sm:p-4 flex flex-col items-center justify-between gap-2 text-center transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md min-h-[104px] sm:min-h-[126px] group"
-                >
-                  <button
-                    type="button"
-                    onClick={card.onClick}
-                    className="w-full flex flex-col items-center justify-center gap-1.5 sm:gap-2 cursor-pointer focus:outline-none"
-                  >
-                    <div
-                      className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center transition-transform group-hover:scale-105 ${card.circleClass}`}
-                    >
-                      {card.icon}
-                    </div>
-                    <span className="text-[11px] sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] group-hover:text-[#C2410C] dark:group-hover:text-[#FBBF24] leading-tight">
-                      {card.label}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={syncingMaterialsToDb}
-                    onClick={onSyncUnifiedMaterialsToDb}
-                    title="ترحيل ومزامنة جميع جداول الخامات الموحدة مباشرة مع قاعدة بيانات Supabase بضغطة زر"
-                    className="w-full py-1.5 px-1.5 sm:px-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[9.5px] sm:text-[11px] font-black flex items-center justify-center gap-1 shadow-xs transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                  >
-                    <CloudUpload className={`w-3 h-3 shrink-0 ${syncingMaterialsToDb ? 'animate-bounce' : ''}`} />
-                    <span>
-                      {syncingMaterialsToDb ? 'جاري الترحيل...' : 'ترحيل للسحابة'}
-                    </span>
                   </button>
                 </div>
               );
