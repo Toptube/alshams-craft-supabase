@@ -4,6 +4,7 @@ import {
   TYGOS_ARCHITECTURE_INFO,
   TygosLayoutArchitecture,
 } from '../data/tygosThemes64';
+import type { WelcomeOfferPopupConfig } from '../components/common/WelcomeOfferPopupModal';
 
 export type ClassicStorefrontThemeId =
   | 'shams_sand'
@@ -46,6 +47,7 @@ export type StorefrontCategoryLayout =
   | 'brutalist_tabs';
 
 export interface StoreThemeOverrides {
+  paletteId?: string;
   pageBg?: string;
   surfaceBg?: string;
   softBg?: string;
@@ -56,6 +58,12 @@ export interface StoreThemeOverrides {
   accentInk?: string;
   displayFont?: string;
   bodyFont?: string;
+  enDisplayFont?: string;
+  enBodyFont?: string;
+  headingWeight?: number;
+  bodyWeight?: number;
+  headingScale?: number;
+  bodyScale?: number;
   heroLayout?: StorefrontHeroLayout;
   cardLayout?: StorefrontCardLayout;
   categoryLayout?: StorefrontCategoryLayout;
@@ -63,6 +71,14 @@ export interface StoreThemeOverrides {
   cardStyle?: 'elevated' | 'bordered' | 'minimal' | 'glass' | 'polaroid';
   imageAspect?: 'square' | 'portrait' | 'landscape';
   mode?: 'auto' | 'light' | 'dark';
+  motionMode?: 'static' | 'kinetic' | '3d';
+  tilt3D?: boolean;
+  shineEffect?: boolean;
+  backdropImageUrl?: string;
+  backdropOpacity?: number;
+  backdropScrimOpacity?: number;
+  backdropBlur?: number;
+  welcomeOfferPopup?: WelcomeOfferPopupConfig;
 }
 
 export interface StorefrontThemeSpec {
@@ -84,6 +100,20 @@ export interface StorefrontThemeSpec {
   architecture?: TygosLayoutArchitecture;
   displayFont?: string;
   bodyFont?: string;
+  enDisplayFont?: string;
+  enBodyFont?: string;
+  headingWeight?: number;
+  bodyWeight?: number;
+  headingScale?: number;
+  bodyScale?: number;
+  motionMode?: 'static' | 'kinetic' | '3d';
+  tilt3D?: boolean;
+  shineEffect?: boolean;
+  backdropImageUrl?: string;
+  backdropOpacity?: number;
+  backdropScrimOpacity?: number;
+  backdropBlur?: number;
+  welcomeOfferPopup?: WelcomeOfferPopupConfig;
   cardStyle?: 'elevated' | 'bordered' | 'minimal' | 'glass' | 'polaroid';
   headerStyle?: 'centered' | 'split' | 'minimal';
   imageAspect?: 'square' | 'portrait' | 'landscape';
@@ -926,6 +956,20 @@ export function applyStoreThemeOverrides(
   }
   if (overrides.displayFont) next.displayFont = overrides.displayFont;
   if (overrides.bodyFont) next.bodyFont = overrides.bodyFont;
+  if (overrides.enDisplayFont) next.enDisplayFont = overrides.enDisplayFont;
+  if (overrides.enBodyFont) next.enBodyFont = overrides.enBodyFont;
+  if (typeof overrides.headingWeight === 'number') next.headingWeight = overrides.headingWeight;
+  if (typeof overrides.bodyWeight === 'number') next.bodyWeight = overrides.bodyWeight;
+  if (typeof overrides.headingScale === 'number') next.headingScale = overrides.headingScale;
+  if (typeof overrides.bodyScale === 'number') next.bodyScale = overrides.bodyScale;
+  if (overrides.motionMode) next.motionMode = overrides.motionMode;
+  if (typeof overrides.tilt3D === 'boolean') next.tilt3D = overrides.tilt3D;
+  if (typeof overrides.shineEffect === 'boolean') next.shineEffect = overrides.shineEffect;
+  if (overrides.backdropImageUrl !== undefined) next.backdropImageUrl = overrides.backdropImageUrl;
+  if (typeof overrides.backdropOpacity === 'number') next.backdropOpacity = overrides.backdropOpacity;
+  if (typeof overrides.backdropScrimOpacity === 'number') next.backdropScrimOpacity = overrides.backdropScrimOpacity;
+  if (typeof overrides.backdropBlur === 'number') next.backdropBlur = overrides.backdropBlur;
+  if (overrides.welcomeOfferPopup) next.welcomeOfferPopup = overrides.welcomeOfferPopup;
   if (overrides.heroLayout) next.heroLayout = overrides.heroLayout;
   if (overrides.cardLayout) next.cardLayout = overrides.cardLayout;
   if (overrides.categoryLayout) next.categoryLayout = overrides.categoryLayout;

@@ -597,3 +597,97 @@ html.sa-edit-mode-active [data-card-title]:not([data-sa-customizer="true"]):not(
   cursor: crosshair !important;
 }
 
+/* ============================================================================
+   محرك الحركات الاتجاهية والـ 3D واللمعان — منظومة الشمساوية
+   ============================================================================ */
+@keyframes alshamsSlideRtl {
+  from { opacity: 0; transform: translate3d(28px, 0, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes alshamsSlideLtr {
+  from { opacity: 0; transform: translate3d(-28px, 0, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes alshamsFadeIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes alshamsSpotlightPulse {
+  0% { opacity: 0; transform: scale(0.94); box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.35); }
+  60% { opacity: 1; transform: scale(1.01); box-shadow: 0 0 0 12px rgba(234, 88, 12, 0); }
+  100% { opacity: 1; transform: scale(1); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); }
+}
+
+@keyframes alshamsFloat3D {
+  0%, 100% { transform: translateY(0px) rotateX(0deg); }
+  50% { transform: translateY(-6px) rotateX(1.5deg); }
+}
+
+@keyframes alshamsShineSweep {
+  0% { transform: translateX(-140%) skewX(-20deg); }
+  100% { transform: translateX(240%) skewX(-20deg); }
+}
+
+.alshams-anim-slide-rtl {
+  animation: alshamsSlideRtl 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.alshams-anim-slide-ltr {
+  animation: alshamsSlideLtr 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.alshams-anim-fade {
+  animation: alshamsFadeIn 0.32s ease-out both;
+}
+
+.alshams-anim-spotlight {
+  animation: alshamsSpotlightPulse 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.alshams-motion-3d .alshams-card-interactive,
+.alshams-tilt-3d {
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s ease;
+  transform-style: preserve-3d;
+}
+
+.alshams-motion-3d .alshams-card-interactive:hover,
+.alshams-tilt-3d:hover {
+  transform: perspective(900px) rotateX(3deg) rotateY(-3deg) translateY(-5px) scale(1.012);
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.22);
+}
+
+.alshams-motion-kinetic .alshams-card-interactive {
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease;
+}
+
+.alshams-motion-kinetic .alshams-card-interactive:hover {
+  transform: translateY(-4px);
+}
+
+.alshams-shine-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.alshams-shine-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  transform: translateX(-140%) skewX(-20deg);
+  pointer-events: none;
+}
+
+.alshams-shine-card:hover::after {
+  animation: alshamsShineSweep 0.85s ease-out;
+}
+
+.alshams-float-3d {
+  animation: alshamsFloat3D 5.5s ease-in-out infinite;
+}
+
+

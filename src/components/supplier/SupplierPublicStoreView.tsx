@@ -63,6 +63,7 @@ import { MemberPersonalProfileView } from '../profile/MemberPersonalProfileView'
 import { playButtonClickSound, playErrorSound, playSuccessSound } from '../../lib/sounds';
 import { resolveStorefrontTheme, StorefrontThemeId } from '../../lib/storefrontThemes';
 import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
+import { StorefrontThemeEffectsLayer } from '../themes/StorefrontThemeEffectsLayer';
 import { ProductVideoThumbnail } from '../common/ProductVideoThumbnail';
 import { ProductMediaCarousel } from '../common/ProductMediaCarousel';
 import { StorePromoBannerDisplay } from '../store/StorePromoBannerDisplay';
@@ -777,14 +778,30 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
 
   return (
     <div
+      data-alshams-scope="supplier-storefront"
       style={{
         backgroundColor: themeSpec.pageBg,
         color: themeSpec.inkColor,
-        fontFamily: buildThemeFontFamily(themeSpec.bodyFont),
+        fontFamily: buildThemeFontFamily(themeSpec.bodyFont, themeSpec.enBodyFont),
       }}
       className="min-h-screen pb-20 transition-colors duration-300"
       dir={dir}
     >
+      <StorefrontThemeEffectsLayer
+        scopeId="supplier-storefront"
+        storageKey={`supplier_store_${supplier?.storeSlug || slug || 'default'}`}
+        theme={themeSpec}
+        isPreview={Boolean(isOwnerPreview)}
+        whatsappPhone={supplier?.phone || ''}
+        onOfferAction={(action, url) => {
+          if (action === 'whatsapp') {
+            const wa = String(supplier?.phone || '').replace(/\D+/g, '');
+            if (wa) window.location.href = `https://wa.me/${wa}`;
+          } else if (action === 'url' && url) {
+            window.location.href = url;
+          }
+        }}
+      />
       {toast && (
         <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-black shadow-xl">
           {toast}

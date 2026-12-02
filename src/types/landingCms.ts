@@ -1,3 +1,7 @@
+import type { WorldLandingThemeId } from '../lib/landingThemes';
+import type { LandingCustomColors } from '../lib/colorPalettesLibrary';
+import type { WelcomeOfferPopupConfig } from '../components/common/WelcomeOfferPopupModal';
+
 export interface BrandAssetPair {
   light: string;
   dark: string;
@@ -52,16 +56,7 @@ export interface LandingHeroMetricItem {
 }
 
 export type LandingLayoutPreset =
-  | 'ivory_editorial'
-  | 'obsidian_atelier'
-  | 'emerald_maison'
-  | 'midnight_saas'
-  | 'swiss_architect'
-  | 'sand_heritage'
-  | 'royal_sapphire'
-  | 'rose_terracotta'
-  | 'nordic_slate'
-  | 'kinetic_bento'
+  | WorldLandingThemeId
   | 'editorial_craft'
   | 'executive_obsidian'
   | 'gallery_minimal'
@@ -82,12 +77,46 @@ export interface InjectedLandingTemplateSnapshot {
   savedAt: string;
 }
 
+export interface LandingTypographyConfig {
+  arHeadingFont: string;
+  arBodyFont: string;
+  enHeadingFont: string;
+  enBodyFont: string;
+  headingScale: number;
+  bodyScale: number;
+  headingWeight: number;
+  bodyWeight: number;
+}
+
+export interface LandingHeroBackdropConfig {
+  placement: 'behind' | 'split' | 'foreground' | 'hidden';
+  imageUrl?: string;
+  opacity: number;
+  scrimOpacity: number;
+  blurAmount: number;
+}
+
+export interface LandingHeroVideoConfig {
+  enabled: boolean;
+  url: string;
+  title?: string;
+}
+
 export interface LandingDesignConfig {
   activePreset: LandingLayoutPreset;
   accentTheme: LandingAccentTheme;
   heroImageUrl: string;
   materialsImageUrl: string;
   supplierImageUrl: string;
+  paletteId?: string;
+  customColors?: LandingCustomColors | null;
+  typography?: Partial<LandingTypographyConfig>;
+  heroBackdrop?: Partial<LandingHeroBackdropConfig>;
+  heroVideo?: LandingHeroVideoConfig;
+  motionMode?: 'static' | 'kinetic' | '3d';
+  tilt3D?: boolean;
+  shineEffect?: boolean;
+  welcomeOffer?: WelcomeOfferPopupConfig;
   injectedTemplate: {
     enabled: boolean;
     name: string;

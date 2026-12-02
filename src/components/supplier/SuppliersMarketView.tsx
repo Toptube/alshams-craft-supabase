@@ -46,6 +46,7 @@ import {
 import { resolveMarketThemePreset } from '../../types/marketplaceBuilder';
 import { resolveStorefrontTheme } from '../../lib/storefrontThemes';
 import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
+import { StorefrontThemeEffectsLayer } from '../themes/StorefrontThemeEffectsLayer';
 import { playSuccessSound, playButtonClickSound, playErrorSound } from '../../lib/sounds';
 import {
   usePublicLocale,
@@ -610,18 +611,28 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
 
   return (
     <div
+      data-alshams-scope="suppliers-marketplace"
       style={
-        isCustomSuppliersTheme
+        isCustomSuppliersTheme || marketCfg.customThemeOverrides
           ? {
-              backgroundColor: isDarkTheme ? activeThemeMeta.pageBgDark : activeThemeMeta.pageBgLight,
-              color: isDarkTheme ? activeThemeMeta.inkDark : activeThemeMeta.inkLight,
-              fontFamily: buildThemeFontFamily(resolvedThemeSpec.bodyFont),
+              ...(isCustomSuppliersTheme
+                ? {
+                    backgroundColor: isDarkTheme ? activeThemeMeta.pageBgDark : activeThemeMeta.pageBgLight,
+                    color: isDarkTheme ? activeThemeMeta.inkDark : activeThemeMeta.inkLight,
+                  }
+                : {}),
+              fontFamily: buildThemeFontFamily(resolvedThemeSpec.bodyFont, resolvedThemeSpec.enBodyFont),
             }
           : undefined
       }
       className="min-h-screen bg-[#F2ECE1] dark:bg-[#060B18] text-[#0C1427] dark:text-[#F7F3EA] pb-20 transition-colors duration-200"
       dir={dir}
     >
+      <StorefrontThemeEffectsLayer
+        scopeId="suppliers-marketplace"
+        storageKey="alshams_suppliers_market"
+        theme={resolvedThemeSpec}
+      />
       {toast && (
         <div
           className={`fixed bottom-5 left-4 right-4 sm:left-6 sm:right-auto sm:max-w-md z-50 px-4 py-3 rounded-2xl text-xs font-black shadow-2xl flex items-center justify-between gap-2 border ${

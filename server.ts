@@ -10408,6 +10408,10 @@ async function buildResolvedMemberProfileForViewer(
   const i18nMeta = (mp?.visibility as any)?.__i18n && typeof (mp?.visibility as any).__i18n === 'object'
     ? (mp?.visibility as any).__i18n
     : {};
+  const profileThemeMeta =
+    (mp?.visibility as any)?.__profileTheme && typeof (mp?.visibility as any).__profileTheme === 'object'
+      ? (mp?.visibility as any).__profileTheme
+      : undefined;
   const unifiedPhoto = mp?.personalAvatar || canonical?.brandLogo || mp?.brandLogo || null;
   const base = {
     memberId: resolvedId,
@@ -10456,6 +10460,7 @@ async function buildResolvedMemberProfileForViewer(
     trainerVerified: artisanMeta.trainerVerified,
     trainerPostLimit: artisanMeta.trainerPostLimit,
     trainerPosts: artisanMeta.trainerPosts,
+    profileTheme: profileThemeMeta,
     updatedAt: mp?.updatedAt || new Date().toISOString(),
   };
 
@@ -10603,10 +10608,23 @@ app.put('/api/member-profile', requireAuth, async (req: AuthenticatedRequest, re
       ...(body.translations !== undefined ? { translations: body.translations } : {}),
     };
 
+    const existingProfileTheme =
+      (existingMp?.visibility as any)?.__profileTheme &&
+      typeof (existingMp?.visibility as any).__profileTheme === 'object'
+        ? (existingMp?.visibility as any).__profileTheme
+        : undefined;
+    const nextProfileTheme =
+      body.profileTheme === null
+        ? undefined
+        : body.profileTheme && typeof body.profileTheme === 'object'
+        ? body.profileTheme
+        : existingProfileTheme;
+
     const visibilityWithMeta: any = {
       ...nextVisibility,
       __artisanMeta: growthStore.memberMeta[memberId],
       __i18n: nextI18n,
+      ...(nextProfileTheme ? { __profileTheme: nextProfileTheme } : {}),
     };
 
     const record = {
@@ -10760,6 +10778,7 @@ app.post('/api/member-profile/showcase', requireAuth, async (req: AuthenticatedR
       ...normalizeMemberVisibility(currentFull?.visibility),
       ...((existingMp?.visibility as any)?.__artisanMeta ? { __artisanMeta: (existingMp?.visibility as any).__artisanMeta } : {}),
       ...((existingMp?.visibility as any)?.__i18n ? { __i18n: (existingMp?.visibility as any).__i18n } : {}),
+      ...((existingMp?.visibility as any)?.__profileTheme ? { __profileTheme: (existingMp?.visibility as any).__profileTheme } : {}),
     };
 
     const record = {
@@ -10826,6 +10845,7 @@ app.put('/api/member-profile/showcase/:postId', requireAuth, async (req: Authent
       ...normalizeMemberVisibility(currentFull?.visibility),
       ...((existingMp?.visibility as any)?.__artisanMeta ? { __artisanMeta: (existingMp?.visibility as any).__artisanMeta } : {}),
       ...((existingMp?.visibility as any)?.__i18n ? { __i18n: (existingMp?.visibility as any).__i18n } : {}),
+      ...((existingMp?.visibility as any)?.__profileTheme ? { __profileTheme: (existingMp?.visibility as any).__profileTheme } : {}),
     };
 
     const record = {
@@ -10874,6 +10894,7 @@ app.delete('/api/member-profile/showcase/:postId', requireAuth, async (req: Auth
       ...normalizeMemberVisibility(currentFull?.visibility),
       ...((existingMp?.visibility as any)?.__artisanMeta ? { __artisanMeta: (existingMp?.visibility as any).__artisanMeta } : {}),
       ...((existingMp?.visibility as any)?.__i18n ? { __i18n: (existingMp?.visibility as any).__i18n } : {}),
+      ...((existingMp?.visibility as any)?.__profileTheme ? { __profileTheme: (existingMp?.visibility as any).__profileTheme } : {}),
     };
 
     const record = {

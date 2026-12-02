@@ -4,6 +4,7 @@ import {
   AudienceRule,
   MAX_SHOWCASE_POSTS,
   MemberPersonalProfile,
+  MemberProfileThemeConfig,
   ProfileVisibilityMatrix,
   ShowcasePostItem,
   normalizeVisibilityMatrix,
@@ -170,6 +171,7 @@ export async function saveMemberPersonalProfile(payload: {
   defaultLanguage?: string;
   enabledLanguages?: string[];
   translations?: Record<string, any>;
+  profileTheme?: MemberProfileThemeConfig | null;
 }): Promise<{
   success: boolean;
   profile?: MemberPersonalProfile;

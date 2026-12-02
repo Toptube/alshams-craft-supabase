@@ -24,6 +24,8 @@ import { setStoredLanguage, useTranslation } from '../../lib/i18n';
 import { localizeCraftTerm, setStoredPublicLocale } from '../../lib/publicLocale';
 import { resolveWorldLandingTheme } from '../../lib/landingThemes';
 import { WORLD_STOREFRONT_THEMES_LIST } from '../../lib/storefrontThemes';
+import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
+import { WelcomeOfferPopupModal } from '../common/WelcomeOfferPopupModal';
 import { useSubscriptionPackagesConfig } from '../../types/subscriptions';
 import { getLandingPackageCopyEn } from './landingTranslationsEn';
 import {
@@ -127,7 +129,35 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   const cms = previewCmsOverride || liveCms;
   const design = cms.designConfig;
-  const theme = resolveWorldLandingTheme(design?.activePreset, isDarkMode);
+  const theme = resolveWorldLandingTheme(design?.activePreset, isDarkMode, design?.customColors);
+
+  useEffect(() => {
+    ensureThemeFontsLoaded();
+  }, []);
+
+  const landingHeadingFont = buildThemeFontFamily(
+    design?.typography?.arHeadingFont || theme.defaultArHeadingFont,
+    design?.typography?.enHeadingFont || theme.defaultEnHeadingFont
+  );
+  const landingBodyFont = buildThemeFontFamily(
+    design?.typography?.arBodyFont || theme.defaultArBodyFont,
+    design?.typography?.enBodyFont || theme.defaultEnBodyFont
+  );
+  const landingHeadingWeight = design?.typography?.headingWeight || 800;
+  const landingBodyWeight = design?.typography?.bodyWeight || 500;
+  const landingHeadingScale = (design?.typography?.headingScale || 100) / 100;
+  const landingBodyScale = (design?.typography?.bodyScale || 100) / 100;
+  const landingMotionMode =
+    design?.motionMode || (theme.motionNature === 'kinetic' ? '3d' : 'static');
+  const landingTilt3D =
+    typeof design?.tilt3D === 'boolean' ? design.tilt3D : landingMotionMode === '3d';
+  const landingShine =
+    typeof design?.shineEffect === 'boolean' ? design.shineEffect : landingMotionMode !== 'static';
+
+  const heroPlacement = design?.heroBackdrop?.placement || theme.heroPlacement || 'split';
+  const heroBackdropOpacity = Math.max(0, Math.min(100, design?.heroBackdrop?.opacity ?? (heroPlacement === 'behind' ? 35 : 100)));
+  const heroScrimOpacity = Math.max(0, Math.min(90, design?.heroBackdrop?.scrimOpacity ?? (heroPlacement === 'behind' ? 45 : 0)));
+  const heroBlurAmount = Math.max(0, Math.min(16, design?.heroBackdrop?.blurAmount ?? 0));
 
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [liveProducts, setLiveProducts] = useState<LiveMarketProduct[]>([]);
@@ -264,9 +294,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     }
   };
 
-  const heroImageSrc = normalizeLandingMediaUrl(design?.heroImageUrl, DEFAULT_LANDING_MEDIA.heroImageUrl);
+  const heroImageSrc = normalizeLandingMediaUrl(
+    design?.heroBackdrop?.imageUrl || design?.heroImageUrl || theme.previewImage,
+    theme.previewImage || DEFAULT_LANDING_MEDIA.heroImageUrl
+  );
   const galleryImageSrc = normalizeLandingMediaUrl(design?.materialsImageUrl, DEFAULT_LANDING_MEDIA.materialsImageUrl);
   const supplierImageSrc = normalizeLandingMediaUrl(design?.supplierImageUrl, DEFAULT_LANDING_MEDIA.supplierImageUrl);
+
+  const parseLandingVideoEmbed = (rawUrl?: string): { type: 'iframe' | 'video'; src: string } | null => {
+    const u = (rawUrl || '').trim();
+    if (!u) return null;
+    if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(u)) return { type: 'video', src: u };
+    const ytMatch = u.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+    if (ytMatch?.[1]) return { type: 'iframe', src: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0` };
+    const vimeoMatch = u.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (vimeoMatch?.[1]) return { type: 'iframe', src: `https://player.vimeo.com/video/${vimeoMatch[1]}` };
+    return null;
+  };
+  const parsedHeroVideo = design?.heroVideo?.enabled ? parseLandingVideoEmbed(design?.heroVideo?.url) : null;
 
   useEffect(() => {
     setHeroImgFailed(false);
@@ -278,7 +323,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     setSupplierImgFailed(false);
   }, [supplierImageSrc]);
 
-  const isCenteredHero = theme.heroVariant === 'centered_monument';
+  const isCenteredHero =
+    theme.heroVariant === 'centered_monument' || heroPlacement === 'behind' || heroPlacement === 'foreground';
   const isSwissHero = theme.heroVariant === 'swiss_grid';
 
   const faqs = isEn
@@ -326,13 +372,81 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   return (
     <div
+      data-alshams-landing="true"
       style={{
         backgroundColor: theme.pageBg,
         color: theme.inkColor,
+        fontFamily: landingBodyFont,
       }}
       className="min-h-screen w-full max-w-full overflow-x-clip font-sans transition-colors duration-300"
       dir={isRTL ? 'rtl' : 'ltr'}
     >
+      <style>{`
+[data-alshams-landing="true"] {
+  font-family: ${landingBodyFont};
+  ${landingBodyScale !== 1 ? `font-size: ${Math.round(landingBodyScale * 100)}%;` : ''}
+}
+[data-alshams-landing="true"] h1,
+[data-alshams-landing="true"] h2,
+[data-alshams-landing="true"] h3 {
+  font-family: ${landingHeadingFont};
+  font-weight: ${landingHeadingWeight};
+}
+${landingBodyWeight !== 500 ? `[data-alshams-landing="true"] p { font-weight: ${landingBodyWeight}; }` : ''}
+${
+  landingTilt3D
+    ? `[data-alshams-landing="true"] section article,
+[data-alshams-landing="true"] .landing-3d-card {
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s ease;
+  transform-style: preserve-3d;
+}
+[data-alshams-landing="true"] section article:hover,
+[data-alshams-landing="true"] .landing-3d-card:hover {
+  transform: perspective(900px) rotateX(2.5deg) rotateY(-2.5deg) translateY(-5px) scale(1.012);
+}`
+    : ''
+}
+${
+  landingShine
+    ? `[data-alshams-landing="true"] section article { position: relative; overflow: hidden; }
+[data-alshams-landing="true"] section article::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.18), transparent);
+  transform: translateX(-140%) skewX(-20deg);
+  pointer-events: none;
+}
+[data-alshams-landing="true"] section article:hover::after {
+  animation: alshamsShineSweep 0.85s ease-out;
+}`
+    : ''
+}
+`}</style>
+
+      {/* Landing Page Welcome Offer Popup (Controlled by Super Admin) */}
+      <WelcomeOfferPopupModal
+        storageKey="alshams_landing_welcome_offer"
+        offer={design?.welcomeOffer}
+        accentBg={theme.accentBg}
+        accentInk={theme.accentInk}
+        surfaceBg={theme.surfaceBg}
+        inkColor={theme.inkColor}
+        mutedColor={theme.mutedColor}
+        borderColor={theme.borderColor}
+        isDark={theme.isDarkTheme}
+        isPreview={isPreview}
+        onAction={(action, url) => {
+          if (action === 'register') onOpenRegister();
+          else if (action === 'login') onOpenLogin();
+          else if (action === 'scroll_products') {
+            document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' });
+          } else if (action === 'url' && url) {
+            window.location.href = url;
+          }
+        }}
+      />
       {/* 1. Clean Single-Row Top Bar: 3-Line Menu + Crisp Brand | Desktop Nav | Start Free + Day/Night + Audio */}
       <header
         style={{
@@ -508,16 +622,40 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         }}
       />
 
-      {/* 2. Architectural Hero Section — Adapts Dynamically to Active World Theme */}
+      {/* 2. Architectural Hero Section — Adapts Dynamically to Active World Theme & Backdrop Studio */}
       <div id="landing-hero" />
       <section
         id="top"
         style={{ backgroundImage: theme.heroGradient }}
-        className="relative py-10 sm:py-16 lg:py-20 px-4 sm:px-6"
+        className="relative py-10 sm:py-16 lg:py-20 px-4 sm:px-6 overflow-hidden"
       >
+        {/* Optional Behind-Text Backdrop Image with live Opacity, Scrim & Blur */}
+        {heroPlacement === 'behind' && !heroImgFailed && heroImageSrc && (
+          <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+            <img
+              src={heroImageSrc}
+              alt=""
+              aria-hidden="true"
+              onError={() => setHeroImgFailed(true)}
+              style={{
+                opacity: heroBackdropOpacity / 100,
+                filter: heroBlurAmount > 0 ? `blur(${heroBlurAmount}px)` : undefined,
+              }}
+              className="w-full h-full object-cover scale-105"
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                backgroundColor: theme.pageBg,
+                opacity: heroScrimOpacity / 100,
+              }}
+            />
+          </div>
+        )}
+
         <div
-          className={`max-w-7xl mx-auto ${
-            isCenteredHero
+          className={`relative z-10 max-w-7xl mx-auto ${
+            isCenteredHero || heroPlacement === 'hidden'
               ? 'flex flex-col items-center text-center gap-10'
               : 'grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch'
           }`}
@@ -525,14 +663,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           {/* Copy Column */}
           <div
             className={`${
-              isCenteredHero
+              isCenteredHero || heroPlacement === 'hidden'
                 ? 'max-w-3xl space-y-6'
                 : 'lg:col-span-6 flex flex-col justify-center space-y-6'
             }`}
           >
             <div
               className={`flex flex-wrap items-center gap-2 text-xs font-bold ${
-                isCenteredHero ? 'justify-center' : ''
+                isCenteredHero || heroPlacement === 'hidden' ? 'justify-center' : ''
               }`}
               style={{ color: theme.accentText }}
             >
@@ -545,7 +683,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <h1
               style={{
-                fontSize: 'clamp(2rem, 4.2vw, 3.6rem)',
+                fontSize: `clamp(${(1.85 * landingHeadingScale).toFixed(2)}rem, ${(4.2 * landingHeadingScale).toFixed(2)}vw, ${(3.6 * landingHeadingScale).toFixed(2)}rem)`,
                 textWrap: 'balance',
                 color: theme.inkColor,
               }}
@@ -576,7 +714,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             {/* Primary & Secondary Decision Actions */}
             <div
               className={`flex flex-wrap items-center gap-3 pt-1 ${
-                isCenteredHero ? 'justify-center' : ''
+                isCenteredHero || heroPlacement === 'hidden' ? 'justify-center' : ''
               }`}
             >
               <button
@@ -618,7 +756,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             {/* Quiet Unboxed Proof Line */}
             <div
               className={`flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-xs font-bold ${
-                isCenteredHero ? 'justify-center' : ''
+                isCenteredHero || heroPlacement === 'hidden' ? 'justify-center' : ''
               }`}
               style={{ color: theme.mutedColor }}
             >
@@ -630,59 +768,108 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
-          {/* Dominant 16:9 Architectural Studio Visual */}
-          <div className={isCenteredHero ? 'w-full max-w-5xl' : 'lg:col-span-6 flex'}>
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.35 }}
-              style={{
-                backgroundColor: theme.surfaceBg,
-                borderColor: theme.borderColor,
-              }}
-              className={`relative w-full ${theme.cardRadius} ${
-                isSwissHero ? 'border-2' : 'border'
-              } ${theme.cardShadow} overflow-hidden min-h-[280px] sm:min-h-[380px] lg:min-h-[430px] flex flex-col`}
-            >
-              {!heroImgFailed ? (
-                <img
-                  src={heroImageSrc}
-                  alt={isEn ? 'Al-Shamsawiya Handmade Craft Studio & Workshop' : 'استوديو وورشة الشمساوية للحرف اليدوية'}
-                  referrerPolicy="no-referrer"
-                  onError={() => setHeroImgFailed(true)}
-                  className="w-full h-full object-cover flex-1"
-                />
-              ) : (
-                <div
-                  style={{ backgroundColor: theme.softSurfaceBg }}
-                  className="w-full h-full flex-1 flex flex-col items-center justify-center p-8 gap-3"
-                >
-                  <AlShamsFalconEmblem className="w-16 h-16" />
-                  <p className="text-sm font-black">
-                    {isEn ? 'Al-Shamsawiya Studio & Platform' : 'استوديو ومنظومة الشمساوية'}
-                  </p>
-                </div>
-              )}
+          {/* Dominant 16:9 Architectural Studio Visual (Hidden when placement is 'behind' or 'hidden') */}
+          {heroPlacement !== 'behind' && heroPlacement !== 'hidden' && (
+            <div className={isCenteredHero ? 'w-full max-w-5xl' : 'lg:col-span-6 flex'}>
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35 }}
+                style={{
+                  backgroundColor: theme.surfaceBg,
+                  borderColor: theme.borderColor,
+                }}
+                className={`landing-3d-card relative w-full ${theme.cardRadius} ${
+                  isSwissHero ? 'border-2' : 'border'
+                } ${theme.cardShadow} overflow-hidden min-h-[280px] sm:min-h-[380px] lg:min-h-[430px] flex flex-col`}
+              >
+                {!heroImgFailed ? (
+                  <img
+                    src={heroImageSrc}
+                    alt={isEn ? 'Al-Shamsawiya Handmade Craft Studio & Workshop' : 'استوديو وورشة الشمساوية للحرف اليدوية'}
+                    referrerPolicy="no-referrer"
+                    onError={() => setHeroImgFailed(true)}
+                    style={{
+                      opacity: heroBackdropOpacity / 100,
+                      filter: heroBlurAmount > 0 ? `blur(${heroBlurAmount}px)` : undefined,
+                    }}
+                    className="w-full h-full object-cover flex-1"
+                  />
+                ) : (
+                  <div
+                    style={{ backgroundColor: theme.softSurfaceBg }}
+                    className="w-full h-full flex-1 flex flex-col items-center justify-center p-8 gap-3"
+                  >
+                    <AlShamsFalconEmblem className="w-16 h-16" />
+                    <p className="text-sm font-black">
+                      {isEn ? 'Al-Shamsawiya Studio & Platform' : 'استوديو ومنظومة الشمساوية'}
+                    </p>
+                  </div>
+                )}
 
-              {/* Subtle bottom editorial caption scrim */}
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-5 text-white flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <p className="text-[11px] font-bold text-amber-300">
-                    {isEn ? 'Complete Operating Suite for Artisans & Suppliers' : 'بيئة عمل متكاملة للحرفي والمورد'}
-                  </p>
-                  <p className="text-sm sm:text-base font-black">
-                    {isEn
-                      ? 'From the first gram of raw material to customer delivery & net profit'
-                      : 'من أول جرام خامة حتى استلام العميل وتحصيل الربح الصافي'}
-                  </p>
+                {/* Subtle bottom editorial caption scrim */}
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-5 text-white flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold text-amber-300">
+                      {isEn ? 'Complete Operating Suite for Artisans & Suppliers' : 'بيئة عمل متكاملة للحرفي والمورد'}
+                    </p>
+                    <p className="text-sm sm:text-base font-black">
+                      {isEn
+                        ? 'From the first gram of raw material to customer delivery & net profit'
+                        : 'من أول جرام خامة حتى استلام العميل وتحصيل الربح الصافي'}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </motion.div>
-          </div>
+              </motion.div>
+            </div>
+          )}
         </div>
 
+        {/* Optional Smart Video Showcase Block (Controlled by Super Admin) */}
+        {parsedHeroVideo && (
+          <div className="relative z-10 max-w-5xl mx-auto mt-10">
+            <div
+              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+              className={`${theme.cardRadius} border ${theme.cardShadow} overflow-hidden`}
+            >
+              {design?.heroVideo?.title && (
+                <div
+                  style={{ borderColor: theme.borderColor }}
+                  className="px-4 py-3 border-b flex items-center justify-between gap-2"
+                >
+                  <span className="text-xs sm:text-sm font-black">{design.heroVideo.title}</span>
+                  <span
+                    style={{ backgroundColor: theme.accentSoftBg, color: theme.accentText }}
+                    className="px-2.5 py-0.5 rounded-lg text-[10px] font-black"
+                  >
+                    فيديو تعريفي
+                  </span>
+                </div>
+              )}
+              <div className="aspect-video w-full bg-black">
+                {parsedHeroVideo.type === 'video' ? (
+                  <video
+                    src={parsedHeroVideo.src}
+                    controls
+                    playsInline
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <iframe
+                    src={parsedHeroVideo.src}
+                    title={design?.heroVideo?.title || 'فيديو منظومة الشمساوية'}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="w-full h-full border-0"
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Full-Width 4-Column Quantitative Strip Below Hero Split */}
-        <div className="max-w-7xl mx-auto mt-10 pt-8 border-t grid grid-cols-2 lg:grid-cols-4 gap-5" style={{ borderColor: theme.borderColor }}>
+        <div className="relative z-10 max-w-7xl mx-auto mt-10 pt-8 border-t grid grid-cols-2 lg:grid-cols-4 gap-5" style={{ borderColor: theme.borderColor }}>
           {(isEn
             ? [
                 { num: `${storefrontThemesCount}`, label: 'Ready Global Storefront Themes (Growing Automatically)' },

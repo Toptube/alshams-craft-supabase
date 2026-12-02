@@ -48,6 +48,7 @@ import {
 } from '../../utils/landingTemplateHydrator';
 import { LandingPage } from '../landing/LandingPage';
 import { LANDING_THEMES_LIST } from '../../lib/landingThemes';
+import { AdminLandingThemeStudioPanel } from './AdminLandingThemeStudioPanel';
 import { syncPlatformSettingsFromCloud } from '../../services/marketplaceCartService';
 import { processBrandAssetUpload } from '../../utils/imageTransparentProcessor';
 import { playSuccessSound, playErrorSound } from '../../lib/sounds';
@@ -721,109 +722,15 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
         ))}
       </div>
 
-      {/* ==================== التبويب الجديد: استوديو حقن التصميمات والقوالب ==================== */}
+      {/* ==================== التبويب الجديد: استوديو سمات وحقن تصميمات صفحة الهبوط ==================== */}
       {activeTab === 'design_injector' && (
         <div className="space-y-5">
-          {/* 1. القوالب المعمارية الجاهزة + الألوان */}
-          <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 sm:p-5 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm sm:text-base font-black flex items-center gap-2">
-                  <Palette className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
-                  <span>1. اختيار نمط القالب المعماري ولوحة الألوان</span>
-                </h2>
-                <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-0.5">
-                  اختر من بين {LANDING_THEMES_LIST.length} سمات عالمية معمارية لصفحة الهبوط (تغيّر التصميم والهوية بالكامل بضغطة زر دون الحاجة لتغيير المحتوى) أو فعّل «تصميم محقون مخصص» أدناه.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPreviewModal(true)}
-                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1.5 self-start cursor-pointer"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span>معاينة النمط المختار</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-              {LAYOUT_PRESETS.map((preset) => {
-                const isSelected = design.activePreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() =>
-                      updateDesign((d) => ({
-                        ...d,
-                        activePreset: preset.id,
-                        injectedTemplate: {
-                          ...d.injectedTemplate,
-                          enabled: preset.id === 'custom_injected' ? true : false,
-                        },
-                      }))
-                    }
-                    className={`p-3.5 rounded-xl border text-right space-y-2 transition cursor-pointer flex flex-col justify-between ${
-                      isSelected
-                        ? 'bg-[#EA580C]/10 dark:bg-[#FBBF24]/15 border-[#EA580C] dark:border-[#FBBF24] ring-1 ring-[#EA580C]/30'
-                        : 'bg-[#EFE9DC]/70 dark:bg-[#132040]/70 border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-                    }`}
-                  >
-                    <div className="space-y-1.5">
-                      {preset.swatches && (
-                        <div className="flex items-center justify-between gap-2 pb-1">
-                          <div className="flex items-center gap-1">
-                            {preset.swatches.map((hex, i) => (
-                              <span
-                                key={i}
-                                className="w-5 h-3.5 rounded border border-black/15"
-                                style={{ backgroundColor: hex }}
-                              />
-                            ))}
-                          </div>
-                          <span className="text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8]">
-                            {preset.isDark ? 'طابع ليلي' : 'طابع نهاري'}
-                          </span>
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-black">{preset.name}</span>
-                        {isSelected && <CheckCircle2 className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24] shrink-0" />}
-                      </div>
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-relaxed">
-                        {preset.desc}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* اختيار اللون الرئيسي */}
-            <div className="pt-3 border-t border-[#D4CCBC] dark:border-[#22355E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <span className="text-xs font-black">اللون الأساسي للأزرار والعناوين المميزة:</span>
-              <div className="flex flex-wrap items-center gap-2">
-                {ACCENT_THEMES.map((th) => {
-                  const selected = design.accentTheme === th.id;
-                  return (
-                    <button
-                      key={th.id}
-                      type="button"
-                      onClick={() => updateDesign((d) => ({ ...d, accentTheme: th.id }))}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-black inline-flex items-center gap-2 cursor-pointer transition ${
-                        selected
-                          ? 'border-[#0C1427] dark:border-white bg-white dark:bg-[#132040]'
-                          : 'border-[#D4CCBC] dark:border-[#22355E]'
-                      }`}
-                    >
-                      <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ backgroundColor: th.swatch }} />
-                      <span>{th.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
+          {/* 1. متجر الـ 38 سمة معمارية + مكتبة الألوان + الخطوط + الغلاف والفيديو و 3D + العرض الترحيبي */}
+          <AdminLandingThemeStudioPanel
+            design={design}
+            onUpdateDesign={updateDesign}
+            onOpenPreview={() => setShowPreviewModal(true)}
+          />
 
           {/* 2. استوديو حقن تصميم HTML / CSS جديد مع استيراد مباشر تلقائي لكل البيانات */}
           <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-2 border-[#EA580C]/40 dark:border-[#FBBF24]/40 p-4 sm:p-6 space-y-5">

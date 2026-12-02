@@ -40,6 +40,28 @@ export interface MemberProfileTranslationFields {
   storyText?: string;
 }
 
+export interface MemberProfileThemeConfig {
+  presetId?: string;
+  paletteId?: string;
+  isDark?: boolean;
+  pageBg?: string;
+  surfaceBg?: string;
+  borderColor?: string;
+  inkColor?: string;
+  mutedColor?: string;
+  accentBg?: string;
+  accentInk?: string;
+  arHeadingFont?: string;
+  arBodyFont?: string;
+  enHeadingFont?: string;
+  enBodyFont?: string;
+  headingWeight?: number;
+  bodyWeight?: number;
+  headingScale?: number;
+  bodyScale?: number;
+  motionMode?: 'static' | 'kinetic' | '3d';
+}
+
 export interface MemberPersonalProfile {
   memberId: string;
   ownerUid?: string;
@@ -72,6 +94,7 @@ export interface MemberPersonalProfile {
   trainerVerified?: boolean;
   trainerPostLimit?: number;
   trainerPosts?: TrainerEmbeddedPost[];
+  profileTheme?: MemberProfileThemeConfig | null;
   updatedAt?: string;
 }
 

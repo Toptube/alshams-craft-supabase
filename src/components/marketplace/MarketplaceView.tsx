@@ -31,6 +31,7 @@ import {
 } from '../../types/marketplaceBuilder';
 import { resolveStorefrontTheme } from '../../lib/storefrontThemes';
 import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
+import { StorefrontThemeEffectsLayer } from '../themes/StorefrontThemeEffectsLayer';
 import { resolveProductOfferPricing } from '../../types/artisanStoreBuilder';
 import {
   SUPPORTED_CURRENCIES,
@@ -1194,13 +1195,17 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   };
 
   const containerStyle: React.CSSProperties | undefined =
-    isCustomTheme || builderConfig.marketBgColor
+    isCustomTheme || builderConfig.marketBgColor || builderConfig.customThemeOverrides
       ? {
-          backgroundColor:
-            builderConfig.marketBgColor ||
-            (isDarkTheme ? themeMeta.pageBgDark : themeMeta.pageBgLight),
-          color: isDarkTheme ? themeMeta.inkDark : themeMeta.inkLight,
-          fontFamily: buildThemeFontFamily(resolvedThemeSpec.bodyFont),
+          ...(isCustomTheme || builderConfig.marketBgColor
+            ? {
+                backgroundColor:
+                  builderConfig.marketBgColor ||
+                  (isDarkTheme ? themeMeta.pageBgDark : themeMeta.pageBgLight),
+                color: isDarkTheme ? themeMeta.inkDark : themeMeta.inkLight,
+              }
+            : {}),
+          fontFamily: buildThemeFontFamily(resolvedThemeSpec.bodyFont, resolvedThemeSpec.enBodyFont),
         }
       : undefined;
 
@@ -1213,10 +1218,16 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
   return (
     <div
+      data-alshams-scope="central-marketplace"
       style={containerStyle}
       className="min-h-screen bg-[#F2ECE1] text-[#0C1427] dark:bg-[#060B18] dark:text-[#F7F3EA] font-sans pb-16 w-full max-w-full overflow-x-clip transition-colors duration-200"
       dir={dir}
     >
+      <StorefrontThemeEffectsLayer
+        scopeId="central-marketplace"
+        storageKey="alshams_central_market"
+        theme={resolvedThemeSpec}
+      />
       {/* Floating feedback toast for coupon copies & cart actions */}
       {feedback && (
         <div className="fixed bottom-20 right-4 left-4 sm:left-auto sm:max-w-sm z-50 p-3 rounded-xl bg-emerald-700 text-white text-xs font-black shadow-xl border border-emerald-400/50 flex items-center justify-between gap-2">

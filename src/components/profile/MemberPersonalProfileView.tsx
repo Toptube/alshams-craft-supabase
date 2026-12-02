@@ -29,6 +29,7 @@ import {
   Video,
   X,
   Globe,
+  Palette,
 } from 'lucide-react';
 import { isUserAdmin, UserProfile } from '../../types';
 import { useUserSubscription, hasFeature } from '../../types/subscriptions';
@@ -82,7 +83,9 @@ import {
   translateFieldsWithAI,
 } from '../../lib/publicLocale';
 import { PublicLocaleCurrencyBar } from '../common/PublicLocaleCurrencyBar';
-import { MemberProfileTranslationFields } from '../../types/memberProfile';
+import { MemberProfileThemeConfig, MemberProfileTranslationFields } from '../../types/memberProfile';
+import { PersonalProfileThemeStudio } from './PersonalProfileThemeStudio';
+import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
 
 interface MemberPersonalProfileViewProps {
   targetMemberId: string;
@@ -150,6 +153,8 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
   const [savingProfile, setSavingProfile] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [showLangStudio, setShowLangStudio] = useState(false);
+  const [showThemeStudio, setShowThemeStudio] = useState(false);
+  const [profileThemeDraft, setProfileThemeDraft] = useState<MemberProfileThemeConfig | null>(null);
   const [brandLogoEnDraft, setBrandLogoEnDraft] = useState<string>('');
   const [defaultLangDraft, setDefaultLangDraft] = useState<PublicLocaleCode>('ar');
   const [enabledLangsDraft, setEnabledLangsDraft] = useState<PublicLocaleCode[]>(['ar', 'en']);
@@ -253,6 +258,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
           : ['ar', 'en']
       );
       setTranslationsDraft(p.translations || {});
+      setProfileThemeDraft(p.profileTheme || null);
     };
 
     // 1. Instant paint from cache if available (0ms perceived lag)
@@ -388,6 +394,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
       defaultLanguage: defaultLangDraft,
       enabledLanguages: enabledLangsDraft,
       translations: translationsDraft,
+      profileTheme: profileThemeDraft,
     });
     setSavingProfile(false);
     if (res.success && res.profile) {
@@ -875,11 +882,70 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
   ]);
   const [hideProactiveCard, setHideProactiveCard] = useState(false);
 
+  const activeProfileTheme = isOwner ? profileThemeDraft : rawProfile?.profileTheme || null;
+
+  useEffect(() => {
+    if (activeProfileTheme) {
+      ensureThemeFontsLoaded();
+    }
+  }, [activeProfileTheme]);
+
+  const profileHeadingFont = activeProfileTheme
+    ? buildThemeFontFamily(activeProfileTheme.arHeadingFont || 'Cairo', activeProfileTheme.enHeadingFont || 'Playfair Display')
+    : undefined;
+  const profileBodyFont = activeProfileTheme
+    ? buildThemeFontFamily(activeProfileTheme.arBodyFont || 'Tajawal', activeProfileTheme.enBodyFont || 'DM Sans')
+    : undefined;
+
   const contentNode = (
     <div
-      className={`max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 ${dir === 'rtl' ? 'text-right' : 'text-left'}`}
+      data-alshams-profile-theme={activeProfileTheme ? 'custom' : 'default'}
+      style={
+        activeProfileTheme
+          ? {
+              backgroundColor: activeProfileTheme.pageBg,
+              color: activeProfileTheme.inkColor,
+              fontFamily: profileBodyFont,
+            }
+          : undefined
+      }
+      className={`max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 rounded-3xl transition-colors duration-300 ${dir === 'rtl' ? 'text-right' : 'text-left'}`}
       dir={dir}
     >
+      {activeProfileTheme && (
+        <style>{`
+[data-alshams-profile-theme="custom"] {
+  font-family: ${profileBodyFont};
+  ${activeProfileTheme.bodyScale && activeProfileTheme.bodyScale !== 100 ? `font-size: ${activeProfileTheme.bodyScale}%;` : ''}
+}
+[data-alshams-profile-theme="custom"] h1,
+[data-alshams-profile-theme="custom"] h2,
+[data-alshams-profile-theme="custom"] h3 {
+  font-family: ${profileHeadingFont};
+  font-weight: ${activeProfileTheme.headingWeight || 800};
+  ${activeProfileTheme.inkColor ? `color: ${activeProfileTheme.inkColor};` : ''}
+}
+${
+  activeProfileTheme.surfaceBg
+    ? `[data-alshams-profile-theme="custom"] section {
+  background-color: ${activeProfileTheme.surfaceBg};
+  border-color: ${activeProfileTheme.borderColor || 'rgba(128,128,128,0.2)'};
+  ${activeProfileTheme.inkColor ? `color: ${activeProfileTheme.inkColor};` : ''}
+}`
+    : ''
+}
+${
+  activeProfileTheme.motionMode === '3d'
+    ? `[data-alshams-profile-theme="custom"] article {
+  transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.32s ease;
+}
+[data-alshams-profile-theme="custom"] article:hover {
+  transform: perspective(900px) rotateX(2.5deg) rotateY(-2.5deg) translateY(-4px);
+}`
+    : ''
+}
+`}</style>
+      )}
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4CCBC] dark:border-[#22355E]">
         <div className="flex items-center gap-2">
@@ -1699,6 +1765,33 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
                       </div>
                     ))}
                   </div>
+                </div>
+
+                {/* استوديو سمات وألوان وخطوط الصفحة الشخصية */}
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowThemeStudio((v) => !v)}
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black flex items-center justify-between cursor-pointer transition"
+                  >
+                    <span className="flex items-center gap-2 text-[#0C1427] dark:text-[#F7F3EA]">
+                      <Palette className="w-4 h-4 text-[#EA580C]" />
+                      <span>
+                        سمات وألوان وخطوط صفحتي الشخصية (12 سمة + 50 لوحة ألوان)
+                      </span>
+                    </span>
+                    <span className="text-[11px] text-[#C2410C] dark:text-[#FBBF24] flex items-center gap-1">
+                      <span>{showThemeStudio ? 'إخفاء' : 'تخصيص'}</span>
+                      {showThemeStudio ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </span>
+                  </button>
+
+                  {showThemeStudio && (
+                    <PersonalProfileThemeStudio
+                      value={profileThemeDraft}
+                      onChange={setProfileThemeDraft}
+                    />
+                  )}
                 </div>
 
                 {/* ترجمات إضافية فقط (بدون تكرار العربي أو الإنجليزي) + الشعار الإنجليزي */}

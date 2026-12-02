@@ -91,6 +91,7 @@ import { tenantStorage } from '../../db/dexieDB';
 import { matchesWorkshopSlug } from '../../utils/slugify';
 import { resolveStorefrontTheme, StorefrontThemeId } from '../../lib/storefrontThemes';
 import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
+import { StorefrontThemeEffectsLayer } from '../themes/StorefrontThemeEffectsLayer';
 import {
   CraftTaxonomyFilterBar,
   CraftTaxonomySelection,
@@ -1037,7 +1038,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
   const pageStyle: React.CSSProperties = {
     backgroundColor: themeSpec.pageBg,
     color: themeSpec.inkColor,
-    fontFamily: buildThemeFontFamily(themeSpec.bodyFont),
+    fontFamily: buildThemeFontFamily(themeSpec.bodyFont, themeSpec.enBodyFont),
   };
 
   const headerStyle: React.CSSProperties = {
@@ -1059,10 +1060,28 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
 
   return (
     <div
+      data-alshams-scope="artisan-storefront"
       style={pageStyle}
       className="min-h-screen w-full max-w-full overflow-x-clip pb-20 font-sans transition-colors duration-300"
       dir={dir}
     >
+      <StorefrontThemeEffectsLayer
+        scopeId="artisan-storefront"
+        storageKey={`artisan_store_${workshop?.storeSlug || slug || 'default'}`}
+        theme={themeSpec}
+        isPreview={Boolean(isOwnerPreview)}
+        whatsappPhone={whatsappNumber || phone || ''}
+        onOfferAction={(action, url) => {
+          if (action === 'scroll_products') {
+            document.getElementById('store-products-grid')?.scrollIntoView({ behavior: 'smooth' });
+          } else if (action === 'whatsapp') {
+            const wa = (whatsappNumber || phone || '').replace(/\D+/g, '');
+            if (wa) window.location.href = `https://wa.me/${wa}`;
+          } else if (action === 'url' && url) {
+            window.location.href = url;
+          }
+        }}
+      />
       {/* Toast Notification */}
       {addedToast && (
         <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow-lg">
