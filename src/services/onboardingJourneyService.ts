@@ -480,28 +480,51 @@ export function evaluateOnboardingCompletion(input: {
   progress: OnboardingProgressState;
 }): Record<OnboardingStepId, boolean> {
   const { profile, role, productsCount, materialsCount = 0, progress } = input;
-  const hasBrand = Boolean((profile.brandName || profile.artistName || '').trim().length >= 2);
-  const hasContactOrLogo = Boolean(
-    (profile.logoUrl && profile.logoUrl !== '/alshams_falcon_emblem.png') ||
-      profile.logoBase64 ||
-      (profile.phoneNumber || '').trim().length >= 7 ||
-      (profile.governorate || '').trim().length >= 2
+  const brandClean = (profile.brandName || profile.artistName || '').trim();
+  const isDefaultBrand =
+    !brandClean ||
+    brandClean === 'الشمساوية هاند ميد' ||
+    brandClean === 'ورشة الشمساوية' ||
+    brandClean === 'فنان الشمساوية' ||
+    brandClean.length < 2;
+
+  const phoneClean = (profile.phoneNumber || (profile as any)?.phone || '').replace(/\s+/g, '').trim();
+  const hasRealPhone = phoneClean.length >= 9 && phoneClean !== '01000000000' && phoneClean !== '00000000000';
+  const hasRealLogo = Boolean(
+    (profile.logoUrl &&
+      profile.logoUrl !== '/alshams_falcon_emblem.png' &&
+      profile.logoUrl !== '/brand_icon_light.png') ||
+      profile.logoBase64
   );
+  const hasRealGovernorate = Boolean((profile.governorate || '').trim().length >= 2);
+  const completedProfileSignals = [hasRealPhone, hasRealLogo, hasRealGovernorate].filter(Boolean).length;
 
   const manual = new Set<OnboardingStepId>(progress.manualDoneStepIds);
   const claimed = new Set<OnboardingStepId>(progress.claimedStepIds);
 
-  const profileDone = (hasBrand && hasContactOrLogo) || manual.has('profile_identity') || claimed.has('profile_identity');
-  const firstProductDone = productsCount >= 1 || manual.has('first_product') || claimed.has('first_product');
+  // لا تُحتسب خطوة الملف الشخصي مكتملة إلا عند إكمال بيانات فعلية (اسم غير افتراضي + عنصرين حقيقيين على الأقل أو حفظ فعلي للملف)
+  const profileDone =
+    (!isDefaultBrand && completedProfileSignals >= 2) ||
+    manual.has('profile_identity') ||
+    claimed.has('profile_identity');
+
+  // لا تُحتسب خطوة أول منتج إلا بإضافة وحفظ منتج/خامة فعلية (productsCount >= 1)
+  const firstProductDone = productsCount >= 1 || claimed.has('first_product');
+
+  // لا تُحتسب خطوة التسعير/السمة إلا بحفظ تسعيرة فعلية في الحاسبة أو اختيار سمة فعلية غير افتراضية
+  const savedThemeId = String(
+    (profile as any)?.storeConfig?.themeId || (profile as any)?.store_config?.themeId || ''
+  ).trim();
+  const hasCustomTheme = Boolean(savedThemeId && savedThemeId !== 'default' && savedThemeId !== 'classic');
+
   const pricingOrThemeDone =
     role === 'supplier'
-      ? Boolean((profile as any)?.storeConfig?.themeId || (profile as any)?.store_config?.themeId) ||
-        manual.has('pricing_or_theme') ||
-        claimed.has('pricing_or_theme')
-      : materialsCount >= 1 ||
-        productsCount >= 2 ||
+      ? hasCustomTheme || manual.has('pricing_or_theme') || claimed.has('pricing_or_theme')
+      : (materialsCount >= 1 && productsCount >= 1) ||
+        hasCustomTheme ||
         manual.has('pricing_or_theme') ||
         claimed.has('pricing_or_theme');
+
   const shareStoreDone = manual.has('share_store') || claimed.has('share_store');
 
   return {

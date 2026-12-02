@@ -102,10 +102,11 @@ export const AlShamsBrandIcon: React.FC<{
     );
   }
 
+  const hasExplicitDisplay = /\b(hidden|block|flex|inline-flex|inline-block|grid)\b/.test(className);
   return (
     <div
       style={inlineStyle}
-      className={`relative ${dim} select-none shrink-0 inline-flex items-center justify-center ${className}`}
+      className={`relative ${dim} select-none shrink-0 ${hasExplicitDisplay ? '' : 'inline-flex'} items-center justify-center ${className}`}
     >
       <img
         src={lightSrc}
@@ -160,6 +161,7 @@ export const AlShamsBrandLogo: React.FC<{
   const sizeClasses = maxHStyle ? 'w-auto h-auto max-w-full' : 'w-full max-w-full h-auto';
 
   const activeCustomSrc = isDark === true ? darkSrc : isDark === false ? lightSrc : (lightSrc || darkSrc);
+  const hasExplicitDisplay = /\b(hidden|block|flex|inline-flex|inline-block|grid)\b/.test(className);
 
   // Built-in crisp brand lockup (never shows a broken image icon)
   if (imgFailed || !activeCustomSrc) {
@@ -179,7 +181,7 @@ export const AlShamsBrandLogo: React.FC<{
     return (
       <div
         style={{ maxWidth: maxWStyle }}
-        className={`inline-flex items-center justify-center gap-2.5 select-none shrink-0 ${className}`}
+        className={`${hasExplicitDisplay ? '' : 'inline-flex'} items-center justify-center gap-2.5 select-none shrink-0 ${className}`}
         aria-label={alt}
       >
         <AlShamsBrandIcon size={iconSize} isDark={isDark} alt={alt} />
@@ -226,7 +228,7 @@ export const AlShamsBrandLogo: React.FC<{
   return (
     <div
       style={{ maxWidth: maxWStyle }}
-      className={`relative ${maxHStyle ? 'w-auto' : 'w-full'} bg-transparent inline-flex items-center justify-center select-none shrink-0 ${className}`}
+      className={`relative ${maxHStyle ? 'w-auto' : 'w-full'} bg-transparent ${hasExplicitDisplay ? '' : 'inline-flex'} items-center justify-center select-none shrink-0 ${className}`}
     >
       <img
         src={lightSrc || darkSrc}

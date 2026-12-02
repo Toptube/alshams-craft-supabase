@@ -18,6 +18,7 @@ import {
   saveStoredGrowthHubConfig,
 } from '../types/artisanGrowth';
 import { UserProfile } from '../types';
+import { markOnboardingStepManualDone } from '../services/onboardingJourneyService';
 
 export function resolveAudienceRoleFromUser(profile?: UserProfile | null): AudienceRole {
   if (!profile) return 'customers';
@@ -186,6 +187,28 @@ export async function saveMemberPersonalProfile(payload: {
     const json = await res.json().catch(() => ({}));
     if (res.ok && json?.success && json?.profile) {
       invalidateMemberProfileCache();
+      try {
+        const savedProf = json.profile;
+        const hasRealDetails = Boolean(
+          (payload.phone && payload.phone.replace(/\s+/g, '').length >= 9) ||
+            (payload.governorate && payload.governorate.trim().length >= 2) ||
+            (payload.storyText && payload.storyText.trim().length >= 10) ||
+            (payload.bioHeadline && payload.bioHeadline.trim().length >= 4) ||
+            payload.personalAvatar
+        );
+        if (hasRealDetails) {
+          const accKeys = [
+            savedProf.memberId,
+            savedProf.email,
+            savedProf.ownerUid,
+          ]
+            .map((k: any) => String(k || '').trim().toLowerCase())
+            .filter(Boolean);
+          for (const k of accKeys) {
+            markOnboardingStepManualDone(k, 'profile_identity');
+          }
+        }
+      } catch {}
       return {
         success: true,
         profile: {

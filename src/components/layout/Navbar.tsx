@@ -362,13 +362,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       >
         {isSuperAdminMode ? (
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <AlShamsBrandIcon size="sm" className="xl:hidden scale-90" alt="منظومة الشمساوية" />
-            <AlShamsBrandLogo
-              maxWidth={96}
-              maxHeight={30}
-              className="hidden xl:block"
-              alt="منظومة الشمساوية"
-            />
+            <div className="xl:hidden flex items-center shrink-0">
+              <AlShamsBrandIcon size={28} alt="منظومة الشمساوية" />
+            </div>
+            <div className="hidden xl:flex items-center shrink-0">
+              <AlShamsBrandLogo maxWidth={148} maxHeight={32} alt="منظومة الشمساوية" />
+            </div>
             <span className="px-1.5 py-0.5 rounded-md bg-[#0C1427] dark:bg-[#132040] text-[#FBBF24] border border-[#EA580C]/65 font-mono text-[8px] sm:text-[9px] font-black tracking-wide uppercase whitespace-nowrap">
               ADMIN
             </span>
@@ -388,13 +387,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         ) : (
           <div className="flex items-center shrink-0">
-            <AlShamsBrandIcon size="sm" className="xl:hidden" alt="منظومة الشمساوية" />
-            <AlShamsBrandLogo
-              maxWidth={112}
-              maxHeight={36}
-              className="hidden xl:block"
-              alt="منظومة الشمساوية"
-            />
+            <div className="xl:hidden flex items-center shrink-0">
+              <AlShamsBrandIcon size={30} alt="منظومة الشمساوية" />
+            </div>
+            <div className="hidden xl:flex items-center shrink-0">
+              <AlShamsBrandLogo maxWidth={150} maxHeight={34} alt="منظومة الشمساوية" />
+            </div>
           </div>
         )}
       </div>

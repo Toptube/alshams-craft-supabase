@@ -503,49 +503,49 @@ function isJwtRecoverySession(session: any): boolean {
 
 const VIEW_TITLES: Record<ActiveView, string> = {
   home: 'لوحة تحكم الورشة',
-  calculator: 'حاسبة تكاليف الإنتاج والتسعير',
-  archive: 'أرشيف المنتجات والمشغولات',
-  catalog: 'كتالوج الورشة والمنتجات',
+  calculator: 'حاسبة التكاليف',
+  archive: 'أرشيف المنتجات',
+  catalog: 'كتالوج الورشة',
   materials: 'خاماتي والمخزن',
-  purchases: 'المشتريات وفواتير الخامات',
+  purchases: 'المشتريات والفواتير',
   suppliers: 'مورديني',
-  suppliers_market: 'سوق موردين الشمساوية للخامات',
+  suppliers_market: 'سوق الموردين',
   customers: 'عملائي',
-  sales: 'طلبيات ومبيعات الورشة',
+  sales: 'المبيعات والطلبيات',
   invoices: 'الفواتير وعروض الأسعار',
-  work_orders: 'أوامر الشغل والتصنيع',
-  treasuries: 'الخزينة والأرصدة والعهد',
-  accounts: 'دفتر حركة الورشة المالي والحسابات',
-  fixed_assets: 'إدارة الأصول الثابتة',
-  hr: 'شؤون العاملين والحرفيين',
-  reports: 'التقارير المالية والتحليلية',
-  ai_agent: 'المساعد الذكي (صقر & شموسة)',
-  admin: 'لوحة الإدارة والتحكم الشاملة',
-  appeals: 'مركز الطعون والشكاوى الرقابي',
-  messaging: 'مركز المراسلات الحية (بوسطة)',
-  marketplace: 'سوق الشمساوية المركزي (متعدد التجار)',
-  family: 'مجتمع عيلة الشمساويه',
-  supplier_catalog: 'كتالوج الخامات والمخزون',
-  supplier_orders: 'أوردراتي وطلبات التوريد',
-  supplier_customers: 'عملائي (الورش والأفراد)',
-  supplier_finance: 'خزائن المورد والمصروفات',
-  supplier_store: 'لوحة تحكم واستوديو متجر المورد',
-  supplier_erp_hub: 'مركز قيادة الفروع والخزينة (ERP)',
-  supplier_pos: 'كاشير نقاط البيع (POS)',
-  supplier_warehouse_erp: 'المخازن وكارت الصنف والمصانع',
-  supplier_hr_terminal: 'شؤون العاملين وتثبيت الشاشات',
-  personal_profile: 'صفحتي الشخصية ومعرض الأعمال',
-  executive_brief: 'هلخصهالك — الملخص البسيط لورشتك',
-  supplier_executive_brief: 'هلخصهالك للموردين — الملخص البسيط لمتجرك وفروعك',
+  work_orders: 'أوامر الشغل',
+  treasuries: 'الخزينة والعهد',
+  accounts: 'دفتر الحسابات',
+  fixed_assets: 'الأصول الثابتة',
+  hr: 'شؤون العاملين',
+  reports: 'التقارير المالية',
+  ai_agent: 'صقر وشموسة AI',
+  admin: 'لوحة الإدارة',
+  appeals: 'الطعون والشكاوى',
+  messaging: 'البوسطة والرسائل',
+  marketplace: 'سوق الشمساوية',
+  family: 'عيلة الشمساوية',
+  supplier_catalog: 'كتالوج الخامات',
+  supplier_orders: 'طلبات التوريد',
+  supplier_customers: 'عملائي',
+  supplier_finance: 'خزائن المورد',
+  supplier_store: 'متجر المورد',
+  supplier_erp_hub: 'الفروع والخزينة',
+  supplier_pos: 'كاشير POS',
+  supplier_warehouse_erp: 'المخازن والأصناف',
+  supplier_hr_terminal: 'فريق العمل',
+  personal_profile: 'صفحتي الشخصية',
+  executive_brief: 'هلخصهالك',
+  supplier_executive_brief: 'هلخصهالك للمورد',
   guide_start: 'نبدأ ورشتنا',
   guide_daily: 'يومك في الورشة',
-  inventory_materials: 'جرد أرصدة الخامات',
-  inventory_audit: 'حركة المخزن والجرد',
-  finished_products: 'مخزن المنتجات الجاهزة',
-  my_store: 'لوحة تحكم واستوديو المتجر',
-  my_store_studio: 'متجري المباشر (استوديو التعديل والمعاينة)',
+  inventory_materials: 'جرد الخامات',
+  inventory_audit: 'حركة المخزن',
+  finished_products: 'المنتجات الجاهزة',
+  my_store: 'استوديو المتجر',
+  my_store_studio: 'متجري المباشر',
   my_orders: 'أوردراتي والطلبات',
-  my_subscriptions: 'اشتراكاتي وباقات المنظومة',
+  my_subscriptions: 'اشتراكاتي وباقاتي',
 };
 
 const DEFAULT_PROFILE: UserProfile = {
@@ -3377,7 +3377,7 @@ export const App: React.FC = () => {
           {/* Current Page Title (with Super Admin UI Studio per-page override) + Close button */}
           <div className="flex items-center gap-2 min-w-0">
             <div className="min-w-0 flex flex-col items-end">
-              <span className="text-[11px] sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate max-w-[160px] sm:max-w-[340px] md:max-w-none px-2.5 sm:px-3 py-1 rounded-xl bg-[#E9E2D4]/90 dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
+              <span className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-xl bg-[#E9E2D4]/90 dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
                 {uiLayoutConfig.pageOverrides?.[activeView]?.title || VIEW_TITLES[activeView]}
               </span>
               {!uiLayoutConfig.pageOverrides?.[activeView]?.hideSubtitle &&
@@ -4217,9 +4217,9 @@ export const App: React.FC = () => {
             <ShamousaChatWidget
               profile={profile}
               activeView={activeView}
-              hideFloatingLauncher={activeView === 'family'}
+              hideFloatingLauncher={activeView === 'family' || isSidebarOpen}
               onOpenFalcon={() => navigateTo('ai_agent')}
-              isAnyModalOpen={isAnyModalOpen}
+              isAnyModalOpen={isAnyModalOpen || isSidebarOpen}
               onNavigateView={(target) => {
                 if (target === 'direct_product_prefill') {
                   setOpenDirectProductOnCatalogEnter(true);

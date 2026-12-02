@@ -331,8 +331,12 @@ function savePersistentPlatformSettings(cfg: any): void {
 let viteDevServer: any = null;
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
-const HOST = '0.0.0.0';
+const cliPortIdx = process.argv.indexOf('--port');
+const cliPort = cliPortIdx !== -1 ? Number(process.argv[cliPortIdx + 1]) : NaN;
+const cliHostIdx = process.argv.indexOf('--host');
+const cliHost = cliHostIdx !== -1 ? String(process.argv[cliHostIdx + 1] || '').trim() : '';
+const PORT = (Number.isFinite(cliPort) && cliPort > 0 ? cliPort : Number(process.env.PORT)) || 3000;
+const HOST = cliHost || '0.0.0.0';
 const isProduction = process.env.NODE_ENV === 'production';
 
 // Cloudflare proxy trust + strict dynamic CORS allowlist + security headers
@@ -14127,25 +14131,31 @@ setInterval(() => {
 // -------------------------------------------------------------
 async function startServer() {
   let viteReadyPromise: Promise<any> | null = null;
+  const ensureViteDevServer = () => {
+    if (viteDevServer) return Promise.resolve(viteDevServer);
+    if (!viteReadyPromise) {
+      viteReadyPromise = (async () => {
+        const { createServer: createViteServer } = await import('vite');
+        const server = await createViteServer({
+          server: { middlewareMode: true, hmr: false, ws: false },
+          appType: 'spa',
+        });
+        viteDevServer = server;
+        return server;
+      })();
+      viteReadyPromise.catch((err) => {
+        console.error('[Vite Dev Init Error]:', err);
+        viteReadyPromise = null;
+      });
+    }
+    return viteReadyPromise;
+  };
 
   if (!isProduction) {
-    viteReadyPromise = (async () => {
-      const { createServer: createViteServer } = await import('vite');
-      const server = await createViteServer({
-        server: { middlewareMode: true, hmr: false, ws: false },
-        appType: 'spa',
-      });
-      viteDevServer = server;
-      return server;
-    })();
-    viteReadyPromise.catch((err) => {
-      console.error('[Vite Dev Init Error]:', err);
-    });
-
     // Prevent Vite 8 @vite/client from attempting HMR WebSocket connections or throwing SendBeforeConnectError when HMR is disabled
     app.get('/@vite/client', async (_req: Request, res: Response, next: NextFunction) => {
       try {
-        const srv = viteDevServer || (await viteReadyPromise);
+        const srv = await ensureViteDevServer();
         const result = await srv.transformRequest('/@vite/client');
         if (result?.code) {
           const patched = result.code
@@ -14173,7 +14183,7 @@ async function startServer() {
         return next();
       }
       try {
-        const srv = viteDevServer || (await viteReadyPromise);
+        const srv = await ensureViteDevServer();
         if (srv?.middlewares) {
           return srv.middlewares(req, res, next);
         }
@@ -14189,7 +14199,7 @@ async function startServer() {
         return next();
       }
       try {
-        const srv = viteDevServer || (await viteReadyPromise);
+        const srv = await ensureViteDevServer();
         const indexPath = path.resolve(__dirname, 'index.html');
         if (!fs.existsSync(indexPath)) return next();
         let html = fs.readFileSync(indexPath, 'utf-8');
@@ -14321,6 +14331,13 @@ async function startServer() {
     console.log(`👥 مجتمع عيلة الشمساوية (WebSocket /ws/family): متصل ونشط ✅`);
     console.log(`🌐 خادم الويب يستمع على المنفذ: http://${HOST}:${PORT}`);
     console.log('================================================================');
+
+    // Warm up Vite dev middleware right AFTER port 3000 is already bound and accepting health checks
+    if (!isProduction) {
+      setImmediate(() => {
+        ensureViteDevServer().catch(() => {});
+      });
+    }
 
     // Defer non-critical background tasks slightly so startup stays instant
     setTimeout(() => {

@@ -2134,6 +2134,105 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     return handleEdgeFalconStudio(body, env);
   }
 
+  // 13. Native Growth Hub Config (/api/growth/config, /api/admin/growth-config)
+  if (path === '/api/growth/config' && method === 'GET') {
+    const cfg = await fetchEdgeGrowthConfig(env);
+    return jsonResponse({ success: true, storage: 'supabase', config: cfg });
+  }
+
+  if (path === '/api/admin/growth-config' && method === 'PUT') {
+    const user = await verifySupabaseUser(request, env);
+    if (!user) return jsonResponse({ error: 'يرجى تسجيل الدخول أولاً' }, 401);
+    if (!SUPER_ADMIN_EMAILS.has(user.email)) {
+      return jsonResponse({ error: 'هذه الصلاحية مخصصة للسوبر أدمن فقط' }, 403);
+    }
+    const body: any = await request.json().catch(() => ({}));
+    const currentCfg = await fetchEdgeGrowthConfig(env);
+    const nextCfg = {
+      ...currentCfg,
+      ...(body && typeof body === 'object' ? body : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    const rowsRes = await supabaseRestFetch(env, 'platform_settings?select=id&limit=1');
+    if (rowsRes && rowsRes.ok) {
+      const rows: any = await rowsRes.json().catch(() => []);
+      if (Array.isArray(rows) && rows[0]?.id) {
+        await supabaseRestFetch(
+          env,
+          `platform_settings?id=eq.${encodeURIComponent(String(rows[0].id))}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ growth_hub_config: nextCfg }),
+          }
+        );
+      }
+    }
+    return jsonResponse({ success: true, config: nextCfg });
+  }
+
+  // 14. Native Member Personal Profile & Showcase & Trainer Posts (/api/member-profile*, /api/trainer-posts/alerts)
+  if (path === '/api/trainer-posts/alerts' && method === 'GET') {
+    const user = await verifySupabaseUser(request, env);
+    if (!user) return jsonResponse({ error: 'يرجى تسجيل الدخول أولاً' }, 401);
+    try {
+      const res = await supabaseRestFetch(
+        env,
+        'trainer_lesson_alerts?select=*&order=created_at.desc&limit=30'
+      );
+      if (res && res.ok) {
+        const data: any = await res.json().catch(() => []);
+        if (Array.isArray(data)) {
+          const mapped = data.map((r: any) => ({
+            id: r.id,
+            postId: r.post_id,
+            familyPostId: r.family_post_id || undefined,
+            trainerMemberId: r.trainer_member_id,
+            trainerName: r.trainer_name,
+            brandName: r.trainer_brand || '',
+            title: r.title,
+            platform: r.platform,
+            createdAt: r.created_at,
+          }));
+          return jsonResponse({ success: true, storage: 'supabase', alerts: mapped });
+        }
+      }
+    } catch {}
+    return jsonResponse({ success: true, storage: 'supabase', alerts: [] });
+  }
+
+  if (path === '/api/member-profile' && method === 'PUT') {
+    return handleEdgeUpdateMemberProfile(request, env);
+  }
+
+  if (path === '/api/member-profile/showcase' && method === 'POST') {
+    return handleEdgeAddShowcasePost(request, env);
+  }
+
+  if (path.startsWith('/api/member-profile/showcase/') && (method === 'PUT' || method === 'DELETE')) {
+    const postId = decodeURIComponent(path.slice('/api/member-profile/showcase/'.length)).trim();
+    if (!postId) return jsonResponse({ error: 'معرف المنشور غير صالح' }, 400);
+    return method === 'PUT'
+      ? handleEdgeUpdateShowcasePost(request, env, postId)
+      : handleEdgeDeleteShowcasePost(request, env, postId);
+  }
+
+  if (path === '/api/member-profile/trainer-posts' && method === 'POST') {
+    return handleEdgeAddTrainerPost(request, env);
+  }
+
+  if (path.startsWith('/api/member-profile/trainer-posts/') && method === 'DELETE') {
+    const postId = decodeURIComponent(path.slice('/api/member-profile/trainer-posts/'.length)).trim();
+    if (!postId) return jsonResponse({ error: 'معرف الدرس غير صالح' }, 400);
+    return handleEdgeDeleteTrainerPost(request, env, postId);
+  }
+
+  if (path.startsWith('/api/member-profile/') && method === 'GET') {
+    const rawMemberId = path.slice('/api/member-profile/'.length);
+    if (rawMemberId && !rawMemberId.includes('/')) {
+      return handleEdgeGetMemberProfile(request, env, rawMemberId);
+    }
+  }
+
   // Default fallback for unmapped advanced Express-only routes
   return jsonResponse(
     {
@@ -2143,6 +2242,1154 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     },
     501
   );
+}
+
+// ============================================================================
+// Native Edge Member Personal Profile & Showcase & Trainer Posts (Supabase)
+// ============================================================================
+
+const EDGE_MAX_SHOWCASE_POSTS = 10;
+
+const DEFAULT_EDGE_GROWTH_CONFIG: Record<string, any> = {
+  trainerAssessmentEnabled: true,
+  trainerDefaultPostLimit: 15,
+  trainerAutoNotifyArtisans: true,
+  trainerRequireApproval: false,
+  productionCalendarEnabled: true,
+  corporateGiftingEnabled: true,
+  productPassportQrEnabled: true,
+  groupBuyingEnabled: true,
+  aiSocialCopyEnabled: true,
+  supplierCreditLimitEnabled: true,
+  supplierSmartRestockEnabled: true,
+  supplierMobileStocktakeEnabled: true,
+  supplierFlashBundlesEnabled: true,
+  landingQuizEnabled: true,
+  ambassadorsProgramEnabled: true,
+  paymentGatewayProvider: 'manual',
+  shippingCarrierProvider: 'manual',
+  eInvoiceMode: 'off',
+};
+
+async function fetchEdgeGrowthConfig(env: CloudflareEnv): Promise<Record<string, any>> {
+  try {
+    const res = await supabaseRestFetch(env, 'platform_settings?select=growth_hub_config&limit=1');
+    if (res && res.ok) {
+      const rows: any = await res.json().catch(() => []);
+      const cfg = Array.isArray(rows) ? rows[0]?.growth_hub_config : null;
+      if (cfg && typeof cfg === 'object') {
+        return { ...DEFAULT_EDGE_GROWTH_CONFIG, ...cfg };
+      }
+    }
+  } catch {}
+  return { ...DEFAULT_EDGE_GROWTH_CONFIG };
+}
+
+function normalizeEdgeMemberVisibility(raw: any) {
+  const mkRule = (r: any, defAll = true) => ({
+    artisans: r?.artisans !== undefined ? Boolean(r.artisans) : defAll,
+    suppliers: r?.suppliers !== undefined ? Boolean(r.suppliers) : defAll,
+    customers: r?.customers !== undefined ? Boolean(r.customers) : defAll,
+  });
+  return {
+    personalAvatar: mkRule(raw?.personalAvatar, true),
+    story: mkRule(raw?.story, true),
+    contact: mkRule(raw?.contact, false),
+    showcase: mkRule(raw?.showcase, true),
+    storeLink: mkRule(raw?.storeLink, true),
+    location: mkRule(raw?.location, true),
+  };
+}
+
+function applyEdgeVisibilityFilter(
+  profileObj: any,
+  viewerRole: 'artisans' | 'suppliers' | 'customers' | 'owner'
+) {
+  if (viewerRole === 'owner') return profileObj;
+  const v = normalizeEdgeMemberVisibility(profileObj.visibility);
+  const visibleTrainerPosts = Array.isArray(profileObj.trainerPosts)
+    ? profileObj.trainerPosts.filter((tp: any) => !tp?.audience || tp.audience[viewerRole] !== false)
+    : [];
+  return {
+    ...profileObj,
+    personalAvatar: v.personalAvatar[viewerRole] ? profileObj.personalAvatar : null,
+    storyText: v.story[viewerRole] ? profileObj.storyText : '',
+    bioHeadline: v.story[viewerRole] ? profileObj.bioHeadline : '',
+    phone: v.contact[viewerRole] ? profileObj.phone : '',
+    email: v.contact[viewerRole] ? profileObj.email : '',
+    showcasePosts: v.showcase[viewerRole] ? profileObj.showcasePosts : [],
+    trainerPosts: visibleTrainerPosts,
+    storeSlug: v.storeLink[viewerRole] ? profileObj.storeSlug : '',
+    country: v.location[viewerRole] ? profileObj.country : '',
+    governorate: v.location[viewerRole] ? profileObj.governorate : '',
+  };
+}
+
+function isSafeEdgeImageUrl(url: string): boolean {
+  const s = String(url || '').trim();
+  if (!s) return false;
+  return /^(https?:\/\/|\/|data:image\/(?:jpeg|jpg|png|webp|gif);base64,)/i.test(s);
+}
+
+async function querySingleSupabaseRow(
+  env: CloudflareEnv,
+  table: string,
+  column: string,
+  value: string,
+  useIlike = false
+): Promise<any | null> {
+  const cleanVal = String(value || '').trim();
+  if (!cleanVal || cleanVal.length > 200) return null;
+  const op = useIlike ? 'ilike' : 'eq';
+  const res = await supabaseRestFetch(
+    env,
+    `${table}?select=*&${column}=${op}.${encodeURIComponent(cleanVal)}&limit=1`
+  );
+  if (!res || !res.ok) return null;
+  const rows: any = await res.json().catch(() => []);
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+async function resolveEdgeCanonicalMember(env: CloudflareEnv, lookupRaw: string) {
+  let cleanKey = '';
+  try {
+    cleanKey = decodeURIComponent(String(lookupRaw || '')).trim();
+  } catch {
+    cleanKey = String(lookupRaw || '').trim();
+  }
+  if (!cleanKey) return null;
+  const lowerKey = cleanKey.toLowerCase();
+
+  if (lowerKey === 'super_admin' || SUPER_ADMIN_EMAILS.has(lowerKey)) {
+    return {
+      memberId: 'super_admin',
+      ownerUid: 'super_admin',
+      email: lowerKey.includes('@') && SUPER_ADMIN_EMAILS.has(lowerKey) ? lowerKey : 'hmb.top.tube@gmail.com',
+      accountRole: 'superadmin' as const,
+      displayName: 'كبير العيلة — مؤسس ومدير منظومة الشمساوية',
+      brandName: 'منظومة الشمساوية الحرفية',
+      familyNickname: 'كبير العيلة',
+      gender: 'male' as const,
+      brandLogo: '/brand_icon_light.png',
+      phone: '',
+      country: 'مصر',
+      governorate: '',
+      storeSlug: '',
+      craftsLabels: ['إدارة المنظومة', 'دعم الحرفيين والموردين'],
+      medal: 'diamond',
+      ratingStars: 5,
+      legacyStory: 'منصة الشمساوية لتمكين ورش الهاند ميد وموردي الخامات في الوطن العربي.',
+      legacyShowcase: [] as any[],
+    };
+  }
+
+  // 1) platform_suppliers
+  const isEmail = cleanKey.includes('@');
+  const supLookups: Array<[string, boolean]> = isEmail
+    ? [['email', true]]
+    : [
+        ['id', false],
+        ['owner_uid', false],
+        ['store_slug', true],
+      ];
+  let sup: any = null;
+  for (const [col, ilike] of supLookups) {
+    sup = await querySingleSupabaseRow(env, 'platform_suppliers', col, cleanKey, ilike);
+    if (sup) break;
+  }
+  if (sup) {
+    const supCfg = sup.store_config || {};
+    return {
+      memberId: String(sup.id),
+      ownerUid: String(sup.owner_uid || ''),
+      email: String(sup.email || '').toLowerCase(),
+      accountRole: 'supplier' as const,
+      displayName: String(sup.owner_name || 'مورد معتمد'),
+      brandName: String(sup.brand_name || 'متجر مورد خامات'),
+      familyNickname: String(sup.owner_name || ''),
+      gender: (sup.gender === 'female' ? 'female' : 'male') as 'male' | 'female',
+      brandLogo: sup.logo_url || '/alshams_falcon_emblem.png',
+      phone: String(sup.phone || sup.phone_number || ''),
+      country: String(sup.country || 'مصر'),
+      governorate: String(sup.governorate || ''),
+      storeSlug: String(sup.store_slug || sup.id || ''),
+      craftsLabels: Array.isArray(sup.supply_sections) ? sup.supply_sections : [],
+      medal: sup.medal || null,
+      ratingStars: Number(sup.rating_stars ?? 5) || 5,
+      legacyStory: String(supCfg.description || supCfg.tagline || ''),
+      legacyShowcase: [] as any[],
+    };
+  }
+
+  // 2) workshops
+  const wsLookups: Array<[string, boolean]> = isEmail
+    ? [['email', true]]
+    : [
+        ['id', false],
+        ['owner_uid', false],
+        ['store_slug', true],
+      ];
+  let ws: any = null;
+  for (const [col, ilike] of wsLookups) {
+    ws = await querySingleSupabaseRow(env, 'workshops', col, cleanKey, ilike);
+    if (ws) break;
+  }
+  if (ws) {
+    const wid = String(ws.id || cleanKey);
+    const sc = ws.store_config || {};
+    const legacyPortfolio = Array.isArray(sc.portfolioItems)
+      ? sc.portfolioItems.slice(0, EDGE_MAX_SHOWCASE_POSTS).map((it: any) => ({
+          id: String(it.id || crypto.randomUUID()),
+          imageUrl: String(it.imageUrl || ''),
+          caption: [it.title, it.caption].filter(Boolean).join(' — '),
+          createdAt: sc.updatedAt || new Date().toISOString(),
+        }))
+      : [];
+    return {
+      memberId: wid,
+      ownerUid: String(ws.owner_uid || ws.owner_id || ''),
+      email: String(ws.email || '').toLowerCase(),
+      accountRole: 'artisan' as const,
+      displayName: String(ws.artist_name || 'فنان الشمساوية'),
+      brandName: String(ws.brand_name || 'ورشة الشمساوية'),
+      familyNickname: String(ws.family_name || ''),
+      gender: (ws.gender === 'male' ? 'male' : 'female') as 'male' | 'female',
+      brandLogo: ws.logo_url || ws.logo_data || null,
+      phone: String(ws.phone_number || ws.phone || ''),
+      country: String(ws.country || 'مصر'),
+      governorate: String(ws.governorate || ws.city || ''),
+      storeSlug: String(ws.store_slug || wid),
+      craftsLabels: Array.isArray(ws.selected_crafts) ? ws.selected_crafts : [],
+      medal: ws.medal || null,
+      ratingStars: Number(ws.rating_stars ?? 5) || 5,
+      legacyStory: String(sc.artistStory || ''),
+      legacyShowcase: legacyPortfolio.filter((x: any) => x.imageUrl),
+    };
+  }
+
+  return null;
+}
+
+async function fetchEdgeMemberProfileRow(env: CloudflareEnv, candidates: string[]): Promise<any | null> {
+  const unique = Array.from(new Set(candidates.map((c) => String(c || '').trim()).filter(Boolean)));
+  for (const val of unique) {
+    const isEmail = val.includes('@');
+    const row = isEmail
+      ? await querySingleSupabaseRow(env, 'member_profiles', 'email', val, true)
+      : (await querySingleSupabaseRow(env, 'member_profiles', 'member_id', val, false)) ||
+        (await querySingleSupabaseRow(env, 'member_profiles', 'owner_uid', val, false));
+    if (row) return row;
+  }
+  return null;
+}
+
+async function buildEdgeResolvedMemberProfile(
+  env: CloudflareEnv,
+  lookupId: string,
+  callerUser?: { id: string; email: string } | null
+) {
+  const canonical = await resolveEdgeCanonicalMember(env, lookupId);
+  const mpRow = await fetchEdgeMemberProfileRow(env, [
+    canonical?.memberId || '',
+    canonical?.email || '',
+    lookupId,
+  ]);
+
+  if (!canonical && !mpRow) {
+    // Allow authenticated owner opening their brand-new profile before workshop row finishes syncing
+    const cleanLookup = decodeURIComponent(String(lookupId || '')).trim();
+    if (
+      callerUser &&
+      (cleanLookup === callerUser.id || cleanLookup.toLowerCase() === callerUser.email)
+    ) {
+      const isSuper = SUPER_ADMIN_EMAILS.has(callerUser.email);
+      return {
+        memberId: isSuper ? 'super_admin' : callerUser.id,
+        ownerUid: callerUser.id,
+        email: callerUser.email,
+        accountRole: isSuper ? 'superadmin' : 'artisan',
+        displayName: isSuper ? 'كبير العيلة — مؤسس ومدير منظومة الشمساوية' : 'عضو الشمساوية',
+        brandName: isSuper ? 'منظومة الشمساوية الحرفية' : '',
+        familyNickname: isSuper ? 'كبير العيلة' : '',
+        gender: 'male' as const,
+        personalAvatar: isSuper ? '/brand_icon_light.png' : null,
+        brandLogo: isSuper ? '/brand_icon_light.png' : null,
+        defaultLanguage: 'ar',
+        enabledLanguages: ['ar', 'en'],
+        bioHeadline: '',
+        storyText: '',
+        phone: '',
+        country: 'مصر',
+        governorate: '',
+        storeSlug: '',
+        craftsLabels: [],
+        medal: isSuper ? 'diamond' : null,
+        ratingStars: 5,
+        showcasePosts: [],
+        visibility: normalizeEdgeMemberVisibility(null),
+        skillLevel: isSuper ? 'expert_trainer' : 'intermediate',
+        trainerVerified: isSuper,
+        trainerPostLimit: 15,
+        trainerPosts: [],
+        updatedAt: new Date().toISOString(),
+        _rawVisibility: {},
+      };
+    }
+    return null;
+  }
+
+  const rawVis = (mpRow?.profile_visibility && typeof mpRow.profile_visibility === 'object')
+    ? mpRow.profile_visibility
+    : {};
+  const artisanMeta = (rawVis.__artisanMeta && typeof rawVis.__artisanMeta === 'object')
+    ? rawVis.__artisanMeta
+    : {};
+  const i18nMeta = (rawVis.__i18n && typeof rawVis.__i18n === 'object') ? rawVis.__i18n : {};
+  const profileThemeMeta =
+    rawVis.__profileTheme && typeof rawVis.__profileTheme === 'object'
+      ? rawVis.__profileTheme
+      : undefined;
+
+  const resolvedId = canonical?.memberId || String(mpRow?.member_id || lookupId);
+  let trainerPosts: any[] = Array.isArray(artisanMeta.trainerPosts) ? artisanMeta.trainerPosts : [];
+  if (trainerPosts.length === 0) {
+    try {
+      const tpRes = await supabaseRestFetch(
+        env,
+        `trainer_embedded_posts?select=*&member_id=eq.${encodeURIComponent(resolvedId)}&order=created_at.desc&limit=30`
+      );
+      if (tpRes && tpRes.ok) {
+        const rows: any = await tpRes.json().catch(() => []);
+        if (Array.isArray(rows) && rows.length > 0) {
+          trainerPosts = rows.map((r: any) => {
+            const audArr: string[] = Array.isArray(r.visibility_audiences) ? r.visibility_audiences : ['artisans', 'suppliers', 'customers'];
+            return {
+              id: r.id,
+              memberId: r.member_id,
+              authorName: r.author_name || '',
+              brandName: r.author_brand || '',
+              title: r.title || '',
+              description: r.description || '',
+              url: r.source_url || r.embed_url || '',
+              platform: r.platform || 'youtube',
+              audience: {
+                artisans: audArr.includes('artisans'),
+                suppliers: audArr.includes('suppliers'),
+                customers: audArr.includes('customers'),
+              },
+              familyPostId: r.family_post_id || null,
+              createdAt: r.created_at,
+            };
+          });
+        }
+      }
+    } catch {}
+  }
+
+  const unifiedPhoto = mpRow?.personal_avatar || canonical?.brandLogo || mpRow?.brand_logo || null;
+  const mpShowcase = Array.isArray(mpRow?.showcase_posts) ? mpRow.showcase_posts : [];
+  const cfg = await fetchEdgeGrowthConfig(env);
+
+  return {
+    memberId: resolvedId,
+    ownerUid: canonical?.ownerUid || String(mpRow?.owner_uid || ''),
+    email: (canonical?.email || String(mpRow?.email || '')).toLowerCase(),
+    accountRole: canonical?.accountRole || mpRow?.account_role || 'artisan',
+    displayName: mpRow?.display_name || canonical?.displayName || 'عضو الشمساوية',
+    brandName: mpRow?.brand_name || canonical?.brandName || '',
+    familyNickname: mpRow?.family_nickname || canonical?.familyNickname || '',
+    gender:
+      artisanMeta.gender === 'male' || artisanMeta.gender === 'female'
+        ? artisanMeta.gender
+        : canonical?.gender || 'female',
+    personalAvatar: unifiedPhoto,
+    brandLogo: unifiedPhoto,
+    brandLogoEn: i18nMeta.brandLogoEn || undefined,
+    defaultLanguage: i18nMeta.defaultLanguage || 'ar',
+    enabledLanguages:
+      Array.isArray(i18nMeta.enabledLanguages) && i18nMeta.enabledLanguages.length > 0
+        ? i18nMeta.enabledLanguages
+        : ['ar', 'en'],
+    translations:
+      i18nMeta.translations && typeof i18nMeta.translations === 'object'
+        ? i18nMeta.translations
+        : undefined,
+    bioHeadline: mpRow?.bio_headline || '',
+    storyText:
+      mpRow?.story_text !== undefined && mpRow?.story_text !== ''
+        ? mpRow.story_text
+        : canonical?.legacyStory || '',
+    phone: mpRow?.phone || canonical?.phone || '',
+    country: mpRow?.country || canonical?.country || 'مصر',
+    governorate: mpRow?.governorate || canonical?.governorate || '',
+    storeSlug: canonical?.storeSlug || mpRow?.store_slug || '',
+    craftsLabels: canonical?.craftsLabels?.length
+      ? canonical.craftsLabels
+      : Array.isArray(mpRow?.crafts_labels)
+      ? mpRow.crafts_labels
+      : [],
+    medal: canonical?.medal || null,
+    ratingStars: canonical?.ratingStars || 5,
+    showcasePosts:
+      mpShowcase.length > 0
+        ? mpShowcase.slice(0, EDGE_MAX_SHOWCASE_POSTS)
+        : (canonical?.legacyShowcase || []).slice(0, EDGE_MAX_SHOWCASE_POSTS),
+    visibility: normalizeEdgeMemberVisibility(rawVis),
+    skillLevel: artisanMeta.skillLevel || (canonical?.accountRole === 'superadmin' ? 'expert_trainer' : 'intermediate'),
+    assessmentScore: artisanMeta.assessmentScore ?? undefined,
+    trainerVerified: Boolean(artisanMeta.trainerVerified ?? canonical?.accountRole === 'superadmin'),
+    trainerPostLimit:
+      typeof artisanMeta.trainerPostLimit === 'number'
+        ? artisanMeta.trainerPostLimit
+        : Number(cfg.trainerDefaultPostLimit ?? 15),
+    trainerPosts,
+    profileTheme: profileThemeMeta,
+    updatedAt: mpRow?.updated_at || new Date().toISOString(),
+    _rawVisibility: rawVis,
+  };
+}
+
+async function resolveEdgeOwnerMemberId(
+  request: Request,
+  env: CloudflareEnv,
+  user: { id: string; email: string }
+): Promise<string> {
+  if (SUPER_ADMIN_EMAILS.has(user.email)) return 'super_admin';
+
+  // Prefer verified supplier owned by this user
+  const supByUid = await querySingleSupabaseRow(env, 'platform_suppliers', 'owner_uid', user.id, false);
+  if (supByUid?.id) return String(supByUid.id);
+  const supByEmail = await querySingleSupabaseRow(env, 'platform_suppliers', 'email', user.email, true);
+  if (supByEmail?.id) return String(supByEmail.id);
+
+  // Else verified workshop owned by this user
+  const wsByUid = await querySingleSupabaseRow(env, 'workshops', 'owner_uid', user.id, false);
+  if (wsByUid?.id) return String(wsByUid.id);
+  const wsByEmail = await querySingleSupabaseRow(env, 'workshops', 'email', user.email, true);
+  if (wsByEmail?.id) return String(wsByEmail.id);
+
+  // Optional x-workshop-id only if it belongs to caller or no workshop row exists yet
+  const hdrWid = String(request.headers.get('x-workshop-id') || '').trim();
+  if (hdrWid && hdrWid !== 'ALL_WORKSHOPS') {
+    const wsCheck = await querySingleSupabaseRow(env, 'workshops', 'id', hdrWid, false);
+    if (
+      !wsCheck ||
+      String(wsCheck.owner_uid || '') === user.id ||
+      String(wsCheck.email || '').toLowerCase() === user.email
+    ) {
+      return hdrWid;
+    }
+  }
+  return user.id;
+}
+
+async function upsertEdgeMemberProfileRow(env: CloudflareEnv, record: Record<string, any>): Promise<boolean> {
+  const res = await supabaseRestFetch(env, 'member_profiles?on_conflict=member_id', {
+    method: 'POST',
+    headers: {
+      Prefer: 'resolution=merge-duplicates,return=minimal',
+    },
+    body: JSON.stringify(record),
+  });
+  return Boolean(res && res.ok);
+}
+
+async function handleEdgeGetMemberProfile(
+  request: Request,
+  env: CloudflareEnv,
+  rawMemberId: string
+): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    const rawViewer = String(url.searchParams.get('viewerRole') || 'customers').trim();
+    const viewerRole: 'artisans' | 'suppliers' | 'customers' | 'owner' =
+      rawViewer === 'artisans' || rawViewer === 'suppliers' || rawViewer === 'owner'
+        ? rawViewer
+        : 'customers';
+
+    const caller = await verifySupabaseUser(request, env);
+    const fullWithMeta = await buildEdgeResolvedMemberProfile(env, rawMemberId, caller);
+    if (!fullWithMeta) {
+      return jsonResponse({ error: 'تعذر العثور على الملف الشخصي المطلوب' }, 404);
+    }
+
+    const { _rawVisibility, ...full } = fullWithMeta;
+    const isOwner =
+      Boolean(caller?.email && full.email && caller.email === full.email.toLowerCase()) ||
+      Boolean(caller?.id && full.ownerUid && caller.id === full.ownerUid) ||
+      Boolean(caller?.email && SUPER_ADMIN_EMAILS.has(caller.email) && full.accountRole === 'superadmin');
+
+    const effectiveRole =
+      isOwner && viewerRole === 'owner'
+        ? 'owner'
+        : viewerRole === 'owner'
+        ? 'artisans'
+        : viewerRole;
+
+    const payload = applyEdgeVisibilityFilter(full, effectiveRole);
+    return jsonResponse({ success: true, isOwner, profile: payload });
+  } catch (err: any) {
+    return jsonResponse({ error: err?.message || 'تعذر تحميل الملف الشخصي' }, 500);
+  }
+}
+
+async function handleEdgeUpdateMemberProfile(request: Request, env: CloudflareEnv): Promise<Response> {
+  try {
+    const user = await verifySupabaseUser(request, env);
+    if (!user) return jsonResponse({ error: 'يرجى تسجيل الدخول أولاً' }, 401);
+
+    const memberId = await resolveEdgeOwnerMemberId(request, env, user);
+    const currentWithMeta = await buildEdgeResolvedMemberProfile(env, memberId, user);
+    const rawVis = currentWithMeta?._rawVisibility || {};
+    const body: any = await request.json().catch(() => ({}));
+    const nowIso = new Date().toISOString();
+
+    const nextVisibility =
+      body.visibility !== undefined
+        ? normalizeEdgeMemberVisibility(body.visibility)
+        : normalizeEdgeMemberVisibility(rawVis);
+
+    const unifiedAvatar =
+      body.personalAvatar !== undefined
+        ? body.personalAvatar && isSafeEdgeImageUrl(body.personalAvatar)
+          ? String(body.personalAvatar)
+          : null
+        : currentWithMeta?.personalAvatar ?? null;
+
+    const existingMeta = (rawVis.__artisanMeta && typeof rawVis.__artisanMeta === 'object')
+      ? rawVis.__artisanMeta
+      : {};
+    const cfg = await fetchEdgeGrowthConfig(env);
+    const customLevelIds = Array.isArray(cfg?.customSkillLevels)
+      ? cfg.customSkillLevels.map((l: any) => String(l?.id || '').trim()).filter(Boolean)
+      : [];
+    const validLevels = new Set(['beginner', 'intermediate', 'pro', 'expert_trainer', ...customLevelIds]);
+    const nextSkillLevel =
+      typeof body.skillLevel === 'string' && validLevels.has(body.skillLevel)
+        ? body.skillLevel
+        : existingMeta.skillLevel || currentWithMeta?.skillLevel || 'intermediate';
+    const nextAssessmentScore =
+      typeof body.assessmentScore === 'number'
+        ? body.assessmentScore
+        : existingMeta.assessmentScore;
+    const nextGender: 'male' | 'female' | undefined =
+      body.gender === 'male' || body.gender === 'female'
+        ? body.gender
+        : existingMeta.gender === 'male' || existingMeta.gender === 'female'
+        ? existingMeta.gender
+        : undefined;
+
+    const nextArtisanMeta = {
+      ...existingMeta,
+      skillLevel: nextSkillLevel,
+      ...(nextAssessmentScore !== undefined ? { assessmentScore: nextAssessmentScore } : {}),
+      ...(nextGender ? { gender: nextGender } : {}),
+      updatedAt: nowIso,
+    };
+
+    const existingI18n = (rawVis.__i18n && typeof rawVis.__i18n === 'object') ? rawVis.__i18n : {};
+    const nextI18n = {
+      ...existingI18n,
+      ...(body.brandLogoEn !== undefined ? { brandLogoEn: body.brandLogoEn || null } : {}),
+      ...(body.defaultLanguage !== undefined ? { defaultLanguage: body.defaultLanguage } : {}),
+      ...(Array.isArray(body.enabledLanguages) ? { enabledLanguages: body.enabledLanguages } : {}),
+      ...(body.translations !== undefined ? { translations: body.translations } : {}),
+    };
+
+    const existingTheme =
+      rawVis.__profileTheme && typeof rawVis.__profileTheme === 'object'
+        ? rawVis.__profileTheme
+        : undefined;
+    const nextProfileTheme =
+      body.profileTheme === null
+        ? undefined
+        : body.profileTheme && typeof body.profileTheme === 'object'
+        ? body.profileTheme
+        : existingTheme;
+
+    const visibilityWithMeta: any = {
+      ...nextVisibility,
+      __artisanMeta: nextArtisanMeta,
+      __i18n: nextI18n,
+      ...(nextProfileTheme ? { __profileTheme: nextProfileTheme } : {}),
+    };
+
+    const record = {
+      member_id: memberId,
+      owner_uid: currentWithMeta?.ownerUid || user.id,
+      email: (currentWithMeta?.email || user.email || '').toLowerCase(),
+      account_role: currentWithMeta?.accountRole || (SUPER_ADMIN_EMAILS.has(user.email) ? 'superadmin' : 'artisan'),
+      display_name:
+        body.displayName !== undefined
+          ? String(body.displayName).trim().slice(0, 120)
+          : currentWithMeta?.displayName || '',
+      brand_name:
+        body.brandName !== undefined
+          ? String(body.brandName).trim().slice(0, 120)
+          : currentWithMeta?.brandName || '',
+      family_nickname:
+        body.familyNickname !== undefined
+          ? String(body.familyNickname).trim().slice(0, 80)
+          : currentWithMeta?.familyNickname || '',
+      personal_avatar: unifiedAvatar,
+      brand_logo: unifiedAvatar,
+      bio_headline:
+        body.bioHeadline !== undefined
+          ? String(body.bioHeadline).trim().slice(0, 160)
+          : currentWithMeta?.bioHeadline || '',
+      story_text:
+        body.storyText !== undefined
+          ? String(body.storyText).trim().slice(0, 1800)
+          : currentWithMeta?.storyText || '',
+      phone:
+        body.phone !== undefined
+          ? String(body.phone).trim().slice(0, 40)
+          : currentWithMeta?.phone || '',
+      country: currentWithMeta?.country || 'مصر',
+      governorate:
+        body.governorate !== undefined
+          ? String(body.governorate).trim().slice(0, 80)
+          : currentWithMeta?.governorate || '',
+      store_slug: currentWithMeta?.storeSlug || '',
+      crafts_labels: currentWithMeta?.craftsLabels || [],
+      showcase_posts: (currentWithMeta?.showcasePosts || []).slice(0, EDGE_MAX_SHOWCASE_POSTS),
+      profile_visibility: visibilityWithMeta,
+      updated_at: nowIso,
+    };
+
+    const ok = await upsertEdgeMemberProfileRow(env, record);
+    if (!ok) {
+      return jsonResponse({ error: 'تعذر حفظ الملف الشخصي في قاعدة البيانات' }, 500);
+    }
+
+    // Bi-directionally sync back to platform_suppliers / workshops
+    if (record.account_role === 'supplier') {
+      const supPatch: Record<string, any> = { updated_at: nowIso };
+      if (body.personalAvatar !== undefined) supPatch.logo_url = unifiedAvatar || '/alshams_falcon_emblem.png';
+      if (body.phone !== undefined) supPatch.phone = record.phone;
+      if (body.governorate !== undefined) supPatch.governorate = record.governorate;
+      if (nextGender) supPatch.gender = nextGender;
+      await supabaseRestFetch(
+        env,
+        `platform_suppliers?id=eq.${encodeURIComponent(memberId)}`,
+        { method: 'PATCH', body: JSON.stringify(supPatch) }
+      ).catch(() => {});
+    } else if (record.account_role === 'artisan') {
+      const wsPatch: Record<string, any> = {};
+      if (body.personalAvatar !== undefined) wsPatch.logo_data = unifiedAvatar || '';
+      if (body.phone !== undefined) wsPatch.phone = record.phone;
+      if (nextGender) wsPatch.gender = nextGender;
+      if (body.displayName !== undefined && record.display_name) wsPatch.artist_name = record.display_name;
+      if (Object.keys(wsPatch).length > 0) {
+        await supabaseRestFetch(
+          env,
+          `workshops?id=eq.${encodeURIComponent(memberId)}`,
+          { method: 'PATCH', body: JSON.stringify(wsPatch) }
+        ).catch(() => {});
+      }
+    }
+
+    const updatedWithMeta = await buildEdgeResolvedMemberProfile(env, memberId, user);
+    const updatedClean = updatedWithMeta ? (({ _rawVisibility, ...rest }) => rest)(updatedWithMeta) : null;
+    return jsonResponse({ success: true, profile: updatedClean });
+  } catch (err: any) {
+    return jsonResponse({ error: err?.message || 'تعذر حفظ الملف الشخصي' }, 500);
+  }
+}
+
+async function handleEdgeAddShowcasePost(request: Request, env: CloudflareEnv): Promise<Response> {
+  try {
+    const user = await verifySupabaseUser(request, env);
+    if (!user) return jsonResponse({ error: 'يرجى تسجيل الدخول أولاً' }, 401);
+
+    const memberId = await resolveEdgeOwnerMemberId(request, env, user);
+    const body: any = await request.json().catch(() => ({}));
+    const imageUrl = String(body?.imageUrl || '').trim();
+    const caption = String(body?.caption || '').trim().slice(0, 600);
+    const captionEn = String(body?.captionEn || '').trim().slice(0, 600);
+    const rawTranslations =
+      body?.translations && typeof body.translations === 'object' ? body.translations : undefined;
+
+    if (!isSafeEdgeImageUrl(imageUrl)) {
+      return jsonResponse({ error: 'يرجى اختيار صورة صحيحة للمنشور أولاً' }, 400);
+    }
+
+    const current = await buildEdgeResolvedMemberProfile(env, memberId, user);
+    const currentPosts: any[] = Array.isArray(current?.showcasePosts) ? current!.showcasePosts : [];
+    if (currentPosts.length >= EDGE_MAX_SHOWCASE_POSTS) {
+      return jsonResponse(
+        {
+          error: `وصلت للحد الأقصى (${EDGE_MAX_SHOWCASE_POSTS} منشورات في معرض أعمالك). يمكنك تعديل أو حذف أحد المنشورات الحالية لتتمكن من إضافة منشور جديد.`,
+        },
+        400
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const newPost: any = {
+      id: `sc_${crypto.randomUUID().slice(0, 12)}`,
+      imageUrl,
+      caption,
+      ...(captionEn ? { captionEn } : {}),
+      ...(rawTranslations ? { translations: rawTranslations } : {}),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const nextPosts = [newPost, ...currentPosts].slice(0, EDGE_MAX_SHOWCASE_POSTS);
+    const rawVis = current?._rawVisibility || {};
+    const preservedVis = {
+      ...normalizeEdgeMemberVisibility(rawVis),
+      ...(rawVis.__artisanMeta ? { __artisanMeta: rawVis.__artisanMeta } : {}),
+      ...(rawVis.__i18n ? { __i18n: rawVis.__i18n } : {}),
+      ...(rawVis.__profileTheme ? { __profileTheme: rawVis.__profileTheme } : {}),
+    };
+
+    await upsertEdgeMemberProfileRow(env, {
+      member_id: memberId,
+      owner_uid: current?.ownerUid || user.id,
+      email: (current?.email || user.email || '').toLowerCase(),
+      account_role: current?.accountRole || 'artisan',
+      display_name: current?.displayName || '',
+      brand_name: current?.brandName || '',
+      family_nickname: current?.familyNickname || '',
+      personal_avatar: current?.personalAvatar ?? null,
+      brand_logo: current?.brandLogo ?? null,
+      bio_headline: current?.bioHeadline || '',
+      story_text: current?.storyText || '',
+      phone: current?.phone || '',
+      country: current?.country || 'مصر',
+      governorate: current?.governorate || '',
+      store_slug: current?.storeSlug || '',
+      crafts_labels: current?.craftsLabels || [],
+      showcase_posts: nextPosts,
+      profile_visibility: preservedVis,
+      updated_at: nowIso,
+    });
+
+    return jsonResponse({ success: true, post: newPost, showcasePosts: nextPosts });
+  } catch (err: any) {
+    return jsonResponse({ error: err?.message || 'تعذر إضافة المنشور' }, 500);
+  }
+}
+
+async function handleEdgeUpdateShowcasePost(
+  request: Request,
+  env: CloudflareEnv,
+  postId: string
+): Promise<Response> {
+  try {
+    const user = await verifySupabaseUser(request, env);
+    if (!user) return jsonResponse({ error: 'يرجى تسجيل الدخول أولاً' }, 401);
+
+    const memberId = await resolveEdgeOwnerMemberId(request, env, user);
+    const body: any = await request.json().catch(() => ({}));
+    const current = await buildEdgeResolvedMemberProfile(env, memberId, user);
+    const currentPosts: any[] = Array.isArray(current?.showcasePosts) ? current!.showcasePosts : [];
+    const targetIdx = currentPosts.findIndex((p: any) => p.id === postId);
+    if (targetIdx < 0) return jsonResponse({ error: 'المنشور غير موجود في معرضك' }, 404);
+
+    const nowIso = new Date().toISOString();
+    const nextPosts = [...currentPosts];
+    const nextImg = body?.imageUrl && isSafeEdgeImageUrl(body.imageUrl)
+      ? String(body.imageUrl).trim()
+      : nextPosts[targetIdx].imageUrl;
+    nextPosts[targetIdx] = {
+      ...nextPosts[targetIdx],
+      imageUrl: nextImg,
+      caption: body?.caption !== undefined ? String(body.caption).trim().slice(0, 600) : nextPosts[targetIdx].caption,
+      ...(body?.captionEn !== undefined ? { captionEn: String(body.captionEn).trim().slice(0, 600) } : {}),
+      ...(body?.translations && typeof body.translations === 'object' ? { translations: body.translations } : {}),
+      updatedAt: nowIso,
+    };
+
+    const rawVis = current?._rawVisibility || {};
+    await upsertEdgeMemberProfileRow(env, {
+      member_id: memberId,
+      owner_uid: current?.ownerUid || user.id,
+      email: (current?.email || user.email || '').toLowerCase(),
+      account_role: current?.accountRole || 'artisan',
+      display_name: current?.displayName || '',
+      brand_name: current?.brandName || '',
+      family_nickname: current?.familyNickname || '',
+      personal_avatar: current?.personalAvatar ?? null,
+      brand_logo: current?.brandLogo ?? null,
+      bio_headline: current?.bioHeadline || '',
+      story_text: current?.storyText || '',
+      phone: current?.phone || '',
+      country: current?.country || 'مصر',
+      governorate: current?.governorate || '',
+      store_slug: current?.storeSlug || '',
+      crafts_labels: current?.craftsLabels || [],
+      showcase_posts: nextPosts,
+      profile_visibility: {
+        ...normalizeEdgeMemberVisibility(rawVis),
+        ...(rawVis.__artisanMeta ? { __artisanMeta: rawVis.__artisanMeta } : {}),
+        ...(rawVis.__i18n ? { __i18n: rawVis.__i18n } : {}),
+        ...(rawVis.__profileTheme ? { __profileTheme: rawVis.__profileTheme } : {}),
+      },
+      updated_at: nowIso,
+    });
+
+    return jsonResponse({ success: true, showcasePosts: nextPosts });
+  } catch (err: any) {
+    return jsonResponse({ error: err?.message || 'تعذر تعديل المنشور' }, 500);
+  }
+}
+
+async function handleEdgeDeleteShowcasePost(
+  request: Request,
+  env: CloudflareEnv,
+  postId: string
+): Promise<Response> {
+  try {
+    const user = await verifySupabaseUser(request, env);
+    if (!user) return jsonResponse({ error: 'يرجى تسجيل الدخول أولاً' }, 401);
+
+    const memberId = await resolveEdgeOwnerMemberId(request, env, user);
+    const current = await buildEdgeResolvedMemberProfile(env, memberId, user);
+    const currentPosts: any[] = Array.isArray(current?.showcasePosts) ? current!.showcasePosts : [];
+    const nextPosts = currentPosts.filter((p: any) => p.id !== postId);
+    const nowIso = new Date().toISOString();
+    const rawVis = current?._rawVisibility || {};
+
+    await upsertEdgeMemberProfileRow(env, {
+      member_id: memberId,
+      owner_uid: current?.ownerUid || user.id,
+      email: (current?.email || user.email || '').toLowerCase(),
+      account_role: current?.accountRole || 'artisan',
+      display_name: current?.displayName || '',
+      brand_name: current?.brandName || '',
+      family_nickname: current?.familyNickname || '',
+      personal_avatar: current?.personalAvatar ?? null,
+      brand_logo: current?.brandLogo ?? null,
+      bio_headline: current?.bioHeadline || '',
+      story_text: current?.storyText || '',
+      phone: current?.phone || '',
+      country: current?.country || 'مصر',
+      governorate: current?.governorate || '',
+      store_slug: current?.storeSlug || '',
+      crafts_labels: current?.craftsLabels || [],
+      showcase_posts: nextPosts,
+      profile_visibility: {
+        ...normalizeEdgeMemberVisibility(rawVis),
+        ...(rawVis.__artisanMeta ? { __artisanMeta: rawVis.__artisanMeta } : {}),
+        ...(rawVis.__i18n ? { __i18n: rawVis.__i18n } : {}),
+        ...(rawVis.__profileTheme ? { __profileTheme: rawVis.__profileTheme } : {}),
+      },
+      updated_at: nowIso,
+    });
+
+    return jsonResponse({ success: true, showcasePosts: nextPosts });
+  } catch (err: any) {
+    return jsonResponse({ error: err?.message || 'تعذر حذف المنشور' }, 500);
+  }
+}
+
+async function handleEdgeAddTrainerPost(request: Request, env: CloudflareEnv): Promise<Response> {
+  try {
+    const user = await verifySupabaseUser(request, env);
+    if (!user) return jsonResponse({ error: 'يرجى تسجيل الدخول أولاً' }, 401);
+
+    const memberId = await resolveEdgeOwnerMemberId(request, env, user);
+    const current = await buildEdgeResolvedMemberProfile(env, memberId, user);
+    const isSuper = SUPER_ADMIN_EMAILS.has(user.email);
+    const cfg = await fetchEdgeGrowthConfig(env);
+
+    const customLevelsArr: any[] = Array.isArray(cfg?.customSkillLevels) ? cfg.customSkillLevels : [];
+    const matchedLevelDef = customLevelsArr.find((l: any) => l?.id === current?.skillLevel);
+    const levelAllowsLessons = matchedLevelDef?.permissions
+      ? Boolean(matchedLevelDef.permissions.canPublishLessons)
+      : current?.skillLevel === 'expert_trainer';
+
+    if (!isSuper && !levelAllowsLessons && !current?.trainerVerified) {
+      return jsonResponse(
+        {
+          error:
+            'هذه الميزة مفتوحة لمستوى «خبير» والمستويات المصرح لها بالنشر. يمكنك تحديث مستواك من ملفك الشخصي أولاً.',
+        },
+        403
+      );
+    }
+
+    const body: any = await request.json().catch(() => ({}));
+    const title = String(body?.title || '').trim().slice(0, 140);
+    const titleEn = String(body?.titleEn || '').trim().slice(0, 140);
+    const description = String(body?.description || '').trim().slice(0, 1000);
+    const descriptionEn = String(body?.descriptionEn || '').trim().slice(0, 1000);
+    const effectiveTitle = title || titleEn;
+    const effectiveDesc = description || descriptionEn;
+    const url = String(body?.url || '').trim().slice(0, 600);
+    const platform = String(body?.platform || 'youtube').trim().slice(0, 40);
+    const rawOrientation = String(body?.videoOrientation || 'auto').trim();
+    const videoOrientation: 'auto' | 'portrait' | 'landscape' | 'square' =
+      rawOrientation === 'portrait' || rawOrientation === 'landscape' || rawOrientation === 'square'
+        ? rawOrientation
+        : 'auto';
+    const rawAspect = Number(body?.videoAspectRatio);
+    const videoAspectRatio =
+      Number.isFinite(rawAspect) && rawAspect > 0.25 && rawAspect < 4 ? rawAspect : undefined;
+    const rawAudience = body?.audience || {};
+    const audience = {
+      artisans: rawAudience.artisans !== false,
+      suppliers: rawAudience.suppliers !== false,
+      customers: rawAudience.customers !== false,
+    };
+    const publishToFamily = body?.publishToFamily !== false;
+
+    if (!effectiveTitle) {
+      return jsonResponse({ error: 'يرجى كتابة عنوان الشرح بالعربي أو بالإنجليزي' }, 400);
+    }
+    if (!url || !/^https?:\/\//i.test(url)) {
+      return jsonResponse({ error: 'يرجى لصق رابط صحيح يبدأ بـ https:// لمنصة التواصل' }, 400);
+    }
+
+    const currentPosts = Array.isArray(current?.trainerPosts) ? current!.trainerPosts : [];
+    const postLimit = Number(current?.trainerPostLimit ?? cfg.trainerDefaultPostLimit ?? 15);
+    if (!isSuper && postLimit > 0 && currentPosts.length >= postLimit) {
+      return jsonResponse(
+        {
+          error: `وصلت للحد الأقصى لمنشورات المدرب (${postLimit} منشوراً). يمكنك حذف منشور قديم أو التواصل مع الإدارة لرفع الحد.`,
+        },
+        400
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const postId = `tr_${crypto.randomUUID().slice(0, 12)}`;
+    const authorGender: 'male' | 'female' =
+      current?.gender === 'male' ? 'male' : current?.gender === 'female' ? 'female' : isSuper ? 'male' : 'female';
+    const expertNoun = authorGender === 'female' ? 'الخبيرة' : 'الخبير';
+    const expertShort = authorGender === 'female' ? 'خبيرة' : 'خبير';
+
+    let familyPostId: string | null = null;
+    if (publishToFamily) {
+      familyPostId = crypto.randomUUID();
+      const embedTag = JSON.stringify({
+        title: effectiveTitle,
+        ...(titleEn ? { titleEn } : {}),
+        url,
+        platform,
+        videoOrientation,
+        ...(videoAspectRatio ? { videoAspectRatio } : {}),
+        authorGender,
+        trainerBadge: true,
+        postId,
+      });
+      const visibleBody = [
+        `🎓 درس وشرح جديد من ${expertNoun}: ${current?.displayName || expertShort}`,
+        `📌 ${effectiveTitle}`,
+        effectiveDesc || '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const familyRow = {
+        id: familyPostId,
+        workshop_id: memberId,
+        author_email: current?.email || user.email,
+        author_name: current?.displayName || expertShort,
+        brand_name: current?.brandName || '',
+        avatar_url: current?.personalAvatar || null,
+        medal: current?.medal || null,
+        rating_stars: current?.ratingStars || 5,
+        is_super_admin: isSuper,
+        author_role: current?.accountRole || 'artisan',
+        post_type: 'text',
+        poll_options: [],
+        content: `${visibleBody}\n[[SHAMS_EMBED:${embedTag}]]`,
+        created_at: nowIso,
+      };
+      await supabaseRestFetch(env, 'family_posts', {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify(familyRow),
+      }).catch(() => {});
+
+      if (cfg.trainerAutoNotifyArtisans !== false) {
+        await supabaseRestFetch(env, 'trainer_lesson_alerts?on_conflict=id', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({
+            id: `tr_alert_${crypto.randomUUID().slice(0, 10)}`,
+            trainer_member_id: memberId,
+            trainer_name: current?.displayName || expertShort,
+            trainer_brand: current?.brandName || '',
+            post_id: postId,
+            family_post_id: familyPostId || '',
+            title: effectiveTitle,
+            platform,
+            created_at: nowIso,
+          }),
+        }).catch(() => {});
+      }
+    }
+
+    const newTrainerPost = {
+      id: postId,
+      memberId,
+      authorName: current?.displayName || expertShort,
+      brandName: current?.brandName || '',
+      authorAvatar: current?.personalAvatar || null,
+      authorGender,
+      title,
+      ...(titleEn ? { titleEn } : {}),
+      description,
+      ...(descriptionEn ? { descriptionEn } : {}),
+      url,
+      platform,
+      videoOrientation,
+      ...(videoAspectRatio ? { videoAspectRatio } : {}),
+      audience,
+      familyPostId,
+      notifyArtisans: publishToFamily && cfg.trainerAutoNotifyArtisans !== false,
+      createdAt: nowIso,
+    };
+
+    await supabaseRestFetch(env, 'trainer_embedded_posts?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        id: newTrainerPost.id,
+        member_id: memberId,
+        member_role: 'artisan',
+        author_name: newTrainerPost.authorName,
+        author_brand: newTrainerPost.brandName,
+        platform: newTrainerPost.platform,
+        title: newTrainerPost.title,
+        description: newTrainerPost.description || '',
+        source_url: newTrainerPost.url,
+        embed_url: newTrainerPost.url,
+        visibility_audiences: Object.entries(audience)
+          .filter(([, v]) => Boolean(v))
+          .map(([k]) => k),
+        family_post_id: familyPostId || '',
+        approved: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      }),
+    }).catch(() => {});
+
+    const nextTrainerPosts = [newTrainerPost, ...currentPosts];
+    const rawVis = current?._rawVisibility || {};
+    const existingMeta = (rawVis.__artisanMeta && typeof rawVis.__artisanMeta === 'object')
+      ? rawVis.__artisanMeta
+      : {};
+    await upsertEdgeMemberProfileRow(env, {
+      member_id: memberId,
+      owner_uid: current?.ownerUid || user.id,
+      email: (current?.email || user.email || '').toLowerCase(),
+      account_role: current?.accountRole || 'artisan',
+      display_name: current?.displayName || '',
+      brand_name: current?.brandName || '',
+      family_nickname: current?.familyNickname || '',
+      personal_avatar: current?.personalAvatar ?? null,
+      brand_logo: current?.brandLogo ?? null,
+      bio_headline: current?.bioHeadline || '',
+      story_text: current?.storyText || '',
+      phone: current?.phone || '',
+      country: current?.country || 'مصر',
+      governorate: current?.governorate || '',
+      store_slug: current?.storeSlug || '',
+      crafts_labels: current?.craftsLabels || [],
+      showcase_posts: (current?.showcasePosts || []).slice(0, EDGE_MAX_SHOWCASE_POSTS),
+      profile_visibility: {
+        ...normalizeEdgeMemberVisibility(rawVis),
+        ...(rawVis.__i18n ? { __i18n: rawVis.__i18n } : {}),
+        ...(rawVis.__profileTheme ? { __profileTheme: rawVis.__profileTheme } : {}),
+        __artisanMeta: {
+          ...existingMeta,
+          skillLevel:
+            existingMeta.skillLevel === 'expert_trainer'
+              ? 'expert_trainer'
+              : isSuper
+              ? 'expert_trainer'
+              : existingMeta.skillLevel || current?.skillLevel || 'intermediate',
+          trainerPosts: nextTrainerPosts,
+          updatedAt: nowIso,
+        },
+      },
+      updated_at: nowIso,
+    });
+
+    return jsonResponse({
+      success: true,
+      post: newTrainerPost,
+      trainerPosts: nextTrainerPosts,
+      familyPostId,
+      notifiedCount: publishToFamily ? 1 : 0,
+    });
+  } catch (err: any) {
+    return jsonResponse({ error: err?.message || 'تعذر نشر الدرس المدمج' }, 500);
+  }
+}
+
+async function handleEdgeDeleteTrainerPost(
+  request: Request,
+  env: CloudflareEnv,
+  postId: string
+): Promise<Response> {
+  try {
+    const user = await verifySupabaseUser(request, env);
+    if (!user) return jsonResponse({ error: 'يرجى تسجيل الدخول أولاً' }, 401);
+
+    const memberId = await resolveEdgeOwnerMemberId(request, env, user);
+    const isSuper = SUPER_ADMIN_EMAILS.has(user.email);
+    const current = await buildEdgeResolvedMemberProfile(env, memberId, user);
+    const nextPosts = (current?.trainerPosts || []).filter((p: any) => p.id !== postId);
+    const nowIso = new Date().toISOString();
+
+    const postFilter = isSuper
+      ? `id=eq.${encodeURIComponent(postId)}`
+      : `id=eq.${encodeURIComponent(postId)}&member_id=eq.${encodeURIComponent(memberId)}`;
+    const alertFilter = isSuper
+      ? `post_id=eq.${encodeURIComponent(postId)}`
+      : `post_id=eq.${encodeURIComponent(postId)}&trainer_member_id=eq.${encodeURIComponent(memberId)}`;
+
+    await Promise.all([
+      supabaseRestFetch(env, `trainer_embedded_posts?${postFilter}`, { method: 'DELETE' }).catch(() => {}),
+      supabaseRestFetch(env, `trainer_lesson_alerts?${alertFilter}`, { method: 'DELETE' }).catch(() => {}),
+    ]);
+
+    if (current) {
+      const rawVis = current._rawVisibility || {};
+      const existingMeta = (rawVis.__artisanMeta && typeof rawVis.__artisanMeta === 'object')
+        ? rawVis.__artisanMeta
+        : {};
+      await upsertEdgeMemberProfileRow(env, {
+        member_id: memberId,
+        owner_uid: current.ownerUid || user.id,
+        email: (current.email || user.email || '').toLowerCase(),
+        account_role: current.accountRole || 'artisan',
+        display_name: current.displayName || '',
+        brand_name: current.brandName || '',
+        family_nickname: current.familyNickname || '',
+        personal_avatar: current.personalAvatar ?? null,
+        brand_logo: current.brandLogo ?? null,
+        bio_headline: current.bioHeadline || '',
+        story_text: current.storyText || '',
+        phone: current.phone || '',
+        country: current.country || 'مصر',
+        governorate: current.governorate || '',
+        store_slug: current.storeSlug || '',
+        crafts_labels: current.craftsLabels || [],
+        showcase_posts: (current.showcasePosts || []).slice(0, EDGE_MAX_SHOWCASE_POSTS),
+        profile_visibility: {
+          ...normalizeEdgeMemberVisibility(rawVis),
+          ...(rawVis.__i18n ? { __i18n: rawVis.__i18n } : {}),
+          ...(rawVis.__profileTheme ? { __profileTheme: rawVis.__profileTheme } : {}),
+          __artisanMeta: {
+            ...existingMeta,
+            trainerPosts: nextPosts,
+            updatedAt: nowIso,
+          },
+        },
+        updated_at: nowIso,
+      });
+    }
+
+    return jsonResponse({ success: true, trainerPosts: nextPosts });
+  } catch (err: any) {
+    return jsonResponse({ error: err?.message || 'تعذر حذف المنشور' }, 500);
+  }
 }
 
 function decodeDataImageUriToResponse(dataUri: string): Response | null {

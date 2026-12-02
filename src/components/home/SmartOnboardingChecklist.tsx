@@ -180,7 +180,17 @@ export const SmartOnboardingChecklist: React.FC<SmartOnboardingChecklistProps> =
     if (step.actionTarget === 'share_store' || step.actionTarget === 'share_referral') {
       let url = '';
       if (step.actionTarget === 'share_store') {
-        const slug = getWorkshopCleanSlug(profile);
+        const slug = String(getWorkshopCleanSlug(profile) || '').trim();
+        const isInvalidSlug =
+          !slug ||
+          slug === 'store' ||
+          slug === 'workshop' ||
+          slug === '00000000-0000-0000-0000-000000000000';
+        if (isInvalidSlug || productsCount < 1) {
+          showToast('أضف أول منتج وفعّل رابط متجرك أولاً لتتمكن من نسخه ومشاركته مع عملائك');
+          onStepAction('first_product');
+          return;
+        }
         url = role === 'supplier' ? buildSupplierUrl(slug) : buildStoreUrl(slug);
       } else {
         const refProf = ensureReferralProfileLocal({
@@ -214,19 +224,7 @@ export const SmartOnboardingChecklist: React.FC<SmartOnboardingChecklistProps> =
       return;
     }
 
-    // Mark exploratory/non-metric steps done as soon as user opens them so they get rewarded smoothly
-    if (
-      step.id === 'pricing_or_theme' ||
-      step.actionTarget === 'family' ||
-      step.actionTarget === 'ai_falcon' ||
-      step.actionTarget === 'treasuries' ||
-      step.actionTarget === 'hr' ||
-      step.actionTarget === 'supplier_pos' ||
-      step.actionTarget === 'supplier_finance' ||
-      step.actionTarget === 'supplier_warehouse'
-    ) {
-      markOnboardingStepManualDone(accountKey, step.id);
-    }
+    // لا تُمنح النقاط لمجرد فتح الصفحة — تُحتسب الخطوة فقط بعد تنفيذها وحفظها فعلياً داخل الشاشة المستهدفة
 
     // Direct package-aware view dispatch for steps beyond the original 4 default views
     const viewDispatchMap: Partial<Record<typeof step.actionTarget, string>> = {

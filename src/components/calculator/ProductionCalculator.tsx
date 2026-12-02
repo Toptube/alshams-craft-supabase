@@ -48,6 +48,11 @@ import { WorkshopDynamicFieldsCard } from './WorkshopDynamicFieldsCard';
 import { UnifiedPricingStep4Panel } from './UnifiedPricingStep4Panel';
 import { playSuccessSound, playErrorSound } from '../../lib/sounds';
 import { useTranslation } from '../../lib/i18n';
+import { useExperienceMode } from '../../types/experienceMode';
+import {
+  getOnboardingWalletAccountKey,
+  markOnboardingStepManualDone,
+} from '../../services/onboardingJourneyService';
 import { compressImageFile } from '../../utils/imageCompressor';
 import {
   Calculator,
@@ -470,8 +475,14 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
   // "لا تظهر حقول الإدخال حتى تكتمل الاختيارات"
   const isSelectionComplete = Boolean(selectedSectionId && selectedCraftId && category);
 
+  const {
+    mode: experienceMode,
+    setMode: setExperienceMode,
+    allowSwitch: allowExperienceSwitch,
+  } = useExperienceMode('artisan', profile);
+
   const [productName, setProductName] = useState(
-    initialRecord?.productName || 'جدارية بوهيمية بالخرز الخشبي'
+    initialRecord?.productName || ''
   );
 
   const [productImageUrl, setProductImageUrl] = useState(
@@ -1849,8 +1860,16 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
       }
 
       playSuccessSound();
-      setSaveStatus(`تم حفظ وتوثيق المنتج برقم متسلسل #${serialNum} (${productCode}) بنجاح!`);
-      setTimeout(() => setSaveStatus(''), 3000);
+      try {
+        const onboardingKey = getOnboardingWalletAccountKey(profile);
+        markOnboardingStepManualDone(onboardingKey, 'pricing_or_theme');
+      } catch {}
+      setSaveStatus(
+        cloudSynced
+          ? `تم حفظ المنتج #${serialNum} (${productCode}) ومزامنته سحابياً مع كل أجهزتك بنجاح!`
+          : `تم حفظ المنتج #${serialNum} (${productCode}) وسيتم رفعه سحابياً تلقائياً فور توفر الاتصال.`
+      );
+      setTimeout(() => setSaveStatus(''), 3500);
 
       if (onSavedSuccess) onSavedSuccess();
     } catch (err: any) {
@@ -1866,66 +1885,82 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Banner - Strictly renamed to "حاسبة تكاليف المنتج" */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border border-amber-300/40 dark:border-amber-800/40">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-400">
-            <Calculator className="w-4 h-4" />
-            <span>نظام التسعير والهندسة الحرفية المتقدم</span>
+      {/* Top Banner — عنوان نظيف + مبدّل وضع الحرفي/المحاسب + حالة المزامنة السحابية */}
+      <div className="flex flex-col gap-3 p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border border-amber-300/40 dark:border-amber-800/40">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-400">
+              <Calculator className="w-4 h-4 shrink-0" />
+              <span>نظام التسعير وحساب تكلفة الإنتاج</span>
+            </div>
+            <h2 className="text-lg sm:text-2xl font-black text-stone-900 dark:text-stone-100 mt-1">
+              {productName.trim()
+                ? `حاسبة تكاليف المنتج: ${productName.trim()}`
+                : 'حاسبة تكاليف الإنتاج والتسعير'}
+            </h2>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-stone-900 dark:text-stone-100 mt-1">
-            حاسبة تكاليف المنتج: {productName || 'منتج جديد'}
-          </h2>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* مؤشر بصري لحالة التخزين والمزامنة السحابية */}
-          {syncStatus === 'synced' && (
-            <div
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold shadow-2xs"
-              title={tr('calc_synced_cloud')}
-            >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+          <div className="flex flex-wrap items-center gap-2">
+            {/* مبدّل وضع الحرفي / وضع المحاسب المباشر */}
+            {allowExperienceSwitch && (
+              <div
+                className="inline-flex items-center p-1 rounded-xl bg-[#EFE9DC] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] shadow-2xs"
+                role="group"
+                aria-label="تبديل وضع الحاسبة"
+              >
+                <button
+                  type="button"
+                  onClick={() => setExperienceMode('craft')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer whitespace-nowrap ${
+                    experienceMode === 'craft'
+                      ? 'bg-[#EA580C] text-white shadow-xs'
+                      : 'text-[#475569] dark:text-[#CBD5E1] hover:text-[#0C1427] dark:hover:text-white'
+                  }`}
+                >
+                  وضع الحرفي
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExperienceMode('accounting')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer whitespace-nowrap ${
+                    experienceMode === 'accounting'
+                      ? 'bg-[#0C1427] dark:bg-[#FBBF24] text-white dark:text-[#0C1427] shadow-xs'
+                      : 'text-[#475569] dark:text-[#CBD5E1] hover:text-[#0C1427] dark:hover:text-white'
+                  }`}
+                >
+                  وضع المحاسب
+                </button>
+              </div>
+            )}
+
+            {/* مؤشر المزامنة السحابية الواضح */}
+            {syncStatus === 'saving' ? (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 text-[11px] font-bold">
+                <RefreshCw className="w-3 h-3 animate-spin text-stone-500" />
+                <span>جاري الحفظ والمزامنة...</span>
+              </div>
+            ) : syncStatus === 'synced' ? (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold shadow-2xs">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                </span>
+                <Cloud className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>مزامنة سحابية تلقائية بين أجهزتك</span>
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 dark:bg-sky-950/60 border border-sky-300 dark:border-sky-800 text-sky-900 dark:text-sky-200 text-[11px] font-bold shadow-2xs">
+                <Cloud className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                <span>يتزامن تلقائياً مع أرشيفك السحابي عند الحفظ</span>
+              </div>
+            )}
+
+            {existingRecordId && (
+              <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-300/50">
+                تعديل سجل محفوظ
               </span>
-              <Cloud className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>{tr('calc_synced_cloud')}</span>
-            </div>
-          )}
-
-          {syncStatus === 'local_only' && (
-            <div
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] font-bold shadow-2xs"
-              title={tr('calc_local_only')}
-            >
-              <span className="relative flex h-2 w-2">
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
-              </span>
-              <HardDrive className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>{tr('calc_local_only')}</span>
-            </div>
-          )}
-
-          {syncStatus === 'saving' && (
-            <div
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 text-[11px] font-bold"
-              title={tr('calc_saving')}
-            >
-              <RefreshCw className="w-3 h-3 animate-spin text-stone-500" />
-              <span>{tr('calc_saving')}</span>
-            </div>
-          )}
-
-          {existingRecordId ? (
-            <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-300/50">
-              {tr('calc_editing_record') || 'تعديل مباشر على السجل الحالي'}
-            </span>
-          ) : (
-            <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-300/50">
-              {tr('calc_new_draft') || 'مسودة تسعير جديدة'}
-            </span>
-          )}
+            )}
+          </div>
         </div>
       </div>
 

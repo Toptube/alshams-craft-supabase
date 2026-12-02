@@ -4,12 +4,15 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
+  const isBuild = command === 'build';
   return {
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
+      ...(isBuild
+        ? [
+            VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
           'favicon.ico',
@@ -170,6 +173,20 @@ export default defineConfig(() => {
           type: 'classic',
         },
       }),
+          ]
+        : [
+            {
+              name: 'alshams-dev-pwa-stub',
+              resolveId(id: string) {
+                if (id === 'virtual:pwa-register') return '\0virtual:pwa-register';
+              },
+              load(id: string) {
+                if (id === '\0virtual:pwa-register') {
+                  return 'export function registerSW() { return () => Promise.resolve(); }';
+                }
+              },
+            },
+          ]),
     ],
     build: {
       chunkSizeWarningLimit: 900,

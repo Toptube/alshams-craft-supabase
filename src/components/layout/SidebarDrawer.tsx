@@ -246,7 +246,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-200 ${
+      className={`fixed inset-0 z-[120] flex justify-end transition-opacity duration-200 ${
         isVisible ? 'bg-[#060B18]/70 backdrop-blur-xs opacity-100' : 'bg-[#060B18]/0 opacity-0 pointer-events-none'
       }`}
       dir={isLtr ? 'ltr' : 'rtl'}
@@ -616,7 +616,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
         </div>
 
         {/* شريط الأدوات السفلي المدمج */}
-        <div className="p-3 border-t border-[#D4CCBC] dark:border-[#22355E] bg-[#E9E2D4] dark:bg-[#0D162E]">
+        <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-[#D4CCBC] dark:border-[#22355E] bg-[#E9E2D4] dark:bg-[#0D162E] relative z-10">
           <div className="flex items-center justify-between gap-1.5">
             {isModuleUnlockedBySubscription(
               'guide_start',

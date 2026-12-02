@@ -333,10 +333,10 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
                     type="button"
                     onClick={onOpenLandingDesignInjector}
                     title="حقن تصميم أو قالب جديد لصفحة الهبوط مع استيراد تلقائي للبيانات ومعاينة قبل النشر"
-                    className="w-full py-1.5 px-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 shadow-xs transition cursor-pointer"
+                    className="w-full py-1.5 px-1.5 sm:px-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[9.5px] sm:text-[11px] font-black flex items-center justify-center gap-1 shadow-xs transition cursor-pointer whitespace-nowrap"
                   >
                     <Code2 className="w-3 h-3 shrink-0" />
-                    <span className="truncate">حقن تصميم جديد</span>
+                    <span>حقن تصميم</span>
                   </button>
                 </div>
               );
@@ -368,11 +368,11 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
                     disabled={syncingMaterialsToDb}
                     onClick={onSyncUnifiedMaterialsToDb}
                     title="ترحيل ومزامنة جميع جداول الخامات الموحدة مباشرة مع قاعدة بيانات Supabase بضغطة زر"
-                    className="w-full py-1.5 px-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 shadow-xs transition cursor-pointer disabled:opacity-60"
+                    className="w-full py-1.5 px-1.5 sm:px-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[9.5px] sm:text-[11px] font-black flex items-center justify-center gap-1 shadow-xs transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
                     <CloudUpload className={`w-3 h-3 shrink-0 ${syncingMaterialsToDb ? 'animate-bounce' : ''}`} />
-                    <span className="truncate">
-                      {syncingMaterialsToDb ? 'جاري الترحيل...' : 'ترحيل لقاعدة البيانات'}
+                    <span>
+                      {syncingMaterialsToDb ? 'جاري الترحيل...' : 'ترحيل للسحابة'}
                     </span>
                   </button>
                 </div>

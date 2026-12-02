@@ -956,14 +956,14 @@ ${
 }
 `}</style>
       )}
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#D4CCBC] dark:border-[#22355E]">
-        <div className="flex items-center gap-2">
-          {onGoBack && (
+      {/* Top Action Bar — صف واحد منظم بدون تكرار لأزرار الرجوع الموجودة في الشريط العلوي */}
+      <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#D4CCBC] dark:border-[#22355E]">
+        <div className="flex items-center gap-2 min-w-0">
+          {mode === 'modal' && onGoBack && (
             <button
               type="button"
               onClick={onGoBack}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black flex items-center gap-1.5 cursor-pointer transition"
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black flex items-center gap-1 cursor-pointer transition shrink-0"
             >
               {dir === 'rtl' ? (
                 <ArrowRight className="w-4 h-4 text-[#EA580C]" />
@@ -973,26 +973,26 @@ ${
               <span>{locale === 'ar' ? 'رجوع' : 'Back'}</span>
             </button>
           )}
-          {onGoHome && (
+          {mode === 'modal' && onGoHome && (
             <button
               type="button"
               onClick={onGoHome}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black flex items-center gap-1.5 cursor-pointer transition"
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black flex items-center gap-1 cursor-pointer transition shrink-0"
             >
               <Home className="w-4 h-4 text-[#EA580C]" />
               <span>{locale === 'ar' ? 'الرئيسية' : 'Home'}</span>
             </button>
           )}
-          <h1 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA]">
+          <h1 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
             {locale === 'ar'
               ? isOwner
                 ? 'صفحتي الشخصية ومعرض الأعمال'
-                : 'الملف الشخصي في مجتمع الشمساوية'
+                : 'الملف الشخصي'
               : t('personal_profile')}
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <PublicLocaleCurrencyBar
             locale={locale}
             onChangeLocale={setLocale}
