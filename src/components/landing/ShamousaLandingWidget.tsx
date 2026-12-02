@@ -18,6 +18,7 @@ import {
   saveLandingVisitorSuggestionLocal,
 } from '../../services/shamousaLandingEngine';
 import { normalizeArabicKnowledgeText } from '../../services/shamousaKnowledgeStore';
+import { tryAnswerPageAwarenessQuestion } from '../../services/shamousaPageContext';
 import { playButtonClickSound, playSuccessSound } from '../../lib/sounds';
 import { DraggableShamosa } from '../ai/DraggableShamosa';
 import { ShamousaMascotAvatar, ShamousaMascotFull } from '../brand/BrandAssets';
@@ -537,6 +538,23 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
     setInputVal('');
     playButtonClickSound();
 
+    // 0) Live Page & Route Awareness FIRST (never deflects "إحنا فين / أنهي صفحة / فيها إيه / فين صفحة كذا")
+    const livePageReply = tryAnswerPageAwarenessQuestion(trimmed, { funnelContext });
+    if (livePageReply) {
+      setAwaitingSuggestionFor(null);
+      setMessages((prev) => [
+        ...prev,
+        { id: `u_${Date.now()}`, role: 'user', text: trimmed },
+        {
+          id: `a_${Date.now() + 1}`,
+          role: 'assistant',
+          text: livePageReply.text,
+          extraLinks: livePageReply.extraLinks,
+        },
+      ]);
+      return;
+    }
+
     // First check funnel-aware recommendation engine if on a dedicated package landing page
     if (funnelContext && !awaitingSuggestionFor) {
       const customFunnelMsg = buildFunnelCustomReply(trimmed, funnelContext);
@@ -749,9 +767,13 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
                                     ? 'register_supplier'
                                     : 'register_artisan'
                                 );
-                            } else if (lnk.path && onNavigateFunnelPath) {
+                            } else if (lnk.path) {
                               setIsOpen(false);
-                              onNavigateFunnelPath(lnk.path);
+                              if (onNavigateFunnelPath) {
+                                onNavigateFunnelPath(lnk.path);
+                              } else if (typeof window !== 'undefined') {
+                                window.location.assign(lnk.path);
+                              }
                             }
                           }}
                           className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${

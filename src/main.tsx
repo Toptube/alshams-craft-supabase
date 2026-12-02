@@ -12,38 +12,58 @@ installRuntimeApiInterceptor();
 initGlobalButtonFeedback();
 capturePendingReferralCodeFromUrl();
 
+// Auto-recover once per session if a stale Service Worker or old HTML references a rotated Vite chunk hash
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const reloadKey = 'alshams_preload_reloaded';
+      if (!sessionStorage.getItem(reloadKey)) {
+        sessionStorage.setItem(reloadKey, String(Date.now()));
+        event.preventDefault();
+        window.location.reload();
+      }
+    } catch {
+      // ignore storage errors
+    }
+  });
+}
+
 // Instant background PWA auto-update (refreshes automatically the moment a new Cloudflare deploy activates)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  let hasReloadedForNewSw = false;
-  const hadControllerInitially = Boolean(navigator.serviceWorker.controller);
+  try {
+    let hasReloadedForNewSw = false;
+    const hadControllerInitially = Boolean(navigator.serviceWorker.controller);
 
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadControllerInitially || hasReloadedForNewSw) return;
-    hasReloadedForNewSw = true;
-    window.location.reload();
-  });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadControllerInitially || hasReloadedForNewSw) return;
+      hasReloadedForNewSw = true;
+      window.location.reload();
+    });
 
-  const updateSW = registerSW({
-    immediate: true,
-    onNeedRefresh() {
-      updateSW(true);
-    },
-    onRegisteredSW(_swUrl, r) {
-      if (!r) return;
-      // Check immediately after mount and periodically so new deployments propagate fast
-      r.update().catch(() => {});
-      setInterval(() => {
+    const updateSW = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        updateSW(true);
+      },
+      onRegisteredSW(_swUrl, r) {
+        if (!r) return;
+        // Check immediately after mount and periodically so new deployments propagate fast
         r.update().catch(() => {});
-      }, 60 * 1000);
-      const triggerUpdate = () => {
-        if (document.visibilityState === 'visible') {
+        setInterval(() => {
           r.update().catch(() => {});
-        }
-      };
-      document.addEventListener('visibilitychange', triggerUpdate);
-      window.addEventListener('focus', triggerUpdate);
-    },
-  });
+        }, 60 * 1000);
+        const triggerUpdate = () => {
+          if (document.visibilityState === 'visible') {
+            r.update().catch(() => {});
+          }
+        };
+        document.addEventListener('visibilitychange', triggerUpdate);
+        window.addEventListener('focus', triggerUpdate);
+      },
+    });
+  } catch (swErr) {
+    console.warn('[PWA] Safe SW bootstrap notice:', swErr);
+  }
 }
 
 // Silently intercept any benign WebSocket disconnection events in preview iframe

@@ -9,8 +9,69 @@ let audioCtx: AudioContext | null = null;
 let hasUserInteracted = false;
 let lastPlayedSoundAt = 0;
 
-// Audio Preference Key in localStorage
+// Audio & Vibration Preference Keys in localStorage
 const SOUND_ENABLED_KEY = 'alshams_sound_enabled';
+const SOUND_VOLUME_LEVEL_KEY = 'alshams_sound_volume_level'; // 'max' | 'normal' | 'soft'
+const VIBRATION_ENABLED_KEY = 'alshams_vibration_enabled';
+
+export type NotificationVolumeLevel = 'max' | 'normal' | 'soft';
+
+export function getNotificationVolumeLevel(): NotificationVolumeLevel {
+  try {
+    const val = localStorage.getItem(SOUND_VOLUME_LEVEL_KEY);
+    if (val === 'normal' || val === 'soft' || val === 'max') return val;
+  } catch {}
+  return 'max'; // الافتراضي: صوت عالٍ وواضح جداً لأصحاب المتاجر والورش
+}
+
+export function setNotificationVolumeLevel(level: NotificationVolumeLevel): void {
+  try {
+    localStorage.setItem(SOUND_VOLUME_LEVEL_KEY, level);
+  } catch {}
+}
+
+function getAlertVolumeMultiplier(): number {
+  const lvl = getNotificationVolumeLevel();
+  if (lvl === 'soft') return 0.55;
+  if (lvl === 'normal') return 0.8;
+  return 1.0; // max — loud & crisp
+}
+
+export function isVibrationEnabled(): boolean {
+  try {
+    const val = localStorage.getItem(VIBRATION_ENABLED_KEY);
+    return val !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setVibrationEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(VIBRATION_ENABLED_KEY, enabled ? 'true' : 'false');
+  } catch {}
+}
+
+/**
+ * اهتزاز قوي ومميز للهواتف (أوردرات / تنبيهات عاجلة / رسائل / نجاح)
+ */
+export function triggerStrongVibration(
+  kind: 'order' | 'urgent' | 'message' | 'success' | 'tap' = 'urgent'
+): void {
+  if (!isVibrationEnabled()) return;
+  try {
+    if (typeof window !== 'undefined' && 'navigator' in window && typeof navigator.vibrate === 'function') {
+      const patterns: Record<typeof kind, number | number[]> = {
+        order: [420, 120, 420, 120, 620],
+        urgent: [320, 110, 320, 110, 420],
+        message: [220, 90, 220],
+        success: [70, 50, 120],
+        tap: 18,
+      };
+      navigator.vibrate(patterns[kind]);
+    }
+  } catch {}
+}
 
 function markSoundPlayed() {
   if (typeof performance !== 'undefined') {
@@ -61,6 +122,22 @@ export function toggleSound(): boolean {
 }
 
 /**
+ * فتح وتنشيط محرك الصوت فوراً عند أول تفاعل (يُستدعى أيضاً من زر التفعيل السريع)
+ */
+export function unlockAudioEngine(): void {
+  hasUserInteracted = true;
+  try {
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (AudioContextClass && !audioCtx) {
+      audioCtx = new AudioContextClass();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  } catch {}
+}
+
+/**
  * تسجيل أول تفاعل للمستخدم لفتح سياق الصوت (AudioContext) وفق سياسات الأمان بالمتصفحات
  */
 function initUserInteractionListener() {
@@ -81,13 +158,15 @@ function initUserInteractionListener() {
   window.addEventListener('touchstart', handleFirstInteraction, { once: true, passive: true });
 }
 
+let masterCompressor: DynamicsCompressorNode | null = null;
+
 /**
  * الحصول على سياق الصوت وضمان استئنافه بأمان
  */
-function getAudioContext(): AudioContext | null {
+function getAudioContext(allowBeforeInteraction = false): AudioContext | null {
   if (typeof window === 'undefined') return null;
 
-  if (!hasUserInteracted) return null;
+  if (!hasUserInteracted && !allowBeforeInteraction) return null;
 
   try {
     if (!audioCtx) {
@@ -95,6 +174,16 @@ function getAudioContext(): AudioContext | null {
       if (AudioContextClass) {
         audioCtx = new AudioContextClass();
       }
+    }
+
+    if (audioCtx && !masterCompressor && typeof audioCtx.createDynamicsCompressor === 'function') {
+      masterCompressor = audioCtx.createDynamicsCompressor();
+      masterCompressor.threshold.setValueAtTime(-10, audioCtx.currentTime);
+      masterCompressor.knee.setValueAtTime(12, audioCtx.currentTime);
+      masterCompressor.ratio.setValueAtTime(6, audioCtx.currentTime);
+      masterCompressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
+      masterCompressor.release.setValueAtTime(0.15, audioCtx.currentTime);
+      masterCompressor.connect(audioCtx.destination);
     }
 
     if (audioCtx && audioCtx.state === 'suspended') {
@@ -109,7 +198,29 @@ function getAudioContext(): AudioContext | null {
 }
 
 /**
- * دالة مساعدة لتشغيل نغمة بمغلف صوتي دقيق
+ * تشغيل دالة صوتية بعد ضمان أن AudioContext في حالة running (لتجنب صمت الإشعارات في الخلفية)
+ */
+function runWithActiveAudioContext(fn: (ctx: AudioContext) => void, allowBeforeInteraction = true): void {
+  const ctx = getAudioContext(allowBeforeInteraction);
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
+    ctx
+      .resume()
+      .then(() => {
+        try {
+          fn(ctx);
+        } catch {}
+      })
+      .catch(() => {});
+  } else {
+    try {
+      fn(ctx);
+    } catch {}
+  }
+}
+
+/**
+ * دالة مساعدة لتشغيل نغمة بمغلف صوتي دقيق ومعالج صوت قوي بدون تشويش
  */
 function playTone(
   ctx: AudioContext,
@@ -127,16 +238,75 @@ function playTone(
     osc.frequency.setValueAtTime(freq, startTime);
 
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.001, peakGain), startTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(Math.min(0.95, Math.max(0.001, peakGain)), startTime + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(masterCompressor || ctx.destination);
 
     osc.start(startTime);
     osc.stop(startTime + duration);
   } catch {
     // كتم الأخطاء لضمان استقرار التطبيق
+  }
+}
+
+/**
+ * مولّد ملف WAV قصير وعالي الصوت في الذاكرة ليعمل عبر <audio> على الموبايل حتى لو تعثر WebAudio
+ */
+let cachedOrderWavUrl: string | null = null;
+function getLoudOrderWavUrl(): string | null {
+  if (typeof window === 'undefined' || typeof URL === 'undefined') return null;
+  if (cachedOrderWavUrl) return cachedOrderWavUrl;
+  try {
+    const sampleRate = 22050;
+    const durationSec = 1.05;
+    const numSamples = Math.floor(sampleRate * durationSec);
+    const buffer = new ArrayBuffer(44 + numSamples * 2);
+    const view = new DataView(buffer);
+    const writeStr = (offset: number, s: string) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + numSamples * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, numSamples * 2, true);
+
+    // 4-note bright celebratory cash-register / store-bell fanfare (C6 -> E6 -> G6 -> C7)
+    const notes = [
+      { f: 1046.5, start: 0.0, dur: 0.24 },
+      { f: 1318.5, start: 0.14, dur: 0.24 },
+      { f: 1567.98, start: 0.28, dur: 0.28 },
+      { f: 2093.0, start: 0.44, dur: 0.55 },
+    ];
+    for (let i = 0; i < numSamples; i++) {
+      const t = i / sampleRate;
+      let sample = 0;
+      for (const n of notes) {
+        if (t >= n.start && t <= n.start + n.dur) {
+          const lt = t - n.start;
+          const env = Math.min(1, lt / 0.008) * Math.exp(-lt * 4.2);
+          // Fundamental + bright 2nd harmonic for crisp mobile speaker projection
+          sample += (Math.sin(2 * Math.PI * n.f * lt) * 0.72 + Math.sin(2 * Math.PI * n.f * 2 * lt) * 0.28) * env;
+        }
+      }
+      const clamped = Math.max(-0.96, Math.min(0.96, sample * 0.75));
+      view.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
+    }
+    const blob = new Blob([buffer], { type: 'audio/wav' });
+    cachedOrderWavUrl = URL.createObjectURL(blob);
+    return cachedOrderWavUrl;
+  } catch {
+    return null;
   }
 }
 
@@ -386,51 +556,100 @@ export function playTabSwitchSound(): void {
 }
 
 /**
- * 3. رنين الإشعارات العالي والمميز (Vibrant Notification Chime):
- * لحن جرس كريستالي عالي ثلاثي النبرات (A5 -> C#6 -> E6) مسموع ومبهج
+ * 3. رنين الإشعارات العالي والمميز (Loud Vibrant Notification Chime + Vibration):
+ * لحن جرس كريستالي عالٍ وواضح جداً على سماعة الموبايل مع اهتزاز فوري
  */
 export function playNotificationChimeSound(): void {
   markSoundPlayed();
+  triggerStrongVibration('message');
   if (!isSoundEnabled()) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
+  const vol = getAlertVolumeMultiplier();
 
-  const now = ctx.currentTime;
-  // C6 (1046.5Hz) -> E6 (1318.5Hz) -> G6 (1567.98Hz)
-  playTone(ctx, 1046.5, now + 0.00, 0.22, 0.16, 'triangle');
-  playTone(ctx, 1318.5, now + 0.10, 0.26, 0.18, 'sine');
-  playTone(ctx, 1567.98, now + 0.20, 0.40, 0.20, 'sine');
+  runWithActiveAudioContext((ctx) => {
+    const now = ctx.currentTime;
+    playTone(ctx, 1046.5, now + 0.00, 0.24, 0.58 * vol, 'triangle');
+    playTone(ctx, 1318.5, now + 0.10, 0.28, 0.68 * vol, 'triangle');
+    playTone(ctx, 1567.98, now + 0.20, 0.45, 0.78 * vol, 'sine');
+    playTone(ctx, 2093.0, now + 0.30, 0.48, 0.52 * vol, 'sine');
+  });
 }
 
 /**
- * 4. رنين الإشعارات العاجلة (Urgent Alert Chime):
- * تنبيه مزدوج عاجل ونشط يوقظ الانتباه لمواعيد التسليم ونفاد الخامات
+ * 3b. جرس الأوردر الجديد العالي جداً (New Store Order Alarm + Triple Strong Vibration):
+ * صوت كاشير وجرس متجر رنان ومبهج لا يمكن تفويته + اهتزاز ثلاثي قوي
+ */
+export function playNewOrderAlarmSound(): void {
+  markSoundPlayed();
+  triggerStrongVibration('order');
+  if (!isSoundEnabled()) return;
+  const vol = getAlertVolumeMultiplier();
+
+  // 1. محاولة تشغيل WAV المولّد عبر HTMLAudio (صوت عالي جداً ومستقر على الموبايل)
+  try {
+    const wavUrl = getLoudOrderWavUrl();
+    if (wavUrl && typeof Audio !== 'undefined') {
+      const a = new Audio(wavUrl);
+      a.volume = Math.min(1, Math.max(0.45, vol));
+      const p = a.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          // Fallback to boosted WebAudio below
+        });
+      }
+    }
+  } catch {}
+
+  // 2. طبقة WebAudio متزامنة عالية الوضوح مع نغمة متكررة مرتين لتنبيه صاحب المتجر فوراً
+  runWithActiveAudioContext((ctx) => {
+    const now = ctx.currentTime;
+    // رنة أولى: جرس كاشير تصاعدي قوي
+    playTone(ctx, 1046.5, now + 0.00, 0.18, 0.72 * vol, 'triangle');
+    playTone(ctx, 1318.5, now + 0.10, 0.20, 0.78 * vol, 'triangle');
+    playTone(ctx, 1567.98, now + 0.20, 0.25, 0.85 * vol, 'sawtooth');
+    playTone(ctx, 2093.0, now + 0.30, 0.42, 0.88 * vol, 'triangle');
+    // رنة ثانية مؤكدة بعد نصف ثانية
+    playTone(ctx, 1567.98, now + 0.78, 0.18, 0.76 * vol, 'triangle');
+    playTone(ctx, 2093.0, now + 0.90, 0.48, 0.88 * vol, 'sine');
+  });
+}
+
+/**
+ * 4. رنين الإشعارات العاجلة (Loud Urgent Alert Chime + Strong Vibration):
+ * تنبيه مزدوج عاجل ونشط وعالي الصوت لمواعيد التسليم ونفاد الخامات
  */
 export function playUrgentNotificationSound(): void {
   markSoundPlayed();
+  triggerStrongVibration('urgent');
   if (!isSoundEnabled()) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
+  const vol = getAlertVolumeMultiplier();
 
-  const now = ctx.currentTime;
-  playTone(ctx, 987.77, now + 0.00, 0.12, 0.20, 'triangle');
-  playTone(ctx, 1318.51, now + 0.08, 0.14, 0.22, 'sine');
-  playTone(ctx, 1567.98, now + 0.16, 0.35, 0.24, 'sine');
+  runWithActiveAudioContext((ctx) => {
+    const now = ctx.currentTime;
+    playTone(ctx, 987.77, now + 0.00, 0.16, 0.70 * vol, 'triangle');
+    playTone(ctx, 1318.51, now + 0.10, 0.18, 0.78 * vol, 'triangle');
+    playTone(ctx, 1567.98, now + 0.20, 0.35, 0.85 * vol, 'sine');
+    // نبضة تأكيد ثانية
+    playTone(ctx, 1318.51, now + 0.60, 0.16, 0.72 * vol, 'triangle');
+    playTone(ctx, 1760.0, now + 0.72, 0.38, 0.85 * vol, 'sine');
+  });
 }
 
 /**
- * 5. صوت التنبيه العام (Alert Sound):
+ * 5. صوت التنبيه العام (Loud Alert Sound + Vibration):
  * رنين مزدوج قوي ومميز
  */
 export function playAlertSound(): void {
   markSoundPlayed();
+  triggerStrongVibration('message');
   if (!isSoundEnabled()) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
+  const vol = getAlertVolumeMultiplier();
 
-  const now = ctx.currentTime;
-  playTone(ctx, 920, now + 0.00, 0.14, 0.16, 'triangle');
-  playTone(ctx, 1240, now + 0.08, 0.28, 0.18, 'sine');
+  runWithActiveAudioContext((ctx) => {
+    const now = ctx.currentTime;
+    playTone(ctx, 920, now + 0.00, 0.18, 0.62 * vol, 'triangle');
+    playTone(ctx, 1240, now + 0.10, 0.32, 0.74 * vol, 'triangle');
+    playTone(ctx, 1640, now + 0.22, 0.34, 0.68 * vol, 'sine');
+  });
 }
 
 /**
@@ -573,18 +792,19 @@ function playSynthesizedPostaFallback(): void {
 
 export function playPostaNotificationSound(): void {
   markSoundPlayed();
+  triggerStrongVibration('urgent');
   if (!isSoundEnabled()) return;
+  const vol = getAlertVolumeMultiplier();
 
   const audio = getMailRingtoneAudio();
   if (audio) {
     try {
       audio.pause();
       audio.currentTime = 0;
-      audio.volume = 0.85;
+      audio.volume = Math.min(1, Math.max(0.55, vol));
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch((err) => {
-          // Only fall back to Web Audio if the media itself failed to load/decode
           if (err && err.name !== 'NotAllowedError' && err.name !== 'AbortError') {
             playSynthesizedPostaFallback();
           }

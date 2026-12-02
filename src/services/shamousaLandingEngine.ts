@@ -21,6 +21,7 @@ import {
   searchUserGuideAndGlossaryOffline,
   tryHandleShamousaPersonality,
 } from './shamousaSharedCore';
+import { tryAnswerPageAwarenessQuestion } from './shamousaPageContext';
 
 export type LandingVisitorRole = 'artisan' | 'supplier' | 'customer' | 'trainer';
 export type LandingVisitorLevel = 'beginner' | 'active' | 'scale';
@@ -848,6 +849,19 @@ export function processLandingShamousaMessage(input: {
               { id: 'pers_role_cst', label: '🛍️ ادخل سوق الشمساوية', action: 'navigate', payload: 'open_marketplace' },
               { id: 'pers_reg_now', label: 'سجّل دلوقتي مجاناً ✨', action: 'navigate', payload: 'register_artisan' },
             ],
+    };
+  }
+
+  // 0.15) الوعي الحي بالصفحة والرابط الحالي ودليل صفحات المنظومة (يمنع تماماً خطأ «خارج المنظومة»)
+  const pageAwarenessHit = tryAnswerPageAwarenessQuestion(trimmed);
+  if (pageAwarenessHit) {
+    return {
+      text: pageAwarenessHit.text,
+      options: [
+        { id: 'pg_reg_art', label: 'سجّل ورشتك مجاناً ✨', action: 'navigate', payload: 'register_artisan' },
+        { id: 'pg_mkt', label: 'ادخل سوق الشمساوية 🛍️', action: 'navigate', payload: 'open_marketplace' },
+        { id: 'pg_all', label: 'كل مميزات المنظومة ☀️', action: 'ask_topic', payload: 'platform_overview_all' },
+      ],
     };
   }
 

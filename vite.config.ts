@@ -77,7 +77,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'alshams-v2026-about-story',
+          cacheId: 'alshams-v2026-push-v5',
           importScripts: ['/sw-push.js'],
           skipWaiting: true,
           clientsClaim: true,

@@ -1,8 +1,8 @@
 import { MarketplaceCartItem, CustomerAuthUser, InvoiceRecord } from '../types';
 import { tenantStorage } from '../db/dexieDB';
 import { supabase } from '../lib/supabase';
-import { dispatchArtisanNotification } from '../lib/pushNotifications';
-import { playPostaNotificationSound } from '../lib/sounds';
+import { triggerCloudPushForWorkshop, dispatchArtisanNotification } from '../lib/pushNotifications';
+import { playNewOrderAlarmSound } from '../lib/sounds';
 import { enqueueOfflineMutation } from '../db/offlineMutationQueue';
 import { saveStoredMarketBuilderConfig } from '../types/marketplaceBuilder';
 import { saveStoredSuppliersMarketBuilderConfig } from '../types/suppliersMarketBuilder';
@@ -427,15 +427,18 @@ export function saveCentralMarketplaceOrder(order: InvoiceRecord): void {
     };
     tenantStorage.putNotification(notifItem).catch(() => {});
 
-    // 2. Play Audio Alert
+    // 2. Play Loud Order Alarm Audio + Strong Vibration
     try {
-      playPostaNotificationSound();
+      playNewOrderAlarmSound();
     } catch {}
 
-    // 3. Web Push Notification
+    // 3. System / SW Order Notification
     dispatchArtisanNotification(`🛍️ طلبية شراء جديدة #${normalizedOrder.invoiceNumber}`, {
       body: `طلب جديد بقيمة ${normalizedOrder.finalTotal} ج.م - مطلوب تجهيز المشغولات لتسليم الطلبية.`,
       tag: `order-${normalizedOrder.id}`,
+      url: '/#orders',
+      kind: 'order',
+      skipLocalSound: true,
     }).catch(() => {});
 
     // 4. Broadcast global event for live panels
@@ -504,6 +507,16 @@ export function saveCentralMarketplaceOrder(order: InvoiceRecord): void {
             });
             if (error) {
               enqueueOfflineMutation({ workshopId, type: 'order_create', payload: cloudPayload });
+            } else {
+              triggerCloudPushForWorkshop({
+                workshopId,
+                title: `🛍️ أوردر جديد (#${cloudPayload.order_number})!`,
+                body: `العميل ${cloudPayload.customer_name} أكد طلباً بقيمة ${Math.round(cloudPayload.total_amount).toLocaleString('en-US')} ج.م — افتح المتجر الآن.`,
+                url: '/#orders',
+                kind: 'order',
+                tag: `order-${cloudPayload.order_number}`,
+                notifySuperAdmin: true,
+              }).catch(() => {});
             }
           }
         })

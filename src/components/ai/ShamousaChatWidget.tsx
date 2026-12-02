@@ -186,6 +186,10 @@ import {
   type CopyFeedbackReason,
   type LearnedToneStyle,
 } from '../../services/shamousaSelfCheckAndLearning';
+import {
+  tryAnswerPageAwarenessQuestion,
+  buildPageAwarenessPromptBlock,
+} from '../../services/shamousaPageContext';
 
 export interface ShamousaActionLink {
   label: string;
@@ -281,6 +285,7 @@ export interface ShamousaDailyTask {
 
 export interface ShamousaChatWidgetProps {
   profile: UserProfile;
+  activeView?: string;
   onOpenFalcon: () => void;
   onNavigateView?: (view: string) => void;
   liftUp?: boolean;
@@ -676,6 +681,7 @@ function renderText(text: string) {
 
 export const ShamousaChatWidget: React.FC<ShamousaChatWidgetProps> = ({
   profile,
+  activeView,
   onOpenFalcon,
   onNavigateView,
   liftUp = false,
@@ -2413,6 +2419,27 @@ export const ShamousaChatWidget: React.FC<ShamousaChatWidgetProps> = ({
         .replace(/[ىي]/g, 'ي')
         .trim();
 
+      // (0) الوعي الحي بالصفحة والرابط الحاليين ودليل صفحات المنظومة (فوري أوفلاين 100%)
+      const livePageHit = tryAnswerPageAwarenessQuestion(message, {
+        activeView,
+        accountRole: isSupplierAccount ? 'supplier' : 'artisan',
+        brandName: profile.brandName,
+      });
+      if (livePageHit) {
+        recordShamousaAnswerMetric('local');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a_page_${Date.now()}`,
+            role: 'assistant',
+            isLocalChatbot: true,
+            content: livePageHit.text,
+          },
+        ]);
+        setIsLoading(false);
+        return;
+      }
+
       const buildWizardCtx = async () => {
         const canInv = hasFeature('inventory', accountIdForPkg, pkgQueryOptions);
         let stockMaterialNames: string[] = [];
@@ -4036,6 +4063,11 @@ export const ShamousaChatWidget: React.FC<ShamousaChatWidgetProps> = ({
             ),
             subscriptionPromptContext: subPromptInfo.promptText,
             subscriptionScope: subPromptInfo.scopeFlags,
+            livePageAwarenessContext: buildPageAwarenessPromptBlock({
+              activeView,
+              accountRole: isSupplierAccount ? 'supplier' : 'artisan',
+              brandName: profile.brandName,
+            }),
             shamousaOrLearningContext: subCaps.isFullAccess || subCaps.canInventory || subCaps.canFinance
               ? buildShamousaMemoryPromptContext(workshopId)
               : '',

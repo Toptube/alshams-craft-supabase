@@ -48,6 +48,12 @@ interface CloudflareEnv {
   GEMINI_MODEL?: string;
   FALCON_DAILY_LIMIT?: string;
   SHAMOUSA_DAILY_LIMIT?: string;
+  // Optional Web Push VAPID & Android TWA overrides
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_JWK?: string;
+  VAPID_SUBJECT?: string;
+  ANDROID_TWA_PACKAGE_NAME?: string;
+  ANDROID_TWA_SHA256?: string;
 }
 
 const DEFAULT_TAYGOS_V1 = 'https://taygos-apis-768687356856.europe-west2.run.app/api/v1';
@@ -248,7 +254,7 @@ function applySecurityHeaders(response: Response): Response {
     headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   }
   if (!headers.has('Permissions-Policy')) {
-    headers.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+    headers.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
   }
   return new Response(response.body, {
     status: response.status,
@@ -1025,11 +1031,17 @@ function buildEdgeShamousaSystemPrompt(body: any, isSuper: boolean, sharedBrainP
 - ممنوع منعاً باتاً ذكر OpenAI أو ChatGPT أو Google أو Groq أو "نموذج لغة" أو "شات بوت" أو سيرفرات أو API.
 - لديكِ قناة تواصل معرفية حية ومفتوحة مع "صقر الشمساوية" لتبادل كل القواعد والمعلومات لخدمة ${firstName} (${brandName}).`;
 
+  const livePageAwarenessBlock =
+    typeof body?.clientWorkshopState?.livePageAwarenessContext === 'string' &&
+    body.clientWorkshopState.livePageAwarenessContext.trim()
+      ? `\n\n${body.clientWorkshopState.livePageAwarenessContext.trim()}`
+      : '';
+
   if (customPrompt) {
-    return `${identityGuard}\n\n${customPrompt}\n\n${SHARED_PLATFORM_ENCYCLOPEDIA}${sharedBrainPrompt}`;
+    return `${identityGuard}${livePageAwarenessBlock}\n\n${customPrompt}\n\n${SHARED_PLATFORM_ENCYCLOPEDIA}${sharedBrainPrompt}`;
   }
 
-  return `${identityGuard}
+  return `${identityGuard}${livePageAwarenessBlock}
 
 شخصيتك وأسلوبك:
 - بنت بلد ذكية، خفيفة الدم برقي، محترمة وعملية جداً، تتكلمين العامية المصرية القاهرية السلسة والواضحة مع ${firstName} (${brandName}).
@@ -1645,6 +1657,165 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       }),
     });
     return jsonResponse({ ok: true });
+  }
+
+  // 5B. Native Cloudflare Edge Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID ES256)
+  if (path === '/api/push/vapid-public-key' && method === 'GET') {
+    const keys = await getOrCreateVapidKeys(env);
+    if (!keys?.publicKey) {
+      return jsonResponse({ ok: false, error: 'تعذر تجهيز مفاتيح إشعارات الخلفية' }, 500);
+    }
+    return jsonResponse({ ok: true, publicKey: keys.publicKey });
+  }
+
+  if (path === '/api/push/subscribe' && method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const sub = body?.subscription;
+    const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint.trim() : '';
+    const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh.trim() : '';
+    const auth = typeof sub?.keys?.auth === 'string' ? sub.keys.auth.trim() : '';
+    if (!endpoint || !endpoint.startsWith('https://') || !p256dh || !auth) {
+      return jsonResponse({ ok: false, error: 'بيانات اشتراك الإشعارات غير مكتملة' }, 400);
+    }
+
+    const saved = await upsertPushSubscription(env, {
+      endpoint,
+      keys: { p256dh, auth },
+      workshopId: String(body?.workshopId || '').trim().slice(0, 120),
+      email: String(body?.email || '').trim().toLowerCase().slice(0, 140),
+      isSuperAdmin: Boolean(body?.isSuperAdmin),
+      userAgent: String(request.headers.get('user-agent') || '').slice(0, 180),
+      updatedAt: new Date().toISOString(),
+    });
+    return jsonResponse({ ok: true, totalDevices: saved });
+  }
+
+  if (path === '/api/push/unsubscribe' && method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const endpoint = typeof body?.endpoint === 'string' ? body.endpoint.trim() : '';
+    if (endpoint) {
+      await removePushSubscriptionsByEndpoints(env, [endpoint]);
+    }
+    return jsonResponse({ ok: true });
+  }
+
+  if (path === '/api/push/test' && method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const workshopId = String(body?.workshopId || '').trim();
+    const email = String(body?.email || '').trim().toLowerCase();
+    const isSuperAdmin = Boolean(body?.isSuperAdmin);
+    const endpoint = typeof body?.endpoint === 'string' ? body.endpoint.trim() : '';
+    const result = await sendWebPushToTargets(
+      env,
+      { workshopId, email, isSuperAdmin, endpoint },
+      {
+        title: '🛍️ تجربة تنبيه أوردر جديد — الشمساوية',
+        body: 'تم التأكد بنجاح! ستصلك تنبيهات الأوردرات بصوت قوي واهتزاز حتى لو التطبيق أو المتصفح مغلق.',
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        url: '/#orders',
+        tag: `order-test-${Date.now()}`,
+        kind: 'order',
+      }
+    );
+    return jsonResponse({ ok: result.sent > 0, ...result });
+  }
+
+  if (path === '/api/push/notify-event' && method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const workshopId = String(body?.workshopId || '').trim();
+    const email = String(body?.email || '').trim().toLowerCase();
+    const notifySuperAdmin = Boolean(body?.notifySuperAdmin);
+    const title = String(body?.title || 'تنبيه جديد من منظومة الشمساوية').trim().slice(0, 140);
+    const notifBody = String(body?.body || 'لديك تحديث جديد في ورشتك.').trim().slice(0, 260);
+    const targetUrl = String(body?.url || '/').trim().slice(0, 180);
+    const kind = String(body?.kind || 'order').trim().slice(0, 32);
+    const tag = String(body?.tag || `shams-${kind}-${Date.now()}`).trim().slice(0, 64);
+
+    if (!workshopId && !email && !notifySuperAdmin) {
+      return jsonResponse({ ok: false, error: 'لم يتم تحديد مستلم الإشعار' }, 400);
+    }
+
+    const result = await sendWebPushToTargets(
+      env,
+      { workshopId, email, isSuperAdmin: notifySuperAdmin },
+      {
+        title,
+        body: notifBody,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        url: targetUrl,
+        tag,
+        kind,
+      }
+    );
+    return jsonResponse({ ok: true, ...result });
+  }
+
+  // 5C. Marketplace Order Submission + Instant Background Push to Store Owner & Super Admin
+  if (path === '/api/marketplace/orders' && method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const workshopId = String(body?.workshop_id || body?.workshopId || '').trim();
+    const customerName = String(body?.customer_name || body?.customerName || 'عميل جديد').trim().slice(0, 120);
+    const orderNumber = String(body?.order_number || `SHAMS-${Date.now().toString().slice(-5)}`).trim().slice(0, 60);
+    const totalAmount = Number(body?.total_amount ?? body?.totalAmount ?? 0);
+
+    if (!workshopId) {
+      return jsonResponse({ ok: false, error: 'معرف المتجر/الورشة مطلوب' }, 400);
+    }
+
+    const dbPayload = {
+      id: body?.id || crypto.randomUUID(),
+      order_number: orderNumber,
+      workshop_id: workshopId,
+      customer_name: customerName,
+      customer_phone: String(body?.customer_phone || '').trim().slice(0, 40),
+      customer_address: String(body?.customer_address || '').trim().slice(0, 280),
+      governorate: String(body?.governorate || 'القاهرة').trim().slice(0, 80),
+      items: Array.isArray(body?.items) ? body.items : [],
+      subtotal: Number(body?.subtotal ?? totalAmount),
+      shipping_fee: Number(body?.shipping_fee ?? 0),
+      total_amount: totalAmount,
+      deposit_paid: Number(body?.deposit_paid ?? 0),
+      remaining_amount: Number(body?.remaining_amount ?? totalAmount),
+      payment_method: String(body?.payment_method || 'vodafone_cash').trim().slice(0, 60),
+      status: String(body?.status || 'pending').trim().slice(0, 40),
+      notes: String(body?.notes || '').trim().slice(0, 800),
+      created_at: body?.created_at || new Date().toISOString(),
+      updated_at: body?.updated_at || new Date().toISOString(),
+    };
+
+    const insertRes = await supabaseRestFetch(env, 'marketplace_orders', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(dbPayload),
+    });
+
+    const dbSaved = Boolean(insertRes && (insertRes.ok || insertRes.status === 409));
+
+    // Fire instant encrypted background Web Push to store owner + Super Admin
+    const pushResult = await sendWebPushToTargets(
+      env,
+      { workshopId, isSuperAdmin: true },
+      {
+        title: `🛍️ أوردر جديد (#${orderNumber})!`,
+        body: `العميل ${customerName} أكد طلباً بقيمة ${Math.round(totalAmount).toLocaleString('en-US')} ج.م — افتح المتجر لتأكيد الأوردر الآن.`,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        url: '/#orders',
+        tag: `order-${orderNumber}`,
+        kind: 'order',
+      }
+    ).catch(() => ({ sent: 0, failed: 0, matched: 0 }));
+
+    if (!dbSaved) {
+      return jsonResponse(
+        { ok: false, error: 'تعذر حفظ الطلب في السحابة', push: pushResult },
+        502
+      );
+    }
+
+    return jsonResponse({ ok: true, id: dbPayload.id, order_number: orderNumber, push: pushResult });
   }
 
   // 6. Public Account Login Meta & Client Portal
@@ -2341,6 +2512,22 @@ async function resolveDynamicOgForPath(
   };
 
   if (
+    cleanPathname === '/install-app' ||
+    cleanPathname === '/install' ||
+    cleanPathname === '/download' ||
+    cleanPathname === '/app' ||
+    cleanPathname === '/apk'
+  ) {
+    return {
+      title: 'تثبيت تطبيق منظومة الشمساوية على الموبايل بضغطة واحدة',
+      description:
+        'ثبّت تطبيق منظومة الشمساوية على موبايلك أندرويد أو آيفون — أيقونة فورية، إشعارات طلبات في الخلفية، وتحديث تلقائي لكل ميزة جديدة.',
+      image: defaultImage,
+      pageUrl: `${url.origin}/install-app${url.search || ''}`,
+    };
+  }
+
+  if (
     cleanPathname === '/about' ||
     cleanPathname === '/about-us' ||
     cleanPathname === '/our-story' ||
@@ -2653,6 +2840,32 @@ async function serveEdgeAssetWithFreshnessAndOg(
 export default {
   async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
     const url = new URL(request.url);
+
+    // Android Digital Asset Links (TWA / Standalone Android APK readiness)
+    if (url.pathname === '/.well-known/assetlinks.json' && request.method === 'GET') {
+      const pkg = String(env.ANDROID_TWA_PACKAGE_NAME || 'dev.alshamsawya.app').trim();
+      const sha256 = String(env.ANDROID_TWA_SHA256 || '').trim();
+      const payload = sha256
+        ? [
+            {
+              relation: ['delegate_permission/common.handle_all_urls'],
+              target: {
+                namespace: 'android_app',
+                package_name: pkg,
+                sha256_cert_fingerprints: [sha256],
+              },
+            },
+          ]
+        : [];
+      return new Response(JSON.stringify(payload, null, 2), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
+    }
+
     const isApiOrWs =
       url.pathname === '/api' ||
       url.pathname.startsWith('/api/') ||
@@ -2689,3 +2902,391 @@ export default {
     return serveEdgeAssetWithFreshnessAndOg(request, url, env);
   },
 };
+
+// ============================================================================
+// Native Pure Web Crypto RFC 8291 (aes128gcm) + RFC 8292 (VAPID ES256) Engine
+// Zero external dependencies, zero DB schema changes (stored in platform_settings)
+// ============================================================================
+
+interface StoredVapidKeys {
+  publicKey: string;
+  privateJwk: JsonWebKey;
+  subject: string;
+  createdAt?: string;
+}
+
+interface StoredPushSubscription {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  workshopId?: string;
+  email?: string;
+  isSuperAdmin?: boolean;
+  userAgent?: string;
+  updatedAt: string;
+}
+
+let cachedVapidKeys: StoredVapidKeys | null = null;
+
+function toStrictBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
+  copy.set(bytes);
+  return copy.buffer;
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToBytes(input: string): Uint8Array {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (input.length % 4)) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function concatUint8Arrays(...arrays: Uint8Array[]): Uint8Array {
+  const total = arrays.reduce((sum, arr) => sum + arr.byteLength, 0);
+  const out = new Uint8Array(new ArrayBuffer(total));
+  let offset = 0;
+  for (const arr of arrays) {
+    out.set(arr, offset);
+    offset += arr.byteLength;
+  }
+  return out;
+}
+
+async function hmacSha256(keyBytes: Uint8Array, dataBytes: Uint8Array): Promise<Uint8Array> {
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    toStrictBuffer(keyBytes),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', cryptoKey, toStrictBuffer(dataBytes));
+  return new Uint8Array(sig);
+}
+
+async function getOrCreateVapidKeys(env: CloudflareEnv): Promise<StoredVapidKeys | null> {
+  // 1. Optional Worker Secrets override
+  if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_JWK) {
+    try {
+      const privateJwk = JSON.parse(env.VAPID_PRIVATE_JWK) as JsonWebKey;
+      return {
+        publicKey: env.VAPID_PUBLIC_KEY.trim(),
+        privateJwk,
+        subject: env.VAPID_SUBJECT?.trim() || 'mailto:hmb.top.tube@gmail.com',
+      };
+    } catch {}
+  }
+
+  if (cachedVapidKeys) return cachedVapidKeys;
+
+  // 2. Read persistent VAPID keys from Supabase platform_settings
+  try {
+    const res = await supabaseRestFetch(
+      env,
+      'platform_settings?select=value&key=eq.web_push_vapid_keys_v1&limit=1',
+      { method: 'GET' }
+    );
+    if (res && res.ok) {
+      const rows: any = await res.json().catch(() => []);
+      const val = Array.isArray(rows) ? rows[0]?.value : null;
+      if (val?.publicKey && val?.privateJwk?.d) {
+        cachedVapidKeys = {
+          publicKey: String(val.publicKey),
+          privateJwk: val.privateJwk as JsonWebKey,
+          subject: String(val.subject || 'mailto:hmb.top.tube@gmail.com'),
+          createdAt: val.createdAt,
+        };
+        return cachedVapidKeys;
+      }
+    }
+  } catch {}
+
+  // 3. First-time auto-generation (ECDSA P-256) & persist to platform_settings
+  try {
+    const keyPair = (await crypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['sign', 'verify']
+    )) as CryptoKeyPair;
+
+    const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', keyPair.publicKey));
+    const privateJwk = (await crypto.subtle.exportKey('jwk', keyPair.privateKey)) as JsonWebKey;
+    const generated: StoredVapidKeys = {
+      publicKey: bytesToBase64Url(rawPub),
+      privateJwk,
+      subject: env.VAPID_SUBJECT?.trim() || 'mailto:hmb.top.tube@gmail.com',
+      createdAt: new Date().toISOString(),
+    };
+
+    await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        key: 'web_push_vapid_keys_v1',
+        value: generated,
+      }),
+    });
+
+    cachedVapidKeys = generated;
+    return generated;
+  } catch {
+    return null;
+  }
+}
+
+async function readStoredPushSubscriptions(env: CloudflareEnv): Promise<StoredPushSubscription[]> {
+  try {
+    const res = await supabaseRestFetch(
+      env,
+      'platform_settings?select=value&key=eq.web_push_subscriptions_v1&limit=1',
+      { method: 'GET' }
+    );
+    if (!res || !res.ok) return [];
+    const rows: any = await res.json().catch(() => []);
+    const list = Array.isArray(rows) ? rows[0]?.value?.subscriptions : null;
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeStoredPushSubscriptions(
+  env: CloudflareEnv,
+  subscriptions: StoredPushSubscription[]
+): Promise<void> {
+  // Keep latest 500 active devices cleanly
+  const trimmed = subscriptions.slice(-500);
+  await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({
+      key: 'web_push_subscriptions_v1',
+      value: {
+        subscriptions: trimmed,
+        updatedAt: new Date().toISOString(),
+      },
+    }),
+  });
+}
+
+async function upsertPushSubscription(
+  env: CloudflareEnv,
+  sub: StoredPushSubscription
+): Promise<number> {
+  const list = await readStoredPushSubscriptions(env);
+  const filtered = list.filter((item) => item && item.endpoint !== sub.endpoint);
+  filtered.push(sub);
+  await writeStoredPushSubscriptions(env, filtered);
+  return filtered.length;
+}
+
+async function removePushSubscriptionsByEndpoints(
+  env: CloudflareEnv,
+  endpoints: string[]
+): Promise<void> {
+  if (!endpoints.length) return;
+  const dead = new Set(endpoints);
+  const list = await readStoredPushSubscriptions(env);
+  const next = list.filter((item) => item && !dead.has(item.endpoint));
+  if (next.length !== list.length) {
+    await writeStoredPushSubscriptions(env, next);
+  }
+}
+
+async function buildVapidAuthHeader(endpoint: string, vapid: StoredVapidKeys): Promise<string> {
+  const endpointUrl = new URL(endpoint);
+  const aud = `${endpointUrl.protocol}//${endpointUrl.host}`;
+  const exp = Math.floor(Date.now() / 1000) + 12 * 3600;
+  const encoder = new TextEncoder();
+
+  const headerB64 = bytesToBase64Url(encoder.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const payloadB64 = bytesToBase64Url(
+    encoder.encode(JSON.stringify({ aud, exp, sub: vapid.subject || 'mailto:hmb.top.tube@gmail.com' }))
+  );
+  const signingInput = encoder.encode(`${headerB64}.${payloadB64}`);
+
+  const signingKey = await crypto.subtle.importKey(
+    'jwk',
+    vapid.privateJwk,
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign']
+  );
+
+  const signature = new Uint8Array(
+    await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signingKey, toStrictBuffer(signingInput))
+  );
+  const jwt = `${headerB64}.${payloadB64}.${bytesToBase64Url(signature)}`;
+  return `vapid t=${jwt}, k=${vapid.publicKey}`;
+}
+
+async function encryptWebPushPayload(
+  plaintextStr: string,
+  userPublicKeyB64: string,
+  userAuthB64: string
+): Promise<Uint8Array> {
+  const encoder = new TextEncoder();
+  const plaintext = encoder.encode(plaintextStr);
+  const uaPublicBytes = base64UrlToBytes(userPublicKeyB64);
+  const authSecretBytes = base64UrlToBytes(userAuthB64);
+
+  // Ephemeral ECDH P-256 keypair (Application Server)
+  const asKeyPair = (await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits']
+  )) as CryptoKeyPair;
+
+  const asPublicBytes = new Uint8Array(await crypto.subtle.exportKey('raw', asKeyPair.publicKey));
+  const uaPublicKey = await crypto.subtle.importKey(
+    'raw',
+    toStrictBuffer(uaPublicBytes),
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    []
+  );
+
+  const ecdhSecret = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'ECDH', public: uaPublicKey }, asKeyPair.privateKey, 256)
+  );
+
+  const salt = new Uint8Array(new ArrayBuffer(16));
+  crypto.getRandomValues(salt);
+
+  // RFC 8291 Section 3.3: IKM derivation
+  const prkKey = await hmacSha256(authSecretBytes, ecdhSecret);
+  const keyInfo = concatUint8Arrays(
+    encoder.encode('WebPush: info\0'),
+    uaPublicBytes,
+    asPublicBytes,
+    new Uint8Array([1])
+  );
+  const ikm = await hmacSha256(prkKey, keyInfo);
+
+  // RFC 8188 Section 2.2 / 2.3: CEK (16 bytes) & Nonce (12 bytes)
+  const prk = await hmacSha256(salt, ikm);
+  const cekFull = await hmacSha256(
+    prk,
+    concatUint8Arrays(encoder.encode('Content-Encoding: aes128gcm\0'), new Uint8Array([1]))
+  );
+  const cek = cekFull.slice(0, 16);
+
+  const nonceFull = await hmacSha256(
+    prk,
+    concatUint8Arrays(encoder.encode('Content-Encoding: nonce\0'), new Uint8Array([1]))
+  );
+  const nonce = nonceFull.slice(0, 12);
+
+  // Pad with final record delimiter 0x02
+  const paddedPlaintext = concatUint8Arrays(plaintext, new Uint8Array([2]));
+  const aesKey = await crypto.subtle.importKey('raw', toStrictBuffer(cek), 'AES-GCM', false, ['encrypt']);
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: toStrictBuffer(nonce), tagLength: 128 },
+      aesKey,
+      toStrictBuffer(paddedPlaintext)
+    )
+  );
+
+  // RFC 8188 Header: salt(16) || rs(4, 4096 BE) || idlen(1, 65) || asPublic(65)
+  const recordHeader = new Uint8Array(new ArrayBuffer(5));
+  const dv = new DataView(recordHeader.buffer);
+  dv.setUint32(0, 4096, false);
+  dv.setUint8(4, asPublicBytes.byteLength);
+
+  return concatUint8Arrays(salt, recordHeader, asPublicBytes, ciphertext);
+}
+
+async function sendWebPushToTargets(
+  env: CloudflareEnv,
+  target: { workshopId?: string; email?: string; isSuperAdmin?: boolean; endpoint?: string },
+  payload: {
+    title: string;
+    body: string;
+    icon?: string;
+    badge?: string;
+    url?: string;
+    tag?: string;
+    kind?: string;
+  }
+): Promise<{ sent: number; failed: number; matched: number }> {
+  const vapid = await getOrCreateVapidKeys(env);
+  if (!vapid) return { sent: 0, failed: 0, matched: 0 };
+
+  const allSubs = await readStoredPushSubscriptions(env);
+  if (!allSubs.length) return { sent: 0, failed: 0, matched: 0 };
+
+  const targetWorkshop = String(target.workshopId || '').trim();
+  const targetEmail = String(target.email || '').trim().toLowerCase();
+  const targetEndpoint = String(target.endpoint || '').trim();
+
+  const matchedSubs = allSubs.filter((sub) => {
+    if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) return false;
+    if (targetEndpoint && sub.endpoint === targetEndpoint) return true;
+    if (targetWorkshop && sub.workshopId && sub.workshopId === targetWorkshop) return true;
+    if (targetEmail && sub.email && sub.email.toLowerCase() === targetEmail) return true;
+    if (target.isSuperAdmin && sub.isSuperAdmin) return true;
+    return false;
+  });
+
+  if (!matchedSubs.length) return { sent: 0, failed: 0, matched: 0 };
+
+  const payloadJson = JSON.stringify(payload);
+  const deadEndpoints: string[] = [];
+  let sent = 0;
+  let failed = 0;
+
+  await Promise.all(
+    matchedSubs.map(async (sub) => {
+      try {
+        const encryptedBody = await encryptWebPushPayload(payloadJson, sub.keys.p256dh, sub.keys.auth);
+        const authHeader = await buildVapidAuthHeader(sub.endpoint, vapid);
+        const topic = String(payload.tag || '')
+          .replace(/[^A-Za-z0-9_-]/g, '')
+          .slice(0, 32);
+
+        const headers: Record<string, string> = {
+          Authorization: authHeader,
+          'Content-Type': 'application/octet-stream',
+          'Content-Encoding': 'aes128gcm',
+          TTL: '86400',
+          Urgency: 'high',
+        };
+        if (topic) headers.Topic = topic;
+
+        const pushRes = await fetch(sub.endpoint, {
+          method: 'POST',
+          headers,
+          body: toStrictBuffer(encryptedBody),
+        });
+
+        if (pushRes.status >= 200 && pushRes.status < 300) {
+          sent += 1;
+        } else {
+          failed += 1;
+          if (pushRes.status === 404 || pushRes.status === 410) {
+            deadEndpoints.push(sub.endpoint);
+          }
+        }
+      } catch {
+        failed += 1;
+      }
+    })
+  );
+
+  if (deadEndpoints.length > 0) {
+    await removePushSubscriptionsByEndpoints(env, deadEndpoints).catch(() => {});
+  }
+
+  return { sent, failed, matched: matchedSubs.length };
+}

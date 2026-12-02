@@ -18,7 +18,12 @@ import {
 } from './db/supabaseService';
 import { flushProductSync, startProductSync } from './db/productsCloud';
 import { tenantStorage } from './db/dexieDB';
-import { playPostaNotificationSound } from './lib/sounds';
+import {
+  playPostaNotificationSound,
+  playNewOrderAlarmSound,
+  playUrgentNotificationSound,
+  unlockAudioEngine,
+} from './lib/sounds';
 import { installGlobalAntiSwipeGuard } from './lib/antiSwipeGuard';
 import { startQuietBackgroundSync, hydrateWorkshopIntoDexie } from './services/periodicQuietSync';
 import { syncPlatformSettingsFromCloud } from './services/marketplaceCartService';
@@ -48,6 +53,7 @@ import {
   subscribeToWebPush,
   unsubscribeFromWebPush,
   checkAndDispatchEquipmentMaintenanceAlerts,
+  notifyNewOrder,
 } from './lib/pushNotifications';
 import { initOfflineSyncListeners, flushOfflineMutations } from './db/offlineMutationQueue';
 
@@ -64,6 +70,11 @@ const ClientPublicPortalView = lazy(() =>
 const AboutUsPage = lazy(() =>
   import('./components/landing/AboutUsPage').then((m) => ({
     default: m.AboutUsPage,
+  }))
+);
+const AppInstallLandingPage = lazy(() =>
+  import('./components/pwa/AppInstallLandingPage').then((m) => ({
+    default: m.AppInstallLandingPage,
   }))
 );
 const AccessGate = lazy(() =>
@@ -1130,6 +1141,13 @@ export const App: React.FC = () => {
     let isChecking = false;
     let recoveryActive = false;
 
+    // Hard failsafe: never allow the initial auth check to stall on slow mobile connections
+    const authBootFailsafeTimer = window.setTimeout(() => {
+      if (mounted) {
+        setAuthChecking(false);
+      }
+    }, 4500);
+
     if (typeof window !== 'undefined') {
       const searchStr = window.location.search || '';
       const hashStr = window.location.hash || '';
@@ -1401,6 +1419,7 @@ export const App: React.FC = () => {
         console.warn('[App Auth] Session check notice:', err);
       } finally {
         isChecking = false;
+        window.clearTimeout(authBootFailsafeTimer);
         if (mounted) setAuthChecking(false);
       }
     }
@@ -1439,6 +1458,7 @@ export const App: React.FC = () => {
 
     return () => {
       mounted = false;
+      window.clearTimeout(authBootFailsafeTimer);
       subscription.unsubscribe();
     };
   }, []);
@@ -1699,7 +1719,14 @@ export const App: React.FC = () => {
       const data = event?.data;
       if (!data) return;
       if (data.type === 'PUSH_RECEIVED') {
-        playPostaNotificationSound();
+        const kind = data?.payload?.kind;
+        if (kind === 'order') {
+          playNewOrderAlarmSound();
+        } else if (kind === 'urgent') {
+          playUrgentNotificationSound();
+        } else {
+          playPostaNotificationSound();
+        }
         loadAnnouncements();
         loadSearchCacheAndNotifications();
         if (profile && isUserAdmin(profile)) {
@@ -1711,12 +1738,41 @@ export const App: React.FC = () => {
       }
     };
 
+    const clearAppBadgeSafe = () => {
+      try {
+        const navAny = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+        if (typeof navAny.clearAppBadge === 'function') {
+          navAny.clearAppBadge().catch(() => {});
+        }
+      } catch {}
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        clearAppBadgeSafe();
+      }
+    };
+
+    const handleFirstGestureUnlock = () => {
+      unlockAudioEngine();
+    };
+
+    clearAppBadgeSafe();
+    window.addEventListener('focus', clearAppBadgeSafe);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('pointerdown', handleFirstGestureUnlock, { once: true, passive: true });
+    window.addEventListener('touchstart', handleFirstGestureUnlock, { once: true, passive: true });
+
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', handleSwMessage);
     }
 
     return () => {
       cleanupSync();
+      window.removeEventListener('focus', clearAppBadgeSafe);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('pointerdown', handleFirstGestureUnlock);
+      window.removeEventListener('touchstart', handleFirstGestureUnlock);
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', handleSwMessage);
       }
@@ -1732,6 +1788,65 @@ export const App: React.FC = () => {
     loadAdminAlerts,
     loadAdminInboxUnreadCount,
   ]);
+
+  // Isolated & deferred Supabase Realtime subscription for incoming store orders (never blocks boot or churns on callback updates)
+  useEffect(() => {
+    const activeWorkshopId = profile?.workshopId || profile?.id || '';
+    const isAdminListening = Boolean(profile && isUserAdmin(profile) && !switchedWorkshopContext);
+    if (!activeWorkshopId && !isAdminListening) return;
+
+    let cancelled = false;
+    const seenRealtimeOrders = new Set<string>();
+    let realtimeOrdersChannel: ReturnType<typeof supabase.channel> | null = null;
+
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      try {
+        const channelName = isAdminListening
+          ? `alshams-orders-admin-${Date.now()}`
+          : `alshams-orders-${activeWorkshopId}`;
+        const filterConfig: {
+          event: 'INSERT';
+          schema: string;
+          table: string;
+          filter?: string;
+        } = {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'marketplace_orders',
+        };
+        if (!isAdminListening && activeWorkshopId) {
+          filterConfig.filter = `workshop_id=eq.${activeWorkshopId}`;
+        }
+
+        realtimeOrdersChannel = supabase
+          .channel(channelName)
+          .on('postgres_changes', filterConfig, (payload: any) => {
+            const row = payload?.new;
+            if (!row?.id || seenRealtimeOrders.has(String(row.id))) return;
+            seenRealtimeOrders.add(String(row.id));
+
+            const orderNum = String(row.order_number || String(row.id).slice(0, 8).toUpperCase());
+            const customer = String(row.customer_name || 'عميل جديد');
+            const total = Number(row.total_amount ?? 0);
+
+            notifyNewOrder(orderNum, customer, total).catch(() => {});
+            window.dispatchEvent(new CustomEvent('alshams_new_order_received', { detail: row }));
+          })
+          .subscribe();
+      } catch (rtErr) {
+        console.warn('[Realtime] Deferred orders channel notice:', rtErr);
+      }
+    }, 1200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (realtimeOrdersChannel) {
+        supabase.removeChannel(realtimeOrdersChannel).catch(() => {});
+      }
+    };
+  }, [profile?.workshopId, profile?.id, profile?.role, switchedWorkshopContext]);
 
   // Listen to open permissions modal event
   useEffect(() => {
@@ -2209,7 +2324,8 @@ export const App: React.FC = () => {
       | 'client_portal'
       | 'free_calculator'
       | 'package_funnel'
-      | 'about';
+      | 'about'
+      | 'install_app';
     slug?: string;
     productId?: string;
     funnelRole?: 'artisan' | 'supplier';
@@ -2218,6 +2334,14 @@ export const App: React.FC = () => {
     if (typeof window === 'undefined') return { type: 'app' };
     const pathname = window.location.pathname || '';
     const hash = window.location.hash || '';
+
+    // 0000. Direct App Install / Download Page (/install-app, /install, /download, /app, /apk)
+    if (
+      /^\/(?:install-app|install|download|app|apk)(?:\/|$)/i.test(pathname) ||
+      /^#\/?(?:install-app|install|download|apk)(?:\/|$)/i.test(hash)
+    ) {
+      return { type: 'install_app' };
+    }
 
     // 000. Dedicated About Us / Our Story Page (/about, /about-us, /our-story, /story, /من-نحن)
     let decodedPath = pathname;
@@ -2524,6 +2648,74 @@ export const App: React.FC = () => {
     navigateCleanPath(clean);
     setActiveRoute(parseAppRoute());
   };
+
+  // Render Direct App Install Page (/install-app, /download, /app, /apk)
+  if (activeRoute.type === 'install_app') {
+    return (
+      <Suspense fallback={<AppScreenFallback />}>
+        <AppInstallLandingPage
+          isDarkMode={isDarkMode}
+          onToggleTheme={handleToggleTheme}
+          onJoinFamily={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthRegisterRole('artisan');
+            setAuthGatewayMode('signup');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/signup');
+            setActiveRoute({ type: 'app' });
+          }}
+          onJoinSupplier={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthRegisterRole('supplier');
+            setAuthGatewayMode('signup');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/signup/supplier');
+            setActiveRoute({ type: 'app' });
+          }}
+          onOpenLogin={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthGatewayMode('login');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/login');
+            setActiveRoute({ type: 'app' });
+          }}
+          onOpenMarket={() => {
+            navigateCleanPath('/market');
+            setActiveRoute({ type: 'market' });
+          }}
+          onOpenSuppliersMarket={() => {
+            navigateCleanPath('/suppliers-market');
+            setActiveRoute({ type: 'suppliers_market' });
+          }}
+          onOpenAbout={() => openFunnelPathCleanly('/about')}
+          onOpenFunnelPath={openFunnelPathCleanly}
+          onGoHome={() => {
+            navigateCleanPath('/');
+            setActiveRoute({ type: 'app' });
+            setActiveView('home');
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   // Render Dedicated About Us / Our Story Page (/about, /about-us, /our-story)
   if (activeRoute.type === 'about') {
@@ -4089,6 +4281,7 @@ export const App: React.FC = () => {
           <Suspense fallback={null}>
             <ShamousaChatWidget
               profile={profile}
+              activeView={activeView}
               hideFloatingLauncher={activeView === 'family'}
               onOpenFalcon={() => navigateTo('ai_agent')}
               isAnyModalOpen={isAnyModalOpen}

@@ -2,7 +2,12 @@
 // منظومة الأذونات والتشغيل في الخلفية وإشعارات الورشة الدائمة
 
 import { tenantStorage } from '../db/dexieDB';
-import { FixedAsset } from '../types';
+import {
+  playNewOrderAlarmSound,
+  playUrgentNotificationSound,
+  triggerStrongVibration,
+  unlockAudioEngine,
+} from './sounds';
 
 export interface BrowserPermissionsState {
   notifications: PermissionState | 'unsupported';
@@ -12,7 +17,46 @@ export interface BrowserPermissionsState {
   persistentStorage: boolean;
 }
 
+export interface SavedWorkshopGeo {
+  lat: number;
+  lng: number;
+  updatedAt: string;
+}
+
+export interface OneTapPermissionsResult {
+  notifications: boolean;
+  webPush: boolean;
+  persistentStorage: boolean;
+  geolocation: boolean;
+  coords: { lat: number; lng: number } | null;
+}
+
+const GEO_STORAGE_KEY = 'alshams_workshop_geo_v1';
+
 let swLookupPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+
+export function saveWorkshopGeolocation(coords: { lat: number; lng: number }): void {
+  try {
+    const payload: SavedWorkshopGeo = {
+      lat: coords.lat,
+      lng: coords.lng,
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(GEO_STORAGE_KEY, JSON.stringify(payload));
+  } catch {}
+}
+
+export function getSavedWorkshopGeolocation(): SavedWorkshopGeo | null {
+  try {
+    const raw = localStorage.getItem(GEO_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.lat === 'number' && typeof parsed?.lng === 'number') {
+      return parsed as SavedWorkshopGeo;
+    }
+  } catch {}
+  return null;
+}
 
 /**
  * الحصول على تسجيل Service Worker النشط (يُدار بصورة موحدة عبر VitePWA)
@@ -68,11 +112,19 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
-  const outputArray = new Uint8Array(rawData.length);
+  const outputArray = new Uint8Array(new ArrayBuffer(rawData.length));
   for (let i = 0; i < rawData.length; ++i) {
     outputArray[i] = rawData.charCodeAt(i);
   }
   return outputArray;
+}
+
+function arraysEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 export interface PushSubscriptionIdentity {
@@ -104,11 +156,27 @@ export async function subscribeToWebPush(identity: PushSubscriptionIdentity): Pr
     const { publicKey } = await keyRes.json();
     if (!publicKey) return false;
 
+    const expectedKeyBytes = urlBase64ToUint8Array(publicKey);
     let sub = await reg.pushManager.getSubscription();
+
+    // If an old subscription exists with a stale VAPID key, rotate it cleanly
+    if (sub) {
+      try {
+        const existingKeyBuf = sub.options?.applicationServerKey;
+        if (existingKeyBuf) {
+          const existingBytes = new Uint8Array(existingKeyBuf);
+          if (!arraysEqual(existingBytes, expectedKeyBytes)) {
+            await sub.unsubscribe().catch(() => {});
+            sub = null;
+          }
+        }
+      } catch {}
+    }
+
     if (!sub) {
       sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+        applicationServerKey: expectedKeyBytes as BufferSource,
       });
     }
 
@@ -149,11 +217,18 @@ export async function unsubscribeFromWebPush(): Promise<void> {
 }
 
 /**
- * إرسال إشعار تجريبي فعلي عبر خادم Web Push للتأكد من عمل الصوت في الخلفية
+ * إرسال إشعار تجريبي فعلي عبر خادم Web Push للتأكد من عمل الصوت والاهتزاز في الخلفية
  */
 export async function sendServerTestPush(identity: PushSubscriptionIdentity): Promise<boolean> {
   try {
     await subscribeToWebPush(identity);
+    let endpoint = '';
+    try {
+      const reg = (await navigator.serviceWorker.getRegistration('/')) || (await navigator.serviceWorker.ready);
+      const sub = await reg?.pushManager?.getSubscription();
+      endpoint = sub?.endpoint || '';
+    } catch {}
+
     const res = await fetch('/api/push/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -161,11 +236,48 @@ export async function sendServerTestPush(identity: PushSubscriptionIdentity): Pr
         workshopId: identity.workshopId || '',
         email: identity.email || '',
         isSuperAdmin: Boolean(identity.isSuperAdmin),
+        endpoint,
       }),
     });
     if (!res.ok) return false;
     const data = await res.json();
     return Boolean(data?.sent && data.sent > 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * إرسال إشعار سحابي فوري للخلفية لصاحب متجر أو ورشة (يعمل حتى لو جهازه مقفول)
+ */
+export async function triggerCloudPushForWorkshop(params: {
+  workshopId?: string;
+  email?: string;
+  title: string;
+  body: string;
+  url?: string;
+  kind?: 'order' | 'urgent' | 'message';
+  tag?: string;
+  notifySuperAdmin?: boolean;
+}): Promise<boolean> {
+  try {
+    const res = await fetch('/api/push/notify-event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workshopId: params.workshopId || '',
+        email: params.email || '',
+        title: params.title,
+        body: params.body,
+        url: params.url || '/#orders',
+        kind: params.kind || 'order',
+        tag: params.tag || `shams-${params.kind || 'order'}-${Date.now()}`,
+        notifySuperAdmin: Boolean(params.notifySuperAdmin),
+      }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => ({}));
+    return Boolean(data?.ok);
   } catch {
     return false;
   }
@@ -196,23 +308,21 @@ export async function checkBrowserPermissions(): Promise<BrowserPermissionsState
     try {
       const micStatus = await navigator.permissions.query({ name: 'microphone' as PermissionName });
       result.microphone = micStatus.state;
-    } catch {
-      // Not supported
-    }
+    } catch {}
 
     try {
       const camStatus = await navigator.permissions.query({ name: 'camera' as PermissionName });
       result.camera = camStatus.state;
-    } catch {
-      // Not supported
-    }
+    } catch {}
 
     try {
       const geoStatus = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
       result.geolocation = geoStatus.state;
-    } catch {
-      // Not supported
-    }
+    } catch {}
+  }
+
+  if (result.geolocation !== 'granted' && getSavedWorkshopGeolocation()) {
+    result.geolocation = 'granted';
   }
 
   // 3. Persistent Storage
@@ -235,7 +345,6 @@ export async function requestNotificationPermission(): Promise<boolean> {
     return false;
   }
 
-  // Ensure Service Worker is registered
   if ('serviceWorker' in navigator) {
     registerServiceWorker().catch(() => {});
   }
@@ -304,27 +413,33 @@ export async function requestCameraPermission(): Promise<boolean> {
 
 /**
  * طلب إذن الموقع الجغرافي (لتحديد نطاق الورشة واحتساب الشحن التلقائي)
+ * مع محاولة بديلة سريعة في حالة التواجد داخل مبنى مغلق
  */
 export async function requestGeolocationPermission(): Promise<{ lat: number; lng: number } | null> {
   if (typeof window === 'undefined' || !navigator.geolocation) {
     return null;
   }
 
-  return new Promise((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        });
-      },
-      (err) => {
-        console.warn('Geolocation permission denied:', err);
-        resolve(null);
-      },
-      { timeout: 10000, enableHighAccuracy: true }
-    );
-  });
+  const getPosition = (highAccuracy: boolean, timeout: number) =>
+    new Promise<{ lat: number; lng: number } | null>((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          };
+          saveWorkshopGeolocation(coords);
+          resolve(coords);
+        },
+        () => resolve(null),
+        { timeout, enableHighAccuracy: highAccuracy, maximumAge: 60_000 }
+      );
+    });
+
+  const fastFix = await getPosition(false, 7000);
+  if (fastFix) return fastFix;
+
+  return getPosition(true, 10000);
 }
 
 /**
@@ -345,7 +460,40 @@ export async function requestPersistentStorage(): Promise<boolean> {
 }
 
 /**
- * إرسال إشعار فوري للمستخدم (عبر Service Worker أو Notification API)
+ * تفعيل كل الصلاحيات الأساسية بضغطة واحدة (بدون إرهاق المستخدم بتكرار الضغط)
+ * يفعّل: الصوت القوي + إشعارات الخلفية السحابية + التخزين الدائم + الموقع الجغرافي
+ */
+export async function enableAllWorkshopPermissionsOneTap(
+  identity: PushSubscriptionIdentity
+): Promise<OneTapPermissionsResult> {
+  // 1. Unlock mobile audio immediately inside user gesture
+  unlockAudioEngine();
+  await registerServiceWorker().catch(() => null);
+
+  // 2. Request browser Notification permission + register Cloud Web Push
+  const notifGranted = await requestNotificationPermission();
+  let webPush = false;
+  if (notifGranted) {
+    webPush = await subscribeToWebPush(identity).catch(() => false);
+  }
+
+  // 3. Silently lock persistent storage (never shows annoying popup)
+  const persistentStorage = await requestPersistentStorage().catch(() => false);
+
+  // 4. Request & persist workshop geolocation (unblocked by Permissions-Policy)
+  const coords = await requestGeolocationPermission().catch(() => null);
+
+  return {
+    notifications: notifGranted,
+    webPush,
+    persistentStorage,
+    geolocation: Boolean(coords),
+    coords,
+  };
+}
+
+/**
+ * إرسال إشعار فوري للمستخدم (صوت عالٍ + اهتزاز قوي + شارة أيقونة + إشعار نظام)
  */
 export async function dispatchArtisanNotification(
   title: string,
@@ -354,17 +502,42 @@ export async function dispatchArtisanNotification(
     icon?: string;
     tag?: string;
     url?: string;
+    kind?: 'order' | 'urgent' | 'message';
+    skipLocalSound?: boolean;
   }
 ): Promise<void> {
-  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (typeof window === 'undefined') return;
+
+  const kind = options?.kind || 'urgent';
+
+  // Loud audio + strong vibration inside app
+  if (!options?.skipLocalSound) {
+    if (kind === 'order') {
+      playNewOrderAlarmSound();
+    } else {
+      playUrgentNotificationSound();
+      triggerStrongVibration(kind === 'message' ? 'message' : 'urgent');
+    }
+  }
+
+  // Update Home Screen App Icon Badge if supported
+  try {
+    const navAny = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void> };
+    if (typeof navAny.setAppBadge === 'function') {
+      navAny.setAppBadge(1).catch(() => {});
+    }
+  } catch {}
+
+  if (!('Notification' in window)) return;
 
   if (Notification.permission !== 'granted') {
-    const granted = await requestNotificationPermission();
-    if (!granted) return;
+    return;
   }
 
   const iconUrl = options?.icon || '/pwa-192x192.png';
   const targetUrl = options?.url || '/';
+  const vibratePattern =
+    kind === 'order' ? [420, 120, 420, 120, 620, 140, 420] : [280, 100, 280];
 
   try {
     if ('serviceWorker' in navigator) {
@@ -378,16 +551,16 @@ export async function dispatchArtisanNotification(
           lang: 'ar',
           silent: false,
           renotify: true,
-          vibrate: [250, 100, 250],
-          tag: options?.tag || 'artisan-alert',
-          data: { url: targetUrl },
+          requireInteraction: kind === 'order',
+          vibrate: vibratePattern,
+          tag: options?.tag || `artisan-${kind}`,
+          data: { url: targetUrl, kind },
         };
         await reg.showNotification(title, notifOpts);
         return;
       }
     }
 
-    // Fallback standard notification
     new Notification(title, {
       body: options?.body,
       icon: iconUrl,
@@ -402,13 +575,14 @@ export async function dispatchArtisanNotification(
 }
 
 /**
- * 1. إشعار طلبية جديدة في المتجر أو سوق الشمساوية
+ * 1. إشعار طلبية جديدة في المتجر أو سوق الشمساوية (صوت أوردر عالٍ + اهتزاز ثلاثي قوي)
  */
 export async function notifyNewOrder(orderNumber: string, customerName: string, totalAmount: number): Promise<void> {
-  await dispatchArtisanNotification(`🛍️ طلبية جديدة (#${orderNumber})!`, {
-    body: `قام العميل ${customerName} بتأكيد طلب جديد بقيمة ${totalAmount.toLocaleString()} ج.م، افتح لإعداد أمر الشغل.`,
+  await dispatchArtisanNotification(`🛍️ أوردر جديد (#${orderNumber})!`, {
+    body: `قام العميل ${customerName} بتأكيد طلب جديد بقيمة ${totalAmount.toLocaleString()} ج.م — افتح الآن لتجهيز الأوردر.`,
     tag: `order-${orderNumber}`,
     url: '/#orders',
+    kind: 'order',
   });
 }
 
@@ -420,6 +594,7 @@ export async function notifyNewMessage(senderName: string, messagePreview: strin
     body: messagePreview.length > 80 ? `${messagePreview.slice(0, 80)}...` : messagePreview,
     tag: `msg-${Date.now()}`,
     url: '/#messages',
+    kind: 'message',
   });
 }
 
@@ -431,6 +606,7 @@ export async function notifyDeliveryDeadline(orderNumber: string, productName: s
     body: `تذكير شموسة: متبقي ${hoursLeft} ساعة على موعد تسليم المشغولة "${productName}". هل انتهيت من التغليف؟`,
     tag: `delivery-${orderNumber}`,
     url: '/#orders',
+    kind: 'urgent',
   });
 }
 
@@ -442,6 +618,7 @@ export async function notifyLowStock(materialName: string, currentAmount: number
     body: `الرصيد المتبقي في الورشة ${currentAmount} ${unit} فقط، وهو أقل من حد الأمان. يرجى تدبير كميات جديدة.`,
     tag: `low-stock-${materialName}`,
     url: '/#inventory',
+    kind: 'urgent',
   });
 }
 
@@ -454,6 +631,7 @@ export async function notifyToolMaintenance(toolName: string, daysLeft: number):
     body: `موعد صيانة وتزييت "${toolName}" ${daysText}. حافظ على كفاءة معداتك لتفادي تعطل خط الإنتاج.`,
     tag: `maint-${toolName}`,
     url: '/#fixed-assets',
+    kind: 'urgent',
   });
 }
 
@@ -486,7 +664,6 @@ export async function checkAndDispatchEquipmentMaintenanceAlerts(tenantId: strin
       const diffTime = nextDate.getTime() - today.getTime();
       const daysUntil = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-      // إذا كان الموعد متبقي عليه من 0 إلى 3 أيام
       if (daysUntil >= 0 && daysUntil <= 3) {
         const alertKey = `alshams_maint_alert_${asset.id}_${todayStr}`;
         if (!localStorage.getItem(alertKey)) {

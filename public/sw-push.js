@@ -1,16 +1,42 @@
-// Custom Push Notification, System Sound, Notification Click & Background Sync handler
+// Custom Push Notification, Strong Vibration, App Badge & Background Sync handler
 // Loaded inside Workbox Service Worker via importScripts('/sw-push.js')
+
+let swUnreadBadgeCount = 0;
+
+function getVibrationPatternForKind(kind, customVibrate) {
+  if (Array.isArray(customVibrate) && customVibrate.length > 0) return customVibrate;
+  if (kind === 'order' || kind === 'new_order') {
+    return [420, 120, 420, 120, 620, 140, 420];
+  }
+  if (kind === 'urgent' || kind === 'low_stock' || kind === 'deadline') {
+    return [320, 110, 320, 110, 450];
+  }
+  return [260, 100, 260, 100, 340];
+}
+
+function updateAppBadge(count) {
+  try {
+    if (self.navigator && typeof self.navigator.setAppBadge === 'function') {
+      if (count > 0) {
+        self.navigator.setAppBadge(count).catch(() => {});
+      } else if (typeof self.navigator.clearAppBadge === 'function') {
+        self.navigator.clearAppBadge().catch(() => {});
+      }
+    }
+  } catch {}
+}
 
 self.addEventListener('push', (event) => {
   let data = {
-    title: 'منظومة الشمساوية',
-    body: 'لديك تنبيه تشغيلي جديد من ورشتك!',
+    title: 'منظومة الشمساوية 🔔',
+    body: 'لديك تنبيه مهم جديد في ورشتك أو متجرك!',
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
-    tag: 'alshams-notification',
+    tag: 'alshams-notification-' + Date.now(),
     url: '/',
+    kind: 'urgent',
     requireInteraction: true,
-    data: { url: '/' },
+    data: { url: '/', kind: 'urgent' },
   };
 
   try {
@@ -24,7 +50,12 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const kind = data.kind || (data.data && data.data.kind) || 'urgent';
   const targetUrl = (data.data && data.data.url) || data.url || '/';
+  const vibratePattern = getVibrationPatternForKind(kind, data.vibrate);
+
+  swUnreadBadgeCount = Math.min(99, swUnreadBadgeCount + 1);
+  updateAppBadge(swUnreadBadgeCount);
 
   const options = {
     body: data.body,
@@ -33,14 +64,14 @@ self.addEventListener('push', (event) => {
     dir: 'rtl',
     lang: 'ar',
     silent: false,
-    vibrate: [250, 100, 250, 100, 300],
-    tag: data.tag || 'alshams-alert',
+    vibrate: vibratePattern,
+    tag: data.tag || 'alshams-alert-' + Date.now(),
     renotify: true,
     requireInteraction: data.requireInteraction !== false,
     timestamp: Date.now(),
-    data: { ...(data.data || {}), url: targetUrl },
+    data: { ...(data.data || {}), url: targetUrl, kind },
     actions: [
-      { action: 'open', title: 'فتح المنظومة' },
+      { action: 'open', title: kind === 'order' ? 'عرض الطلبية فوراً 🛍️' : 'فتح المنظومة' },
       { action: 'dismiss', title: 'إغلاق' },
     ],
   };
@@ -51,7 +82,7 @@ self.addEventListener('push', (event) => {
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
         clientList.forEach((client) => {
           try {
-            client.postMessage({ type: 'PUSH_RECEIVED', payload: data });
+            client.postMessage({ type: 'PUSH_RECEIVED', payload: { ...data, kind, url: targetUrl } });
           } catch {}
         });
       }),
@@ -61,6 +92,8 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  swUnreadBadgeCount = 0;
+  updateAppBadge(0);
 
   if (event.action === 'dismiss') return;
 
@@ -92,9 +125,18 @@ self.addEventListener('message', (event) => {
     self.skipWaiting();
     return;
   }
+  if (event.data.type === 'CLEAR_BADGE') {
+    swUnreadBadgeCount = 0;
+    updateAppBadge(0);
+    return;
+  }
   if (event.data.type === 'SHOW_NOTIFICATION') {
     const { title, options } = event.data;
-    self.registration.showNotification(title || 'منظومة الشمساوية', {
+    const kind = (options && options.kind) || (options && options.data && options.data.kind) || 'urgent';
+    const vibratePattern = getVibrationPatternForKind(kind, options && options.vibrate);
+    swUnreadBadgeCount = Math.min(99, swUnreadBadgeCount + 1);
+    updateAppBadge(swUnreadBadgeCount);
+    self.registration.showNotification(title || 'منظومة الشمساوية 🔔', {
       body: (options && options.body) || 'تنبيه ورشة جديد',
       icon: (options && options.icon) || '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
@@ -102,9 +144,10 @@ self.addEventListener('message', (event) => {
       lang: 'ar',
       silent: false,
       renotify: true,
-      tag: (options && options.tag) || 'artisan-local-alert',
-      data: (options && options.data) || { url: '/' },
-      vibrate: [200, 100, 200],
+      requireInteraction: (options && options.requireInteraction) !== false,
+      tag: (options && options.tag) || 'artisan-local-alert-' + Date.now(),
+      data: { ...((options && options.data) || {}), url: (options && options.data && options.data.url) || '/', kind },
+      vibrate: vibratePattern,
     });
   }
 });
