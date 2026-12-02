@@ -17,6 +17,8 @@ import {
   RefreshCw,
   User,
   Crown,
+  Check,
+  Share2,
 } from 'lucide-react';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { useFeatureFlags } from '../../types/featureFlags';
@@ -26,6 +28,8 @@ import {
   isModuleUnlockedBySubscription,
   isSakrUnlockedBySubscription,
 } from '../../types/subscriptions';
+import { ensureReferralProfileLocal } from '../../services/referralSystemService';
+import { buildPackageFunnelUrl } from '../../data/packageFunnels';
 
 interface SidebarDrawerProps {
   isOpen: boolean;
@@ -89,6 +93,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   const flags = useFeatureFlags();
   const uiLayout = useUiLayoutConfig();
   const userSub = useUserSubscription(profile);
+  const [copiedSidebarLink, setCopiedSidebarLink] = useState(false);
   const isAdmin = isUserAdmin(profile);
   const isSupplier = (profile as any)?.accountRole === 'supplier';
   const sidebarLayout = isSupplier ? uiLayout.supplier.sidebar : uiLayout.artisan.sidebar;
@@ -352,38 +357,69 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             </button>
           </div>
 
-          {/* زر اشتراكاتي وباقات المنظومة (متاح لكل الأعضاء المسجلين) */}
-          <button
-            type="button"
-            onClick={() => {
-              onSelectView('my_subscriptions');
-              onClose();
-            }}
-            className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 text-right transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
-              activeView === 'my_subscriptions'
-                ? 'bg-[#EA580C] text-white border-[#FBBF24]'
-                : 'bg-gradient-to-l from-[#EA580C]/10 via-[#F7F3EA] to-[#F7F3EA] dark:from-[#FBBF24]/15 dark:via-[#0D162E] dark:to-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border-[#EA580C]/45 dark:border-[#FBBF24]/45 hover:border-[#EA580C]'
-            }`}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Crown
-                className={`w-4 h-4 shrink-0 ${
-                  activeView === 'my_subscriptions' ? 'text-white' : 'text-[#EA580C] dark:text-[#FBBF24]'
-                }`}
-              />
-              <div className="min-w-0">
-                <span className="text-xs font-black block truncate">اشتراكاتي وباقاتي</span>
-                <span
-                  className={`text-[10px] font-bold block truncate ${
-                    activeView === 'my_subscriptions' ? 'text-white/90' : 'text-emerald-700 dark:text-emerald-400'
+          {/* زر اشتراكاتي وباقات المنظومة + نسخ سريع لرابط الدعوة */}
+          <div className="flex items-stretch gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                onSelectView('my_subscriptions');
+                onClose();
+              }}
+              className={`flex-1 min-h-[44px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 text-right transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
+                activeView === 'my_subscriptions'
+                  ? 'bg-[#EA580C] text-white border-[#FBBF24]'
+                  : 'bg-gradient-to-l from-[#EA580C]/10 via-[#F7F3EA] to-[#F7F3EA] dark:from-[#FBBF24]/15 dark:via-[#0D162E] dark:to-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border-[#EA580C]/45 dark:border-[#FBBF24]/45 hover:border-[#EA580C]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Crown
+                  className={`w-4 h-4 shrink-0 ${
+                    activeView === 'my_subscriptions' ? 'text-white' : 'text-[#EA580C] dark:text-[#FBBF24]'
                   }`}
-                >
-                  {userSub.activePackageIds.length} باقات مفعلة · عرض مجاني
-                </span>
+                />
+                <div className="min-w-0">
+                  <span className="text-xs font-black block truncate">اشتراكاتي وباقاتي</span>
+                  <span
+                    className={`text-[10px] font-bold block truncate ${
+                      activeView === 'my_subscriptions' ? 'text-white/90' : 'text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    {userSub.activePackageIds.length} باقات مفعلة · شارك واكسب نقاط
+                  </span>
+                </div>
               </div>
-            </div>
-            <ChevronLeft className="w-4 h-4 shrink-0 opacity-75" />
-          </button>
+              <ChevronLeft className="w-4 h-4 shrink-0 opacity-75" />
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const role = (profile as any)?.accountRole === 'supplier' ? 'supplier' : 'artisan';
+                const accKey = (profile.workshopId || profile.email || profile.id || 'workshop').trim().toLowerCase();
+                const ref = ensureReferralProfileLocal({
+                  accountId: accKey,
+                  displayName: profile.brandName || profile.artistName || 'عضو الشمساوية',
+                  track: role,
+                });
+                const pkgId = userSub.activePackageIds.find((id) => id !== 'core_free') || 'core_free';
+                const link = buildPackageFunnelUrl(role, pkgId, ref.code);
+                try {
+                  await navigator.clipboard.writeText(link);
+                  setCopiedSidebarLink(true);
+                  window.setTimeout(() => setCopiedSidebarLink(false), 2200);
+                } catch {}
+              }}
+              title="نسخ رابط باقتك بكود الإحالة"
+              aria-label="نسخ رابط باقتك بكود الإحالة"
+              className={`w-11 shrink-0 rounded-2xl border flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
+                copiedSidebarLink
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#EA580C] dark:text-[#FBBF24] border-[#EA580C]/40 dark:border-[#FBBF24]/40 hover:border-[#EA580C]'
+              }`}
+            >
+              {copiedSidebarLink ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+            </button>
+          </div>
 
           <div className="h-px bg-[#D4CCBC] dark:bg-[#22355E] my-1" />
 

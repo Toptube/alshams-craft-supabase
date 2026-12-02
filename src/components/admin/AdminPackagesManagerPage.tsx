@@ -7,25 +7,34 @@ import {
   Check,
   CheckCircle2,
   CloudUpload,
+  Copy,
   Crown,
+  ExternalLink,
   Eye,
   EyeOff,
+  ImagePlus,
   Layers,
   Lock,
   Palette,
+  Pencil,
   RotateCcw,
   Save,
   Settings,
+  Share2,
   ShieldCheck,
   Sparkles,
   Store,
   Truck,
+  Video,
+  Wand2,
+  X,
   CheckSquare,
   Square,
 } from 'lucide-react';
 import {
   ADMIN_SYSTEM_ACTIONS_ARTISAN,
   ADMIN_SYSTEM_ACTIONS_SUPPLIER,
+  PackageLandingOverride,
   PlatformPackagesAdminConfig,
   SubscriptionPackageDefinition,
   SubscriptionPackageId,
@@ -42,6 +51,15 @@ import {
   getUiIcon,
   useUiLayoutConfig,
 } from '../../types/uiLayoutConfig';
+import {
+  buildPackageFunnelUrl,
+  buildStandaloneFunnelUrl,
+  generateBrandedPackageOgDataUrl,
+  getPackageFunnel,
+  resolveFunnelWithAdminOverride,
+  STANDALONE_FUNNELS_CATALOG,
+  StandaloneFunnelKey,
+} from '../../data/packageFunnels';
 import { playButtonClickSound, playSuccessSound } from '../../lib/sounds';
 
 interface AdminPackagesManagerPageProps {
@@ -58,10 +76,13 @@ function buildInitialPackagesList(): SubscriptionPackageDefinition[] {
 }
 
 function buildConfigFromPackages(
-  pkgs: SubscriptionPackageDefinition[]
+  pkgs: SubscriptionPackageDefinition[],
+  existingCfg?: PlatformPackagesAdminConfig
 ): PlatformPackagesAdminConfig {
+  const stored = existingCfg || getStoredSubscriptionPackagesConfig();
   const map: Record<string, SubscriptionPackageOverride> = {};
   pkgs.forEach((p, idx) => {
+    const prevOv = stored.packages?.[p.id];
     map[p.id] = {
       id: p.id,
       order: idx,
@@ -74,10 +95,13 @@ function buildConfigFromPackages(
       promoFreeLimitedTime: p.isAlwaysFree ? false : Boolean(p.promoFreeLimitedTime),
       allowedActionsArtisan: Array.from(new Set(p.allowedActionsArtisan || [])),
       allowedActionsSupplier: Array.from(new Set(p.allowedActionsSupplier || [])),
+      ...(prevOv?.landingArtisan ? { landingArtisan: prevOv.landingArtisan } : {}),
+      ...(prevOv?.landingSupplier ? { landingSupplier: prevOv.landingSupplier } : {}),
     };
   });
   return {
     packages: map,
+    standaloneFunnels: stored.standaloneFunnels || {},
     updatedAt: new Date().toISOString(),
   };
 }
@@ -97,6 +121,167 @@ export const AdminPackagesManagerPage: React.FC<AdminPackagesManagerPageProps> =
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [showMetaEditor, setShowMetaEditor] = useState(false);
+  const [copiedUrlKey, setCopiedUrlKey] = useState<string | null>(null);
+
+  // محرر صفحة الهبوط وصورة المشاركة (زر القلم ✏️)
+  const [editingLandingTarget, setEditingLandingTarget] = useState<
+    | { kind: 'package'; role: AudienceTab; packageId: SubscriptionPackageId; label: string; url: string; accentHex: string }
+    | { kind: 'standalone'; key: StandaloneFunnelKey; label: string; url: string; accentHex: string }
+    | null
+  >(null);
+  const [landingDraft, setLandingDraft] = useState<PackageLandingOverride>({});
+  const [isGeneratingOg, setIsGeneratingOg] = useState(false);
+  const [savingLandingModal, setSavingLandingModal] = useState(false);
+
+  const openPackageLandingEditor = (role: AudienceTab, pkg: SubscriptionPackageDefinition) => {
+    playButtonClickSound();
+    const def = getPackageFunnel(role, pkg.id);
+    const resolved = def ? resolveFunnelWithAdminOverride(def) : undefined;
+    const stored = getStoredSubscriptionPackagesConfig();
+    const existing =
+      role === 'supplier'
+        ? stored.packages?.[pkg.id]?.landingSupplier
+        : stored.packages?.[pkg.id]?.landingArtisan;
+    const label = role === 'supplier' && pkg.supplierTitleAr ? pkg.supplierTitleAr : pkg.titleAr;
+    setEditingLandingTarget({
+      kind: 'package',
+      role,
+      packageId: pkg.id,
+      label,
+      url: buildPackageFunnelUrl(role, pkg.id),
+      accentHex: def?.accentHex || '#EA580C',
+    });
+    setLandingDraft({
+      headlineAr: existing?.headlineAr || resolved?.headlineAr || label,
+      subheadlineAr: existing?.subheadlineAr || resolved?.subheadlineAr || '',
+      storyAr: existing?.storyAr || resolved?.storyAr || '',
+      ctaLabelAr: existing?.ctaLabelAr || resolved?.ctaLabelAr || 'ابدأ الآن',
+      heroImageUrl: existing?.heroImageUrl || resolved?.defaultImageUrl || '/og-image.jpg',
+      ogImageUrl: existing?.ogImageUrl || resolved?.customOgImageUrl || '',
+      videoUrl: existing?.videoUrl || resolved?.customVideoUrl || '',
+    });
+  };
+
+  const openStandaloneLandingEditor = (key: StandaloneFunnelKey) => {
+    playButtonClickSound();
+    const def = STANDALONE_FUNNELS_CATALOG[key];
+    const resolved = resolveFunnelWithAdminOverride(def);
+    const stored = getStoredSubscriptionPackagesConfig();
+    const existing = stored.standaloneFunnels?.[key];
+    setEditingLandingTarget({
+      kind: 'standalone',
+      key,
+      label: def.shortLabelAr,
+      url: buildStandaloneFunnelUrl(key),
+      accentHex: def.accentHex || '#EA580C',
+    });
+    setLandingDraft({
+      headlineAr: existing?.headlineAr || resolved.headlineAr,
+      subheadlineAr: existing?.subheadlineAr || resolved.subheadlineAr,
+      storyAr: existing?.storyAr || resolved.storyAr,
+      ctaLabelAr: existing?.ctaLabelAr || resolved.ctaLabelAr,
+      heroImageUrl: existing?.heroImageUrl || resolved.defaultImageUrl || '/og-image.jpg',
+      ogImageUrl: existing?.ogImageUrl || resolved.customOgImageUrl || '',
+      videoUrl: existing?.videoUrl || resolved.customVideoUrl || '',
+    });
+  };
+
+  const handleCopyAdminUrl = async (key: string, url: string) => {
+    playButtonClickSound();
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrlKey(key);
+      window.setTimeout(() => setCopiedUrlKey((p) => (p === key ? null : p)), 2200);
+    } catch {}
+  };
+
+  const handleShareAdminUrl = async (key: string, title: string, url: string) => {
+    playButtonClickSound();
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({ title, text: `${title}\n${url}`, url });
+        return;
+      } catch {}
+    }
+    void handleCopyAdminUrl(key, url);
+  };
+
+  const handleGenerateBrandedOg = async () => {
+    if (!editingLandingTarget) return;
+    setIsGeneratingOg(true);
+    try {
+      const dataUrl = await generateBrandedPackageOgDataUrl({
+        titleAr: editingLandingTarget.label,
+        subtitleAr: landingDraft.headlineAr || 'منظومة الشمساوية — فصّل اشتراكك بمزاجك',
+        accentHex: editingLandingTarget.accentHex,
+        baseImageUrl: '/og-image.jpg',
+      });
+      setLandingDraft((prev) => ({
+        ...prev,
+        ogImageUrl: dataUrl,
+        heroImageUrl: prev.heroImageUrl && prev.heroImageUrl !== '/og-image.jpg' ? prev.heroImageUrl : dataUrl,
+      }));
+      playSuccessSound();
+    } catch {
+      showQuickNotice('تعذّر توليد صورة المشاركة تلقائياً — يمكنك رفع صورة مباشرة');
+    } finally {
+      setIsGeneratingOg(false);
+    }
+  };
+
+  const handleUploadLandingImage = (file: File | null, field: 'ogImageUrl' | 'heroImageUrl') => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setLandingDraft((prev) => ({ ...prev, [field]: reader.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveLandingEditor = async () => {
+    if (!editingLandingTarget) return;
+    setSavingLandingModal(true);
+    try {
+      const stored = getStoredSubscriptionPackagesConfig();
+      const nextCfg = buildConfigFromPackages(packages, stored);
+      const cleanOverride: PackageLandingOverride = {
+        headlineAr: landingDraft.headlineAr?.trim() || undefined,
+        subheadlineAr: landingDraft.subheadlineAr?.trim() || undefined,
+        storyAr: landingDraft.storyAr?.trim() || undefined,
+        ctaLabelAr: landingDraft.ctaLabelAr?.trim() || undefined,
+        heroImageUrl: landingDraft.heroImageUrl?.trim() || undefined,
+        ogImageUrl: landingDraft.ogImageUrl?.trim() || undefined,
+        videoUrl: landingDraft.videoUrl?.trim() || undefined,
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (editingLandingTarget.kind === 'package') {
+        const pid = editingLandingTarget.packageId;
+        const prevPkg = nextCfg.packages[pid] || { id: pid };
+        nextCfg.packages[pid] = {
+          ...prevPkg,
+          ...(editingLandingTarget.role === 'supplier'
+            ? { landingSupplier: cleanOverride }
+            : { landingArtisan: cleanOverride }),
+        };
+      } else {
+        nextCfg.standaloneFunnels = {
+          ...(nextCfg.standaloneFunnels || {}),
+          [editingLandingTarget.key]: cleanOverride,
+        };
+      }
+
+      saveStoredSubscriptionPackagesConfig(nextCfg);
+      await onSaveToCloud(nextCfg);
+      playSuccessSound();
+      showQuickNotice(`تم حفظ ونشر صفحة الهبوط وصورة المشاركة لـ «${editingLandingTarget.label}» ✅`);
+      setEditingLandingTarget(null);
+    } finally {
+      setSavingLandingModal(false);
+    }
+  };
 
   const selectedPkg = useMemo(
     () => packages.find((p) => p.id === selectedPkgId) || packages[0],
@@ -476,28 +661,71 @@ export const AdminPackagesManagerPage: React.FC<AdminPackagesManagerPageProps> =
                         </button>
                       </div>
 
-                      {pkg.isAlwaysFree ? (
-                        <span
-                          title="الباقة الأساسية مفعّلة دائماً"
-                          className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5 rounded bg-emerald-500/10"
-                        >
-                          <Lock className="w-2.5 h-2.5" />
-                          <span>أساسية</span>
-                        </span>
-                      ) : (
+                      <div className="flex items-center gap-1">
+                        {/* زر القلم ✏️ لتعديل صفحة الهبوط وصورة المشاركة */}
                         <button
                           type="button"
-                          onClick={() => togglePackageEnabled(pkg.id)}
-                          className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-lg border cursor-pointer ${
-                            isDisabled
-                              ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
-                              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                          }`}
+                          onClick={() => openPackageLandingEditor(audience, pkg)}
+                          title="تعديل صفحة الهبوط وصورة المشاركة والفيديو"
+                          className="w-6 h-6 rounded-lg bg-[#EA580C]/10 hover:bg-[#EA580C] text-[#C2410C] hover:text-white border border-[#EA580C]/30 flex items-center justify-center transition cursor-pointer"
                         >
-                          {isDisabled ? <EyeOff className="w-2.5 h-2.5" /> : <Eye className="w-2.5 h-2.5" />}
-                          <span>{isDisabled ? 'مخفية' : 'ظاهرة'}</span>
+                          <Pencil className="w-3 h-3" />
                         </button>
-                      )}
+
+                        {/* نسخ الرابط المباشر للباقة */}
+                        {(() => {
+                          const linkKey = `adm_pkg_${audience}_${pkg.id}`;
+                          const pkgUrl = buildPackageFunnelUrl(audience, pkg.id);
+                          const isCopied = copiedUrlKey === linkKey;
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyAdminUrl(linkKey, pkgUrl)}
+                                title="نسخ رابط الباقة المستقل"
+                                className={`w-6 h-6 rounded-lg border flex items-center justify-center transition cursor-pointer ${
+                                  isCopied
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C]'
+                                }`}
+                              >
+                                {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleShareAdminUrl(linkKey, pkgTitle, pkgUrl)}
+                                title="مشاركة رابط الباقة"
+                                className="w-6 h-6 rounded-lg bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C] flex items-center justify-center transition cursor-pointer"
+                              >
+                                <Share2 className="w-3 h-3" />
+                              </button>
+                            </>
+                          );
+                        })()}
+
+                        {pkg.isAlwaysFree ? (
+                          <span
+                            title="الباقة الأساسية مفعّلة دائماً"
+                            className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5 rounded bg-emerald-500/10"
+                          >
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>أساسية</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => togglePackageEnabled(pkg.id)}
+                            className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-lg border cursor-pointer ${
+                              isDisabled
+                                ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                            }`}
+                          >
+                            {isDisabled ? <EyeOff className="w-2.5 h-2.5" /> : <Eye className="w-2.5 h-2.5" />}
+                            <span>{isDisabled ? 'مخفية' : 'ظاهرة'}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -906,6 +1134,267 @@ export const AdminPackagesManagerPage: React.FC<AdminPackagesManagerPageProps> =
           </div>
         </div>
       </div>
+
+      {/* مركز روابط الصفحات المستقلة والأسواق وصور المشاركة (OG) للسوبر أدمن */}
+      <section className="rounded-2xl bg-[#FFFDF8] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA]">
+              روابط الصفحات المستقلة والأسواق وصور المشاركة (OG)
+            </h2>
+            <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+              اضغط على القلم (✏️) لتعديل العنوان أو القصة أو صورة المشاركة أو إضافة فيديو لأي صفحة، أو انسخ الرابط مباشرة للحملات الإعلانية.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {(
+            [
+              'free_calculator',
+              'falcon',
+              'shamousa',
+              'main',
+              'market',
+              'suppliers_market',
+            ] as StandaloneFunnelKey[]
+          ).map((key) => {
+            const def = STANDALONE_FUNNELS_CATALOG[key];
+            const url = buildStandaloneFunnelUrl(key);
+            const cKey = `adm_st_${key}`;
+            const isCopied = copiedUrlKey === cKey;
+            return (
+              <div
+                key={key}
+                className="rounded-xl bg-[#F7F3EA] dark:bg-[#091124] border border-[#D4CCBC] dark:border-[#22355E] p-3.5 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+                      {def.shortLabelAr}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => openStandaloneLandingEditor(key)}
+                      title="تعديل صفحة الهبوط وصورة المشاركة"
+                      className="p-1.5 rounded-lg bg-[#EA580C]/10 hover:bg-[#EA580C] text-[#C2410C] hover:text-white border border-[#EA580C]/30 transition cursor-pointer shrink-0"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-[11px] font-mono text-[#64748B] dark:text-[#94A3B8] truncate" dir="ltr">
+                    {url}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyAdminUrl(cKey, url)}
+                    className={`flex-1 py-1.5 px-2.5 rounded-lg border text-[11px] font-black inline-flex items-center justify-center gap-1 transition cursor-pointer ${
+                      isCopied
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C]'
+                    }`}
+                  >
+                    {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{isCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleShareAdminUrl(cKey, def.shortLabelAr, url)}
+                    className="py-1.5 px-2.5 rounded-lg bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[11px] font-black text-[#0C1427] dark:text-[#F7F3EA] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Share2 className="w-3 h-3" />
+                    <span>مشاركة</span>
+                  </button>
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="p-1.5 rounded-lg bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#475569] dark:text-[#CBD5E1]"
+                    title="معاينة الصفحة"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Landing Page & OG Image Editor Modal (Opened via Pencil ✏️) */}
+      {editingLandingTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          onClick={() => setEditingLandingTarget(null)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-2xl bg-[#FFFDF8] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] shadow-2xl overflow-hidden my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#0C1427] text-[#F7F3EA] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold text-[#FBBF24] block">
+                  محرر صفحة الهبوط وصورة المشاركة (OG)
+                </span>
+                <h3 className="text-sm sm:text-base font-black truncate">
+                  {editingLandingTarget.label}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingLandingTarget(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* Shareable URL Bar */}
+              <div className="rounded-xl bg-[#F7F3EA] dark:bg-[#091124] border border-[#D4CCBC] dark:border-[#22355E] p-3 flex items-center justify-between gap-2">
+                <span className="text-xs font-mono text-[#334155] dark:text-[#CBD5E1] truncate" dir="ltr">
+                  {editingLandingTarget.url}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAdminUrl('modal_url', editingLandingTarget.url)}
+                  className="px-2.5 py-1 rounded-lg bg-[#EA580C] text-white text-[11px] font-black shrink-0 cursor-pointer"
+                >
+                  {copiedUrlKey === 'modal_url' ? 'تم النسخ ✓' : 'نسخ الرابط'}
+                </button>
+              </div>
+
+              {/* Branded OG Share Image Generator & Upload */}
+              <div className="rounded-xl border border-[#D4CCBC] dark:border-[#22355E] p-3.5 space-y-3 bg-[#FAF7F0] dark:bg-[#091124]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                    <ImagePlus className="w-4 h-4 text-[#EA580C]" />
+                    <span>صورة المشاركة على واتساب وفيسبوك (OG Image)</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isGeneratingOg}
+                      onClick={() => void handleGenerateBrandedOg()}
+                      className="px-3 py-1.5 rounded-lg bg-[#0C1427] dark:bg-[#F59E0B] text-white dark:text-[#0C1427] text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      <span>
+                        {isGeneratingOg ? 'جاري التوليد...' : 'توليد صورة باللوجو واسم الباقة'}
+                      </span>
+                    </button>
+                    <label className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-[11px] font-black cursor-pointer">
+                      <span>رفع صورة مخصصة</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleUploadLandingImage(e.target.files?.[0] || null, 'ogImageUrl')}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {(landingDraft.ogImageUrl || landingDraft.heroImageUrl) && (
+                  <img
+                    src={landingDraft.ogImageUrl || landingDraft.heroImageUrl}
+                    alt="معاينة صورة المشاركة"
+                    className="w-full max-h-48 object-cover rounded-xl border border-[#D4CCBC] dark:border-[#22355E]"
+                  />
+                )}
+              </div>
+
+              {/* Headline & Subheadline */}
+              <label className="block space-y-1">
+                <span className="text-xs font-black text-[#475569] dark:text-[#CBD5E1]">
+                  العنوان الرئيسي لصفحة الهبوط (Headline)
+                </span>
+                <input
+                  type="text"
+                  value={landingDraft.headlineAr || ''}
+                  onChange={(e) => setLandingDraft((p) => ({ ...p, headlineAr: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#091124] border border-[#D4CCBC] dark:border-[#22355E] text-xs sm:text-sm font-bold"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-black text-[#475569] dark:text-[#CBD5E1]">
+                  الوصف المختصر تحت العنوان (Subheadline)
+                </span>
+                <input
+                  type="text"
+                  value={landingDraft.subheadlineAr || ''}
+                  onChange={(e) => setLandingDraft((p) => ({ ...p, subheadlineAr: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#091124] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-black text-[#475569] dark:text-[#CBD5E1]">
+                  قصة وشرح الباقة (Story)
+                </span>
+                <textarea
+                  rows={3}
+                  value={landingDraft.storyAr || ''}
+                  onChange={(e) => setLandingDraft((p) => ({ ...p, storyAr: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#091124] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold leading-relaxed"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-black text-[#475569] dark:text-[#CBD5E1]">
+                    نص زر البدء (CTA)
+                  </span>
+                  <input
+                    type="text"
+                    value={landingDraft.ctaLabelAr || ''}
+                    onChange={(e) => setLandingDraft((p) => ({ ...p, ctaLabelAr: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#091124] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-black text-[#475569] dark:text-[#CBD5E1] inline-flex items-center gap-1">
+                    <Video className="w-3.5 h-3.5 text-[#EA580C]" />
+                    <span>رابط فيديو تعريفي (YouTube / MP4 — اختياري)</span>
+                  </span>
+                  <input
+                    type="url"
+                    dir="ltr"
+                    placeholder="https://youtube.com/watch?v=..."
+                    value={landingDraft.videoUrl || ''}
+                    onChange={(e) => setLandingDraft((p) => ({ ...p, videoUrl: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#091124] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-mono"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-[#F7F3EA] dark:bg-[#091124] border-t border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingLandingTarget(null)}
+                className="px-4 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] text-xs font-black cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={savingLandingModal}
+                onClick={() => void handleSaveLandingEditor()}
+                className="px-5 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{savingLandingModal ? 'جاري النشر...' : 'حفظ ونشر الصفحة فوراً'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Floating Bottom Save Bar */}
       <div className="fixed bottom-3 inset-x-3 sm:inset-x-6 z-40 max-w-5xl mx-auto">

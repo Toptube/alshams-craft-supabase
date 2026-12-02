@@ -241,6 +241,110 @@ function createInitialStoreState(): KnowledgeStoreState {
         createdAt: now,
         updatedAt: now,
       },
+      {
+        id: 'kb_seed_free_pricing_calculator',
+        topic: 'حاسبة التسعير المجانية التفاعلية بدون تسجيل',
+        keywords: ['حاسبة مجانية', 'حاسبة التسعير المجانية', 'احسب سعري مجانا', 'free-calculator', 'تسعير بدون تسجيل'],
+        synonyms: ['حاسبة الهاند ميد المجانية', 'رابط الحاسبة المجانية', 'تسعير مجاني'],
+        questionVariants: [
+          'فين رابط حاسبة التسعير المجانية؟',
+          'هل أقدر أجرب حاسبة التسعير قبل ما أسجل؟',
+          'إزاي أشارك حاسبة التسعير المجانية مع أصحابي؟',
+        ],
+        reply:
+          'منظومة الشمساوية بتوفر **حاسبة تسعير مجانية تفاعلية 100% بدون تسجيل دخول** على الرابط المباشر `/free-calculator`!\n' +
+          '• بتحسبلك الخامات + نسبة الهدر + ساعات شغلك اليدوي + المصاريف غير المباشرة + هامش الربح.\n' +
+          '• بتطلعلك فوراً **سعر القطاعي العادل + سعر الجملة المقترح + صافي الربح للقطعة ولـ 10 قطع**.\n' +
+          '• ولو عجبتك النتيجة، بضغطة واحدة على «احفظ النتيجة في كتالوجك مجاناً» بتسجل وتتفعل لك باقة التصنيع والتسعير فوراً بدون أي شاشات بيع مزعجة!',
+        options: [
+          { id: 'kb_opt_fc1', label: 'افتح باقة التصنيع والتسعير 🧮', queryText: 'باقة التصنيع والتسعير الذكي' },
+          { id: 'kb_opt_fc2', label: 'إزاي أكسب نقاط من مشاركة الروابط؟ 🎁', queryText: 'مشاركة روابط الباقات وكود الإحالة' },
+        ],
+        specialty: 'تسعير وحسابات',
+        relatedPackage: 'production_pricing',
+        source: 'library',
+        status: 'approved',
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'kb_seed_modular_package_links',
+        topic: 'الروابط المستقلة لكل باقة ومشاركتها بكود الإحالة لربح نقاط',
+        keywords: ['روابط الباقات', 'مشاركة الباقة', 'كود الإحالة', 'نسخ رابط الباقة', 'دعوة أصحابك', 'محفظة الباقات'],
+        synonyms: ['رابط باقة المتجر', 'رابط باقة الموردين', 'مشاركة الباقات', 'اكسب نقاط'],
+        questionVariants: [
+          'إزاي أشارك رابط باقة معينة مع صاحبي وأكسب نقاط؟',
+          'فين ألاقي روابط الباقات المستقلة في الشمساوية؟',
+          'إيه اللي بيحصل لما حد يسجل من رابط باقة بعتهوله؟',
+        ],
+        reply:
+          'كل باقة في منظومة الشمساوية (سواء الـ 7 باقات للفنانين أو الـ 7 باقات للموردين، وكمان صقر وشموسة والحاسبة المجانية) ليها **رابط هبوط مستقل وشيك**!\n' +
+          '• ادخل على **«اشتراكاتي وباقاتي»** هتلاقي في أسفل كل بطاقة باقة زرار **«نسخ»** و **«مشاركة»** مربوطين تلقائياً بكود الإحالة الخاص بيك.\n' +
+          '• لما صاحبك يفتح الرابط ويسجّل، الباقة بتتفعل عنده فوراً بسلاسة بدون شاشة بيع مزعجة، وأنت بتكسب نقاط حقيقية تتحول تلقائياً في **محفظة الباقات** تغطي بيها اشتراكاتك!',
+        options: [
+          { id: 'kb_opt_pl1', label: 'مسار الترحيب السريع والـ 100 نقطة 🚀', queryText: 'مسار الترحيب الذكي 3 دقائق' },
+          { id: 'kb_opt_pl2', label: 'الفرق بين صقر وشموسة 🦅☀️', queryText: 'الفرق بين صقر وشموسة' },
+        ],
+        specialty: 'الاشتراكات والتسويق',
+        relatedPackage: 'core_free',
+        source: 'library',
+        status: 'approved',
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'kb_seed_smart_onboarding_3min',
+        topic: 'مسار الترحيب الذكي لأول 3 دقائق ومكافأة الـ 100 نقطة',
+        keywords: ['مسار الترحيب', '3 دقائق', '100 نقطة', 'مكافأة البدء', 'خطوات الترحيب', 'محفظة الباقات'],
+        synonyms: ['ابدأ في 3 دقائق', 'نقاط الترحيب', 'مكافأة أول دخول'],
+        questionVariants: [
+          'إيه هو مسار الترحيب الذكي لأول 3 دقائق؟',
+          'إزاي آخد الـ 100 نقطة في محفظة الباقات؟',
+          'هل خطوات الترحيب بتتغير حسب الباقة بتاعتي؟',
+        ],
+        reply:
+          'مسار الترحيب الذكي في أعلى الشاشة الرئيسية بيساعدك تجهز شغلك في **3 دقائق فقط** وبيتكيّف تلقائياً مع الباقات اللي أنت مشترك فيها بس (يعني لو مشترك في المتجر بس هيرشدك للمتجر والسمات، ولو مشترك في التسعير هيرشدك للحاسبة).\n' +
+          '• كل خطوة بتخلصها بتستلم عليها نقاط فورية (15 + 20 + 15 + 20 نقطة).\n' +
+          '• وأول ما تخلص الـ 4 خطوات بتفتح **مكافأة الإتمام الكبرى (+30 نقطة)** — بإجمالي **100 نقطة حقيقية** تنزل فوراً في محفظة الباقات!',
+        options: [
+          { id: 'kb_opt_ob1', label: 'إزاي أزود رصيد محفظة الباقات؟ 🪙', queryText: 'مشاركة روابط الباقات وكود الإحالة' },
+        ],
+        specialty: 'الاشتراكات والبدء السريع',
+        relatedPackage: 'core_free',
+        source: 'library',
+        status: 'approved',
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'kb_seed_falcon_shamousa_standalone',
+        topic: 'صقر الشمساوية وأداة صمّم لي بوست وشموسة المستقلة',
+        keywords: ['صمّم لي بوست', 'صمم لي بوست', 'صقر الشمساوية', 'رابط صقر', 'رابط شموسة', 'الفرق بين صقر وشموسة'],
+        synonyms: ['بوست اعلاني', 'استوديو صقر', 'go/falcon', 'go/shamousa'],
+        questionVariants: [
+          'إيه الفرق بين صقر وشموسة؟',
+          'إزاي أستخدم ميزة صمّم لي بوست؟',
+          'هل ينفع أشترك في صقر لوحده أو شموسة لوحدها؟',
+        ],
+        reply:
+          'تقدر تختار تشغيل **شموسة فقط** أو **صقر فقط** أو **الاثنين معاً** بحرية كاملة!\n' +
+          '• **شموسة مديرة أعمالك (`/go/shamousa`):** بترشدك يومياً بالعامية المصرية جوه باقاتك المفعّلة وتجاوب أسئلتك وتساعدك في تنظيم شغلك.\n' +
+          '• **صقر الشمساوية (`/go/falcon`):** مستشارك الهندسي والتسويقي — بيحلل صور منتجاتك ويحسب خاماتها، وكمان فيه أداة **«صمّم لي بوست»** اللي بتطلعلك بوست إعلاني فخم (مربع 1:1 أو طولي 9:16) بـ 3 قوالب تجارية و QR مباشر لرابط منتجك وكابشن بيعي جاهز في ثواني!',
+        options: [
+          { id: 'kb_opt_fs1', label: 'روابط الباقات المستقلة 🔗', queryText: 'مشاركة روابط الباقات وكود الإحالة' },
+          { id: 'kb_opt_fs2', label: 'حاسبة التسعير المجانية 🧮', queryText: 'حاسبة التسعير المجانية' },
+        ],
+        specialty: 'الذكاء الاصطناعي والتسويق',
+        relatedPackage: 'ai_assistants',
+        source: 'library',
+        status: 'approved',
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
     ],
     unansweredQueue: [],
     snapshots: [],
@@ -261,11 +365,18 @@ export function loadKnowledgeStoreState(): KnowledgeStoreState {
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<KnowledgeStoreState>;
         const base = createInitialStoreState();
+        const existingEntries =
+          Array.isArray(parsed.entries) && parsed.entries.length > 0 ? parsed.entries : base.entries;
+        const existingIds = new Set(existingEntries.map((e) => e.id));
+        const mergedEntries = [
+          ...existingEntries,
+          ...base.entries.filter((seed) => !existingIds.has(seed.id)),
+        ];
         inMemoryKB = {
           schemaVersion: Number(parsed.schemaVersion || 1),
           storeVersion: Number(parsed.storeVersion || 1),
           updatedAt: parsed.updatedAt || base.updatedAt,
-          entries: Array.isArray(parsed.entries) && parsed.entries.length > 0 ? parsed.entries : base.entries,
+          entries: mergedEntries,
           unansweredQueue: Array.isArray(parsed.unansweredQueue) ? parsed.unansweredQueue : [],
           snapshots: Array.isArray(parsed.snapshots) ? parsed.snapshots : [],
           counters: {

@@ -56,6 +56,12 @@ export const UnifiedAICommandCenter: React.FC<UnifiedAICommandCenterProps> = ({
   const [activeAIAgent, setActiveAIAgent] = useState<'falcon' | 'shamousa'>('falcon');
   const [falconFullscreen, setFalconFullscreen] = useState<boolean>(true);
 
+  useEffect(() => {
+    const onDesignPost = () => setActiveAIAgent('falcon');
+    window.addEventListener('alshams_falcon_design_post', onDesignPost);
+    return () => window.removeEventListener('alshams_falcon_design_post', onDesignPost);
+  }, []);
+
   // Shamousa Independent Console State
   const [shamousaMessages, setShamousaMessages] = useState<
     Array<{

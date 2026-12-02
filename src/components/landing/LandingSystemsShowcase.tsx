@@ -11,6 +11,7 @@ import {
   CloudOff,
   Coins,
   Cpu,
+  Crown,
   Layers,
   Palette,
   RefreshCw,
@@ -1140,6 +1141,7 @@ interface LandingSystemsDrawerProps {
   onOpenLogin: () => void;
   onOpenMarketplace?: () => void;
   onOpenSuppliersMarket?: () => void;
+  onOpenPackages?: () => void;
   isEn?: boolean;
 }
 
@@ -1155,6 +1157,7 @@ export const LandingSystemsDrawer: React.FC<LandingSystemsDrawerProps> = ({
   onOpenLogin,
   onOpenMarketplace,
   onOpenSuppliersMarket,
+  onOpenPackages,
   isEn = false,
 }) => {
   const catalog = getLandingSystemsCatalog(isEn);
@@ -1317,8 +1320,50 @@ export const LandingSystemsDrawer: React.FC<LandingSystemsDrawerProps> = ({
                 );
               })}
 
-              {/* Quick Market Links */}
+              {/* Flexible Subscription Builder & Quick Market Links */}
               <div className="pt-3 border-t space-y-2" style={{ borderColor: theme.borderColor }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenPackages) {
+                      onOpenPackages();
+                    } else {
+                      setTimeout(() => {
+                        document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' });
+                      }, 80);
+                    }
+                  }}
+                  style={{
+                    backgroundColor: theme.accentSoftBg,
+                    borderColor: theme.accentBg,
+                    color: theme.inkColor,
+                  }}
+                  className={`w-full ${isEn ? 'text-left' : 'text-right'} p-3.5 ${theme.cardRadius} border flex items-center gap-3 hover:opacity-95 cursor-pointer transition`}
+                >
+                  <div
+                    style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                    className={`w-10 h-10 ${theme.buttonRadius} flex items-center justify-center shrink-0`}
+                  >
+                    <Crown className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black truncate">
+                        {isEn ? 'Build Your Own Plan (Flexible)' : 'فصّل اشتراكك بمزاجك (الباقات)'}
+                      </span>
+                      <span className="text-[10px] font-black shrink-0" style={{ color: theme.accentText }}>
+                        {isEn ? '0 EGP Now' : '0 ج.م الآن'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] truncate mt-0.5" style={{ color: theme.mutedColor }}>
+                      {isEn
+                        ? 'Pick only the modules you need — Core free forever'
+                        : 'اختار الباقات اللي على قد شغلك بس — والأساسي مجاني للأبد'}
+                    </p>
+                  </div>
+                </button>
+
                 {onOpenMarketplace && (
                   <button
                     type="button"

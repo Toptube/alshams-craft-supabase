@@ -35,6 +35,18 @@ export interface SubscriptionPackageDefinition {
   highlightsSupplier: string[];
 }
 
+export interface PackageLandingOverride {
+  headlineAr?: string;
+  subheadlineAr?: string;
+  storyAr?: string;
+  ctaLabelAr?: string;
+  heroImageUrl?: string;
+  ogImageUrl?: string;
+  videoUrl?: string;
+  highlightsAr?: string[];
+  updatedAt?: string;
+}
+
 export interface SubscriptionPackageOverride {
   id: SubscriptionPackageId;
   order?: number;
@@ -49,10 +61,13 @@ export interface SubscriptionPackageOverride {
   allowedActionsSupplier?: string[];
   includedModulesArtisan?: string[];
   includedModulesSupplier?: string[];
+  landingArtisan?: PackageLandingOverride;
+  landingSupplier?: PackageLandingOverride;
 }
 
 export interface PlatformPackagesAdminConfig {
   packages: Record<string, SubscriptionPackageOverride>;
+  standaloneFunnels?: Record<string, PackageLandingOverride>;
   updatedAt?: string;
 }
 
@@ -519,6 +534,7 @@ export function saveStoredSubscriptionPackagesConfig(
 ): PlatformPackagesAdminConfig {
   const finalCfg: PlatformPackagesAdminConfig = {
     packages: cfg?.packages || {},
+    standaloneFunnels: cfg?.standaloneFunnels || {},
     updatedAt: cfg?.updatedAt || new Date().toISOString(),
   };
   if (typeof window !== 'undefined') {
@@ -533,7 +549,11 @@ export function saveStoredSubscriptionPackagesConfig(
 }
 
 export function resetSubscriptionPackagesConfig(): PlatformPackagesAdminConfig {
-  return saveStoredSubscriptionPackagesConfig({ packages: {}, updatedAt: new Date().toISOString() });
+  return saveStoredSubscriptionPackagesConfig({
+    packages: {},
+    standaloneFunnels: {},
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 function deriveModulesFromActions(actions: string[], role: 'artisan' | 'supplier'): string[] {

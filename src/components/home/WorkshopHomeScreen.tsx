@@ -7,6 +7,7 @@ import { getWorkOrdersFromSupabase } from '../../db/workshopInvoicesCloud';
 import { playTaskDoneSound, playButtonClickSound } from '../../lib/sounds';
 import { useTranslation } from '../../lib/i18n';
 import { FalconMascotAvatar, ShamousaMascotAvatar } from '../brand/BrandAssets';
+import { SmartOnboardingChecklist } from './SmartOnboardingChecklist';
 import {
   getUiColorPreset,
   getUiIcon,
@@ -1057,6 +1058,25 @@ export const WorkshopHomeScreen: React.FC<WorkshopHomeScreenProps> = ({
             {profile.medal_awarded_at ? new Date(profile.medal_awarded_at).toLocaleDateString('ar-EG', { dateStyle: 'medium' }) : 'معتمد رسمياً'}
           </div>
         </div>
+      )}
+
+      {/* مسار الترحيب الذكي لأول 3 دقائق + مكافأة نقاط محفظة الباقات */}
+      {!activeDynamicCard && (
+        <SmartOnboardingChecklist
+          profile={profile}
+          role="artisan"
+          productsCount={productsCount}
+          materialsCount={materialsCount}
+          onStepAction={(stepId) => {
+            if (stepId === 'profile_identity') {
+              onOpenPersonalProfile?.();
+            } else if (stepId === 'first_product') {
+              onNavigateToCatalog('direct_product');
+            } else if (stepId === 'pricing_or_theme') {
+              onNavigateToCalculator();
+            }
+          }}
+        />
       )}
 
       {/* Sub-Screen View (Opens when a multi-button card is clicked) */}

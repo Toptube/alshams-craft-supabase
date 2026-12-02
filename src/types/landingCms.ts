@@ -316,8 +316,8 @@ export function normalizeLandingMediaUrl(rawUrl: string | undefined, fallbackUrl
 
 export const DEFAULT_BRAND_ASSETS = {
   platformLogo: {
-    light: '/assets/aistudio/platform_logo_light_2f80dd76.png',
-    dark: '/assets/aistudio/platform_logo_dark_26194bd4.png',
+    light: '',
+    dark: '',
   },
   brandIcon: {
     light: '/brand_icon_light.png',

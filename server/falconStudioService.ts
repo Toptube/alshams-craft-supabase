@@ -234,19 +234,18 @@ export async function generateFalconStudioImage(
           provider: sceneRes.provider,
           model: sceneRes.model,
           compositeUploadedProduct: true,
-          message: `✨ **استوديو صقر (${modeLabelAr})**\nتم توليد خلفية الاستوديو السحابية عبر Taygos ودمج صورة منتجك الحقيقي عليها بدقة وإضاءة متناسقة!\nتقدر تحمّل الصورة أو تضيف تذييل ورشتك بضغطة واحدة 👇`,
+          message: `✨ **استوديو صقر (${modeLabelAr})**\nتم توليد خلفية استوديو احترافية ودمج صورة منتجك الحقيقي عليها بدقة وإضاءة متناسقة!\nتقدر تحمّل الصورة أو تضيف تذييل ورشتك بضغطة واحدة 👇`,
         };
       }
     }
 
-    // Step 3: All Taygos external free image queues (HuggingFace/Pollinations) are currently 502/503 ->
-    // Signal instant Built-in Local Studio Renderer so the artisan NEVER hits a dead end!
+    // Step 3: Cloud image queues temporarily busy -> instant Built-in Local Studio Renderer
     return {
       ok: true,
       underConstruction: false,
       mode,
       fallbackToLocalStudio: true,
-      message: `✨ **استوديو صقر (${modeLabelAr})**\nتم تجهيز صورة منتجك فوراً عبر **الاستوديو المدمج** (نظراً لوجود ضغط مؤقت على طابور مزودي الصور المجانيين في Taygos الآن).\nتقدر تحمّل الصورة بأعلى دقة أو تضيف تذييل ورشتك بضغطة واحدة 👇`,
+      message: `✨ **استوديو صقر (${modeLabelAr})**\nتم تجهيز صورة منتجك فوراً عبر **الاستوديو الفوري المدمج** بدقة عالية.\nتقدر تحمّل الصورة بأعلى دقة أو تضيف تذييل ورشتك بضغطة واحدة 👇`,
     };
   }
 
@@ -297,7 +296,7 @@ export async function generateFalconStudioImage(
     underConstruction: false,
     mode,
     message:
-      `مزودو توليد الصور المجانيون داخل بوابة Taygos عليهم ضغط مؤقت حالياً (HuggingFace / Pollinations).\n` +
-      `💡 **الحل السريع الآن:** ارفع صورة منتجك من زر المرفقات 📎 وهجهّزها لك فوراً في الاستوديو بدون انتظار، أو جرّب التوليد بالوصف النصي مرة تانية بعد دقيقة.`,
+      `خادم توليد الصور السحابي عليه ضغط مؤقت حالياً.\n` +
+      `💡 **الحل السريع الآن:** ارفع صورة منتجك من زر المرفقات 📎 وهجهّزها لك فوراً في الاستوديو بدون انتظار، أو جرّب «صمّم لي بوست» بلينك منتجك من المتجر!`,
   };
 }

@@ -1453,10 +1453,18 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   <picture className="contents pointer-events-none select-none">
                     <source
                       media="(min-width: 640px), (orientation: landscape)"
-                      srcSet={builderConfig.heroDesktopBg || '/assets/aistudio/1794679364029_8e8e9eb9.jpg'}
+                      srcSet={
+                        builderConfig.heroDesktopBg && !builderConfig.heroDesktopBg.includes('/assets/aistudio/')
+                          ? builderConfig.heroDesktopBg
+                          : '/images/landing/landing_hero_artisan_studio_1795374648503.jpg'
+                      }
                     />
                     <img
-                      src={builderConfig.heroMobileBg || '/assets/aistudio/1794679233184_3747c8da.jpg'}
+                      src={
+                        builderConfig.heroMobileBg && !builderConfig.heroMobileBg.includes('/assets/aistudio/')
+                          ? builderConfig.heroMobileBg
+                          : '/images/landing/landing_craft_gallery_1795374648333.jpg'
+                      }
                       alt=""
                       aria-hidden="true"
                       className={`absolute inset-0 w-full h-full object-cover object-[50%_45%] sm:object-center ${heroOpacityClass} pointer-events-none select-none`}

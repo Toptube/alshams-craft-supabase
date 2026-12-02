@@ -44,6 +44,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { SupplierGrowthToolsPanel } from '../growth/SupplierGrowthToolsPanel';
+import { SmartOnboardingChecklist } from '../home/SmartOnboardingChecklist';
 import { GrowthHubConfig, getStoredGrowthHubConfig } from '../../types/artisanGrowth';
 import { syncGrowthHubConfigFromCloud } from '../../db/memberProfileService';
 
@@ -443,6 +444,24 @@ export const SupplierHomeScreen: React.FC<SupplierHomeScreenProps> = ({
           </div>
         )}
       </section>
+
+      {/* مسار الترحيب الذكي لأول 3 دقائق + مكافأة نقاط محفظة الباقات */}
+      {!activeSubCard && (
+        <SmartOnboardingChecklist
+          profile={profile}
+          role="supplier"
+          productsCount={catalog.length}
+          onStepAction={(stepId) => {
+            if (stepId === 'profile_identity') {
+              onOpenStorefrontModal();
+            } else if (stepId === 'first_product') {
+              onNavigateToCatalog();
+            } else if (stepId === 'pricing_or_theme') {
+              window.dispatchEvent(new CustomEvent('alshams_open_theme_store'));
+            }
+          }}
+        />
+      )}
 
       {/* Sub-Card View (when a supplier card contains moved/custom internal buttons) */}
       {activeSubCard ? (

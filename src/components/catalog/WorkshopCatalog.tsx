@@ -7,6 +7,10 @@ import {
 import { tenantStorage } from '../../db/dexieDB';
 import { useTranslation } from '../../lib/i18n';
 import { buildProductLandingUrl, buildStoreUrl } from '../../lib/appRoutes';
+import {
+  dispatchDesignPostWithFalcon,
+  normalizeLocalProductToPostPayload,
+} from '../../lib/socialPostDesigner';
 import { dispatchShamousaIntent } from '../../services/shamousaMarketingAndDecision';
 import { shouldShowShamousaUi, useUserSubscription } from '../../types/subscriptions';
 import {
@@ -2035,6 +2039,19 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                             </button>
                             <button
                               type="button"
+                              onClick={() =>
+                                dispatchDesignPostWithFalcon({
+                                  productUrl: buildProductLandingUrl(p.id),
+                                  product: normalizeLocalProductToPostPayload(p, profile),
+                                })
+                              }
+                              title="صمّم لي بوست إعلاني بـ QR كود مع صقر ✨"
+                              className="p-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/40 text-[#EA580C] dark:text-amber-300 hover:bg-orange-100 transition cursor-pointer"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onOpenWhatsAppShare(p)}
                               title="مشاركة عرض سعر واتساب"
                               className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition cursor-pointer"
@@ -2311,6 +2328,21 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                           <FileText className="w-3.5 h-3.5" />
                         )}
                         <span>عرض سعر</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          dispatchDesignPostWithFalcon({
+                            productUrl: buildProductLandingUrl(p.id),
+                            product: normalizeLocalProductToPostPayload(p, profile),
+                          })
+                        }
+                        className="px-2.5 py-1.5 rounded-xl bg-orange-50 dark:bg-orange-950/50 text-[#EA580C] dark:text-amber-300 font-black flex items-center gap-1 border border-orange-300/50 text-xs cursor-pointer hover:bg-orange-100"
+                        title="صمّم لي بوست إعلاني بـ QR كود مع صقر ✨"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>صمّم بوست</span>
                       </button>
 
                       <button
@@ -2858,6 +2890,21 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                       >
                         <Check className="w-3.5 h-3.5" />
                         <span>حفظ التعديلات</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          dispatchDesignPostWithFalcon({
+                            productUrl: buildProductLandingUrl(p.id),
+                            product: normalizeLocalProductToPostPayload(p, profile),
+                          })
+                        }
+                        className="py-2 px-2.5 rounded-xl bg-orange-50 dark:bg-orange-950/50 text-[#EA580C] dark:text-amber-300 hover:bg-orange-100 border border-orange-200 dark:border-orange-800 font-black transition flex items-center justify-center gap-1 cursor-pointer"
+                        title="صمّم لي بوست إعلاني مع صقر ✨"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>صمّم بوست</span>
                       </button>
 
                       <button

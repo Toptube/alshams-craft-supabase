@@ -277,14 +277,33 @@ const MySubscriptionsPage = lazy(() =>
     default: m.MySubscriptionsPage,
   }))
 );
+const FreePublicPricingCalculatorPage = lazy(() =>
+  import('./components/landing/FreePublicPricingCalculatorPage').then((m) => ({
+    default: m.FreePublicPricingCalculatorPage,
+  }))
+);
+const PackageFunnelLandingPage = lazy(() =>
+  import('./components/landing/PackageFunnelLandingPage').then((m) => ({
+    default: m.PackageFunnelLandingPage,
+  }))
+);
 import { PackageSelectionOnboardingModal } from './components/subscriptions/MySubscriptionsPage';
 import {
+  SubscriptionPackageId,
+  saveUserSubscription,
+  syncUserSubscriptionAndData,
   useUserSubscription,
   shouldPromptExistingUserForPackages,
   isShamousaUnlockedBySubscription,
   isSakrUnlockedBySubscription,
   shouldShowShamousaUi,
 } from './types/subscriptions';
+import {
+  captureReferralCodeFromCurrentUrl,
+  consumePendingFunnelSignupIntent,
+  getPackageFunnelBySlug,
+  STANDALONE_FUNNELS_CATALOG,
+} from './data/packageFunnels';
 const SupplierHomeScreen = lazy(() =>
   import('./components/supplier/SupplierHomeScreen').then((m) => ({
     default: m.SupplierHomeScreen,
@@ -644,6 +663,39 @@ export const App: React.FC = () => {
   const [isGlobalThemeStoreOpen, setIsGlobalThemeStoreOpen] = useState<boolean>(false);
   const [globalThemeStoreToast, setGlobalThemeStoreToast] = useState<string | null>(null);
   const [dismissedPackageOnboarding, setDismissedPackageOnboarding] = useState(false);
+
+  // التقاط كود الإحالة من الرابط تلقائياً عند زيارة أي رابط باقة أو حاسبة
+  useEffect(() => {
+    captureReferralCodeFromCurrentUrl();
+  }, []);
+
+  // التفعيل السلس التلقائي للباقة القادمة من رابط تسويقي (/go/... أو /free-calculator) بدون شاشة بيع مزعجة
+  useEffect(() => {
+    if (!profile) return;
+    const intent = consumePendingFunnelSignupIntent();
+    if (!intent) return;
+    const uid = profile.workshopId || profile.id || profile.email || '';
+    if (!uid) return;
+    const targetIds: SubscriptionPackageId[] = Array.from(
+      new Set<SubscriptionPackageId>(['core_free', intent.packageId])
+    );
+    const saved = saveUserSubscription(uid, {
+      activePackageIds: targetIds,
+      aiAssistantChoices: intent.aiChoices,
+      hasSelectedPackages: true,
+      promoClaimed: true,
+    });
+    setDismissedPackageOnboarding(true);
+    syncUserSubscriptionAndData(profile, saved, { forcePull: false }).catch(() => {});
+    if (intent.savedCalcDraft) {
+      try {
+        localStorage.setItem(
+          'alshams_pending_free_calc_draft',
+          JSON.stringify(intent.savedCalcDraft)
+        );
+      } catch {}
+    }
+  }, [profile]);
 
   // Navigation & View state (clean URL per page: /treasuries, /materials, /purchases, /family, etc.)
   const [activeView, setActiveView] = useState<ActiveView>(() => {
@@ -2105,13 +2157,49 @@ export const App: React.FC = () => {
       | 'product'
       | 'suppliers_market'
       | 'supplier_store'
-      | 'client_portal';
+      | 'client_portal'
+      | 'free_calculator'
+      | 'package_funnel';
     slug?: string;
     productId?: string;
+    funnelRole?: 'artisan' | 'supplier';
+    funnelKey?: 'falcon' | 'shamousa';
   } => {
     if (typeof window === 'undefined') return { type: 'app' };
     const pathname = window.location.pathname || '';
     const hash = window.location.hash || '';
+
+    // 0. Free Interactive Public Pricing Calculator (/free-calculator)
+    if (
+      /^\/(?:free-calculator|calculator-free|pricing-calculator)(?:\/|$)/i.test(pathname) ||
+      /^#\/?(?:free-calculator|calculator-free)(?:\/|$)/i.test(hash)
+    ) {
+      return { type: 'free_calculator' };
+    }
+
+    // 0a-funnel. Standalone AI Funnel Pages (/go/falcon, /go/shamousa)
+    if (/^\/go\/falcon(?:\/|$)/i.test(pathname) || /^#\/?go\/falcon(?:\/|$)/i.test(hash)) {
+      return { type: 'package_funnel', funnelKey: 'falcon' };
+    }
+    if (/^\/go\/shamousa(?:\/|$)/i.test(pathname) || /^#\/?go\/shamousa(?:\/|$)/i.test(hash)) {
+      return { type: 'package_funnel', funnelKey: 'shamousa' };
+    }
+
+    // 0b-funnel. Dedicated Package Funnel Landing Pages (/go/artisan/:slug, /go/supplier/:slug)
+    const funnelPathMatch = pathname.match(/^\/go\/(artisan|supplier)\/([^/?#]+)(?:\/|$)/i);
+    if (funnelPathMatch) {
+      const role = funnelPathMatch[1].toLowerCase() === 'supplier' ? 'supplier' : 'artisan';
+      let slug = funnelPathMatch[2];
+      try { slug = decodeURIComponent(slug); } catch {}
+      return { type: 'package_funnel', funnelRole: role, slug };
+    }
+    const funnelHashMatch = hash.match(/^#\/?go\/(artisan|supplier)\/([^/?#]+)(?:\/|$)/i);
+    if (funnelHashMatch) {
+      const role = funnelHashMatch[1].toLowerCase() === 'supplier' ? 'supplier' : 'artisan';
+      let slug = funnelHashMatch[2];
+      try { slug = decodeURIComponent(slug); } catch {}
+      return { type: 'package_funnel', funnelRole: role, slug };
+    }
 
     // 0. Dedicated Personal/Role Auth Routes (/login, /signup, /w/:slug/login, /supplier/:slug/login)
     if (
@@ -2367,6 +2455,96 @@ export const App: React.FC = () => {
       window.removeEventListener('popstate', handleRouteNav);
     };
   }, []);
+
+  // Render Free Public Interactive Pricing Calculator (/free-calculator)
+  if (activeRoute.type === 'free_calculator') {
+    return (
+      <Suspense fallback={<AppScreenFallback />}>
+        <FreePublicPricingCalculatorPage
+          isDarkMode={isDarkMode}
+          onToggleTheme={handleToggleTheme}
+          onStartSignupWithIntent={(role) => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('calculator');
+              return;
+            }
+            setAuthRegisterRole(role);
+            setAuthGatewayMode('signup');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath(role === 'supplier' ? '/signup/supplier' : '/signup');
+            setActiveRoute({ type: 'app' });
+          }}
+          onGoHome={() => {
+            navigateCleanPath('/');
+            setActiveRoute({ type: 'app' });
+            setActiveView('home');
+          }}
+          onOpenMarket={() => {
+            navigateCleanPath('/market');
+            setActiveRoute({ type: 'market' });
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  // Render Dedicated Modular Package & AI Funnel Pages (/go/artisan/:slug, /go/supplier/:slug, /go/falcon, /go/shamousa)
+  if (activeRoute.type === 'package_funnel') {
+    const resolvedFunnel =
+      activeRoute.funnelKey === 'falcon'
+        ? STANDALONE_FUNNELS_CATALOG.falcon
+        : activeRoute.funnelKey === 'shamousa'
+        ? STANDALONE_FUNNELS_CATALOG.shamousa
+        : activeRoute.funnelRole && activeRoute.slug
+        ? getPackageFunnelBySlug(activeRoute.funnelRole, activeRoute.slug)
+        : undefined;
+
+    if (resolvedFunnel) {
+      return (
+        <Suspense fallback={<AppScreenFallback />}>
+          <PackageFunnelLandingPage
+            funnel={resolvedFunnel}
+            isDarkMode={isDarkMode}
+            onToggleTheme={handleToggleTheme}
+            onStartSignupWithIntent={(role) => {
+              if (profile) {
+                navigateCleanPath('/');
+                setActiveRoute({ type: 'app' });
+                setActiveView('home');
+                return;
+              }
+              setAuthRegisterRole(role);
+              setAuthGatewayMode('signup');
+              setPortalAuthSlug(undefined);
+              setShowAuthGateway(true);
+              navigateCleanPath(role === 'supplier' ? '/signup/supplier' : '/signup');
+              setActiveRoute({ type: 'app' });
+            }}
+            onOpenFreeCalculator={() => {
+              navigateCleanPath('/free-calculator');
+              setActiveRoute({ type: 'free_calculator' });
+            }}
+            onOpenMarket={() => {
+              navigateCleanPath('/market');
+              setActiveRoute({ type: 'market' });
+            }}
+            onOpenSuppliersMarket={() => {
+              navigateCleanPath('/suppliers-market');
+              setActiveRoute({ type: 'suppliers_market' });
+            }}
+            onGoHome={() => {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+            }}
+          />
+        </Suspense>
+      );
+    }
+  }
 
   // Render Dedicated Client Portal Sub-URL (/c/:slug, /client/:slug, /login/client)
   if (activeRoute.type === 'client_portal') {

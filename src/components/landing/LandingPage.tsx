@@ -36,9 +36,11 @@ import type { LandingSectionFilter } from '../../services/shamousaLandingEngine'
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Crown,
   Gift,
   Layers,
   Menu,
@@ -46,6 +48,7 @@ import {
   Moon,
   Send,
   ShoppingBag,
+  Sliders,
   Star,
   Store,
   Sun,
@@ -124,6 +127,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     }
   });
   const [isSystemsDrawerOpen, setIsSystemsDrawerOpen] = useState(false);
+  const [pkgPreviewTrack, setPkgPreviewTrack] = useState<'artisan' | 'supplier'>('artisan');
+  const [demoSelectedPkgIds, setDemoSelectedPkgIds] = useState<string[]>([
+    'core_free',
+    'storefront_catalog',
+    'ai_assistants',
+  ]);
   const [liveCms, setLiveCms] = useState<LandingCmsConfig>(() => getStoredLandingCmsConfig());
   const flags = useFeatureFlags();
 
@@ -514,7 +523,7 @@ ${
               {isEn ? 'Workshops & Suppliers' : 'للورش والموردين'}
             </a>
             <a href="#packages" className="hover:opacity-80 transition whitespace-nowrap shrink-0">
-              {isEn ? 'Packages & Launch Offer' : 'الباقات والعرض المجاني'}
+              {isEn ? 'Build Your Plan' : 'فصّل اشتراكك'}
             </a>
             {flags.artisanMarketplaceEnabled && onOpenMarketplace && (
               <button
@@ -669,51 +678,51 @@ ${
             }`}
           >
             <div
-              className={`flex flex-wrap items-center gap-2 text-xs font-bold ${
+              className={`flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-bold ${
                 isCenteredHero || heroPlacement === 'hidden' ? 'justify-center' : ''
               }`}
               style={{ color: theme.accentText }}
             >
               <span>{isEn ? 'Al-Shamsawiya Cloud Platform' : 'منظومة الشمساوية السحابية'}</span>
               <span aria-hidden="true">·</span>
-              <span>{isEn ? 'For Handmade Workshops & Suppliers' : 'للورش الحرفية وموردي الخامات'}</span>
+              <span>{isEn ? 'For Handmade Workshops & Suppliers' : 'للورش الحرفية ومورّدي الخامات'}</span>
               <span aria-hidden="true">·</span>
-              <span>{isEn ? 'Works Online & Offline' : 'تعمل أونلاين وأوفلاين'}</span>
+              <span>{isEn ? 'Works Online & Offline' : 'شغّالة أونلاين وأوفلاين'}</span>
             </div>
 
             <h1
               style={{
-                fontSize: `clamp(${(1.85 * landingHeadingScale).toFixed(2)}rem, ${(4.2 * landingHeadingScale).toFixed(2)}vw, ${(3.6 * landingHeadingScale).toFixed(2)}rem)`,
+                fontSize: `clamp(${(1.42 * landingHeadingScale).toFixed(2)}rem, ${(3.05 * landingHeadingScale).toFixed(2)}vw, ${(2.55 * landingHeadingScale).toFixed(2)}rem)`,
                 textWrap: 'balance',
                 color: theme.inkColor,
               }}
-              className="font-black leading-[1.15] tracking-tight"
+              className="font-black leading-[1.28] tracking-tight"
             >
               {isEn
-                ? 'Run Your Workshop or Trade, Launch Your Global Storefront, and Protect Every Profit.'
-                : 'أدِر ورشتك أو تجارتك، أطلق متجرك العالمي، وحافظ على كل جنيه في مكان واحد.'}
+                ? 'Run Your Workshop or Trade, Launch Your Store, and Build Your Plan Your Way.'
+                : 'نظّم ورشتك أو تجارتك، افتح متجرك الخاص، واحسب مكسبك بالملّي.. وفصّل اشتراكك بمزاجك!'}
             </h1>
 
             <p
               style={{ color: theme.mutedColor }}
-              className="text-sm sm:text-base leading-relaxed max-w-xl"
+              className="text-xs sm:text-[15px] leading-relaxed max-w-xl"
             >
               {isEn ? (
                 <>
-                  An all-in-one cloud platform uniting manufacturing & costing (ERP), treasuries & net profits (FCA), fast supplier POS, CRM & global online storefronts with{' '}
-                  <strong style={{ color: theme.inkColor }}>{storefrontThemesCount} architectural themes</strong>, plus your forever-free Personal Profile.
+                  Everything you need in one place: smart costing & stock (ERP), treasuries & net profits (FCA), fast supplier POS, and an online storefront with{' '}
+                  <strong style={{ color: theme.inkColor }}>{storefrontThemesCount} architectural themes</strong> — pick only the packages that fit your work, with your Personal Profile free forever.
                 </>
               ) : (
                 <>
-                  منصة عربية متكاملة تجمع بين التصنيع والتسعير (ERP)، الخزائن والأرباح (FCA)، كاشير نقاط البيع للموردين (POS)، العملاء والمتجر الإلكتروني بـ{' '}
-                  <strong style={{ color: theme.inkColor }}>{storefrontThemesCount} سمة عالمية</strong>، وصفحتك الشخصية المجانية للأبد.
+                  كل اللي محتاجه في مكان واحد: حاسبة تكاليف وهالك، مخازن وخزائن، كاشير سريع للموردين، ومتجر إلكتروني بـ{' '}
+                  <strong style={{ color: theme.inkColor }}>{storefrontThemesCount} سمة عالمية</strong> + صفحتك الشخصية المجانية للأبد — ومش مجبر تاخد حاجة مش محتاجها، بتفصّل باقاتك على قد شغلك خطوة بخطوة!
                 </>
               )}
             </p>
 
             {/* Primary & Secondary Decision Actions */}
             <div
-              className={`flex flex-wrap items-center gap-3 pt-1 ${
+              className={`flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1 ${
                 isCenteredHero || heroPlacement === 'hidden' ? 'justify-center' : ''
               }`}
             >
@@ -721,9 +730,9 @@ ${
                 type="button"
                 onClick={onOpenRegister}
                 style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
-                className={`px-6 py-3.5 ${theme.buttonRadius} text-sm font-black inline-flex items-center gap-2 hover:opacity-90 transition cursor-pointer shadow-sm`}
+                className={`px-5 sm:px-6 py-3 ${theme.buttonRadius} text-xs sm:text-sm font-black inline-flex items-center gap-2 hover:opacity-90 transition cursor-pointer shadow-sm`}
               >
-                <span>{isEn ? 'Create Free Artisan / Workshop Account' : 'إنشاء حساب فنان / ورشة مجاناً'}</span>
+                <span>{isEn ? 'Create Free Artisan / Workshop Account' : 'افتح حساب ورشة / فنان مجاناً'}</span>
                 <DirectionalArrow className="w-4 h-4" />
               </button>
 
@@ -736,35 +745,34 @@ ${
                     borderColor: theme.borderColor,
                     color: theme.inkColor,
                   }}
-                  className={`px-5 py-3.5 ${theme.buttonRadius} border text-sm font-black inline-flex items-center gap-2 hover:opacity-90 transition cursor-pointer`}
+                  className={`px-4 sm:px-5 py-3 ${theme.buttonRadius} border text-xs sm:text-sm font-black inline-flex items-center gap-2 hover:opacity-90 transition cursor-pointer`}
                 >
                   <Truck className="w-4 h-4" style={{ color: theme.accentText }} />
-                  <span>{isEn ? 'Supplier / Raw Materials Account' : 'حساب مورد / تاجر خامات'}</span>
+                  <span>{isEn ? 'Supplier / Raw Materials Account' : 'حساب مورّد / تاجر خامات'}</span>
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setIsSystemsDrawerOpen(true)}
-                className="px-3 py-2 text-xs sm:text-sm font-black underline underline-offset-4 hover:opacity-80 cursor-pointer"
+              <a
+                href="#packages"
+                className="px-2.5 py-2 text-xs sm:text-sm font-black underline underline-offset-4 hover:opacity-80 cursor-pointer"
                 style={{ color: theme.accentText }}
               >
-                {isEn ? 'Try Interactive Systems Now' : 'جرّب الأنظمة التفاعلية الآن'}
-              </button>
+                {isEn ? 'Build your plan now' : 'فصّل اشتراكك بمزاجك'}
+              </a>
             </div>
 
             {/* Quiet Unboxed Proof Line */}
             <div
-              className={`flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-xs font-bold ${
+              className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11px] sm:text-xs font-bold ${
                 isCenteredHero || heroPlacement === 'hidden' ? 'justify-center' : ''
               }`}
               style={{ color: theme.mutedColor }}
             >
-              <span>{isEn ? 'Core Package + Personal Profile Free Forever' : 'الباقة الأساسية + صفحتي الشخصية مجانية للأبد'}</span>
+              <span>{isEn ? 'Tailor-made modular plans' : 'فصّل اشتراكك على قد احتياجك'}</span>
               <span aria-hidden="true">·</span>
-              <span>{isEn ? 'Launch Offer: All Packages Free for a Limited Time' : 'عرض الإطلاق: كل الباقات مجاناً لفترة محدودة'}</span>
+              <span>{isEn ? 'Core + Personal Profile Free Forever' : 'الأساسي + صفحتك الشخصية مجاناً للأبد'}</span>
               <span aria-hidden="true">·</span>
-              <span>{isEn ? 'No Credit Card Required' : 'بدون بطاقة بنكية'}</span>
+              <span>{isEn ? 'Launch Offer: All Packages 0 EGP' : 'عرض الإطلاق: كل الباقات 0 ج.م لفترة محدودة'}</span>
             </div>
           </div>
 
@@ -1023,7 +1031,7 @@ ${
       </section>
       )}
 
-      {/* 5. Section 03 — Subscription Packages + Free Launch Offer */}
+      {/* 5. Section 03 — Build Your Own Plan (فصّل اشتراكك بمزاجك + Free Launch Offer) */}
       {isLandingSectionVisible('landing-packages') && (
       <div id="landing-packages">
       <section
@@ -1031,76 +1039,152 @@ ${
         className="py-12 sm:py-16 px-4 sm:px-6 border-y"
         style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
       >
-        <div className="max-w-6xl mx-auto space-y-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="max-w-6xl mx-auto space-y-7">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
             <div className="space-y-2 max-w-2xl">
               <p className="text-xs font-black flex items-center gap-1.5" style={{ color: theme.accentText }}>
-                <Gift className="w-4 h-4" />
+                <Sliders className="w-4 h-4" />
                 <span>
                   {isEn
-                    ? '03 · Flexible Al-Shamsawiya Packages — Limited-Time Free Launch Offer'
-                    : '03 · باقات الشمساوية المرنة — عرض الإطلاق المجاني لفترة محدودة'}
+                    ? '03 · Build Your Own Plan — Flexible Modular Subscriptions'
+                    : '03 · اشتراكك بمزاجك — فصّل المنظومة على قد شغلك واحتياجاتك'}
                 </span>
               </p>
-              <h2 className="text-2xl sm:text-4xl font-black tracking-tight">
+              <h2 className="text-xl sm:text-3xl font-black tracking-tight leading-snug">
                 {isEn
-                  ? 'Start with the Core Package Free Forever — Activate Pro Packages Free Today'
-                  : 'ابدأ بالباقة الأساسية مجاناً للأبد — واختر باقاتك الاحترافية مجاناً الآن'}
+                  ? 'Never Pay for Tools You Don’t Use — Tailor Your Plan Module by Module'
+                  : 'مش مجبر تدفع في حاجة مش محتاجها.. فصّل اشتراكك بمزاجك!'}
               </h2>
-              <p className="text-sm leading-relaxed" style={{ color: theme.mutedColor }}>
+              <p className="text-xs sm:text-sm leading-relaxed" style={{ color: theme.mutedColor }}>
                 {isEn
-                  ? 'Every member (artisan or supplier) gets the Core Starter Package including their Personal Profile free forever, and can activate any additional Pro package completely free during our launch window.'
-                  : 'كل عضو (فنان أو مورد) يحصل فوراً على الباقة الأساسية شاملة «صفحتي الشخصية» مجاناً للأبد، ويقدر يفعّل باقي الباقات مجاناً بالكامل لفترة محدودة من صفحة «اشتراكاتي».'}
+                  ? 'Start with the Core Package + your Personal Profile free forever. From «My Subscriptions», toggle only the modules you need (Storefront only, Costing & Stock, Shamousa alone or with Saqr, or the full suite) — and switch anytime without losing a single record. During launch, every package is 0 EGP!'
+                  : 'الباقة الأساسية وصفحتك الشخصية مجاناً للأبد، ومن جوه «اشتراكاتي» تقدر تفتح اللي تحتاجه بس (متجر بس، حاسبة ومخزن بس، شموسة لوحدها أو مع صقر، أو المنظومة كلها) وتبدّل في أي وقت من غير ما تضيع أي بيانات — وحالياً كل الباقات مجاناً بالكامل لفترة محدودة!'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onOpenRegister}
-              style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
-              className={`px-5 py-3 ${theme.buttonRadius} text-xs sm:text-sm font-black self-start md:self-auto cursor-pointer hover:opacity-90`}
+
+            {/* Track Switcher (Artisan vs Supplier) */}
+            <div
+              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+              className={`inline-flex p-1 ${theme.buttonRadius} border self-start lg:self-auto shrink-0`}
             >
-              {isEn ? 'Claim Your Free Launch Offer' : 'احجز عرض الإطلاق المجاني الآن'}
-            </button>
+              <button
+                type="button"
+                onClick={() => setPkgPreviewTrack('artisan')}
+                style={
+                  pkgPreviewTrack === 'artisan'
+                    ? { backgroundColor: theme.accentBg, color: theme.accentInk }
+                    : { color: theme.inkColor }
+                }
+                className={`px-3.5 py-2 ${theme.buttonRadius} text-xs font-black transition cursor-pointer whitespace-nowrap`}
+              >
+                {isEn ? 'Artisan / Workshop' : 'فنان / صاحب ورشة'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPkgPreviewTrack('supplier')}
+                style={
+                  pkgPreviewTrack === 'supplier'
+                    ? { backgroundColor: theme.accentBg, color: theme.accentInk }
+                    : { color: theme.inkColor }
+                }
+                className={`px-3.5 py-2 ${theme.buttonRadius} text-xs font-black transition cursor-pointer whitespace-nowrap`}
+              >
+                {isEn ? 'Raw Materials Supplier' : 'مورّد / تاجر خامات'}
+              </button>
+            </div>
           </div>
 
+          {/* Interactive Try-It-Now Package Builder Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {subscriptionPackages.map((pkg) => {
               const pkgEn = isEn ? getLandingPackageCopyEn(pkg.id, storefrontThemesCount) : null;
-              const titleText = pkgEn ? pkgEn.title : pkg.titleAr;
-              const taglineText = pkgEn ? pkgEn.tagline : pkg.taglineAr;
-              const highlightItems = pkgEn ? pkgEn.highlights : pkg.highlightsArtisan.slice(0, 3);
+              const isSupTrack = pkgPreviewTrack === 'supplier';
+              const titleText = pkgEn
+                ? pkgEn.title
+                : isSupTrack && pkg.supplierTitleAr
+                ? pkg.supplierTitleAr
+                : pkg.titleAr;
+              const taglineText = pkgEn
+                ? pkgEn.tagline
+                : isSupTrack && pkg.supplierTaglineAr
+                ? pkg.supplierTaglineAr
+                : pkg.taglineAr;
+              const highlightItems = pkgEn
+                ? pkgEn.highlights
+                : (isSupTrack ? pkg.highlightsSupplier : pkg.highlightsArtisan).slice(0, 3);
+              const isDemoPicked = pkg.isAlwaysFree || demoSelectedPkgIds.includes(pkg.id);
+
+              const handleToggleDemo = () => {
+                if (pkg.isAlwaysFree) return;
+                setDemoSelectedPkgIds((prev) =>
+                  prev.includes(pkg.id) ? prev.filter((id) => id !== pkg.id) : [...prev, pkg.id]
+                );
+              };
+
               return (
                 <div
                   key={pkg.id}
-                  style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
-                  className={`${theme.cardRadius} border ${theme.cardShadow} p-5 flex flex-col justify-between gap-4`}
+                  onClick={handleToggleDemo}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleToggleDemo();
+                    }
+                  }}
+                  style={{
+                    backgroundColor: theme.surfaceBg,
+                    borderColor: isDemoPicked ? theme.accentBg : theme.borderColor,
+                  }}
+                  className={`${theme.cardRadius} border ${theme.cardShadow} p-5 flex flex-col justify-between gap-4 transition-all duration-150 ${
+                    pkg.isAlwaysFree ? 'cursor-default' : 'cursor-pointer hover:-translate-y-0.5'
+                  }`}
                 >
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
-                      <span style={{ color: theme.mutedColor }}>
-                        {isEn
-                          ? pkg.order === 0
-                            ? 'Core Package'
-                            : `Package ${pkg.order}`
-                          : pkg.order === 0
-                          ? 'الباقة الأساسية'
-                          : `الباقة ${pkg.order}`}
-                      </span>
-                      <span style={{ color: pkg.isAlwaysFree ? '#059669' : theme.accentText }} className="font-black">
-                        {isEn
-                          ? pkg.isAlwaysFree
-                            ? 'Free Forever'
-                            : '0 EGP · Limited Time'
-                          : pkg.isAlwaysFree
-                          ? 'مجانية للأبد'
-                          : '0 ج.م · لفترة محدودة'}
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                          <span style={{ color: theme.mutedColor }}>
+                            {isEn
+                              ? pkg.order === 0
+                                ? 'Core Package'
+                                : `Module ${pkg.order}`
+                              : pkg.order === 0
+                              ? 'الباقة الأساسية'
+                              : `باقة ${pkg.order}`}
+                          </span>
+                          <span aria-hidden="true" style={{ color: theme.mutedColor }}>·</span>
+                          <span style={{ color: pkg.isAlwaysFree ? '#059669' : theme.accentText }} className="font-black">
+                            {isEn
+                              ? pkg.isAlwaysFree
+                                ? 'Free Forever'
+                                : '0 EGP Now'
+                              : pkg.isAlwaysFree
+                              ? 'مجانية للأبد'
+                              : '0 ج.م الآن'}
+                          </span>
+                        </div>
+                        <h3 className="text-sm sm:text-base font-black leading-snug">{titleText}</h3>
+                      </div>
+
+                      <span
+                        style={
+                          isDemoPicked
+                            ? { backgroundColor: theme.accentBg, color: theme.accentInk }
+                            : { backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor, color: theme.mutedColor }
+                        }
+                        className="w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition"
+                        aria-hidden="true"
+                      >
+                        <Check className={`w-4 h-4 ${isDemoPicked ? 'opacity-100' : 'opacity-25'}`} />
                       </span>
                     </div>
-                    <h3 className="text-sm sm:text-base font-black leading-snug">{titleText}</h3>
+
                     <p className="text-xs leading-relaxed" style={{ color: theme.mutedColor }}>
                       {taglineText}
                     </p>
-                    <ul className="space-y-1.5 pt-2 border-t" style={{ borderColor: theme.borderColor }}>
+                    <ul className="space-y-1.5 pt-2.5 border-t" style={{ borderColor: theme.borderColor }}>
                       {highlightItems.map((item, idx) => (
                         <li key={idx} className="text-xs flex items-start gap-2">
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
@@ -1112,25 +1196,100 @@ ${
 
                   <div className="pt-3 border-t flex items-center justify-between font-mono tabular-nums text-xs" style={{ borderColor: theme.borderColor }}>
                     {pkg.isAlwaysFree ? (
-                      <span className="font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                      <span className="font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-sans">
                         <User className="w-3.5 h-3.5" />
-                        <span>{isEn ? 'Includes Personal Profile Free' : 'تشمل صفحتي الشخصية مجاناً'}</span>
+                        <span>{isEn ? 'Personal Profile Free' : 'صفحتك الشخصية مجاناً'}</span>
                       </span>
                     ) : (
                       <div className="flex items-baseline gap-1.5">
                         <span className="font-black" style={{ color: theme.accentText }}>
-                          {isEn ? '0 EGP Now' : '0 ج.م الآن'}
+                          {isEn ? '0 EGP' : '0 ج.م'}
                         </span>
                         <span className="line-through opacity-60 text-[11px]" style={{ color: theme.mutedColor }}>
                           {pkg.monthlyPriceEgp} {isEn ? 'EGP/mo' : 'ج.م/شهر'}
                         </span>
                       </div>
                     )}
+                    <span
+                      className="text-[11px] font-sans font-black"
+                      style={{ color: isDemoPicked ? theme.accentText : theme.mutedColor }}
+                    >
+                      {pkg.isAlwaysFree
+                        ? isEn ? 'Included' : 'مفعّلة دايماً'
+                        : isDemoPicked
+                        ? isEn ? 'Selected ✓' : 'في تفصيلتك ✓'
+                        : isEn ? '+ Add' : '+ أضفها'}
+                    </span>
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {/* Live Summary Bar for Visitor's Custom-Built Plan */}
+          {(() => {
+            const activeCount = new Set(['core_free', ...demoSelectedPkgIds]).size;
+            const regularSum = subscriptionPackages
+              .filter((p) => !p.isAlwaysFree && demoSelectedPkgIds.includes(p.id))
+              .reduce((acc, p) => acc + p.monthlyPriceEgp, 0);
+            return (
+              <div
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                className={`${theme.cardRadius} border ${theme.cardShadow} p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4`}
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-black">
+                    <Crown className="w-4 h-4 shrink-0" style={{ color: theme.accentText }} />
+                    <span>
+                      {isEn
+                        ? `Your Custom Plan Preview: ${activeCount} of ${subscriptionPackages.length} modules`
+                        : `تفصيلتك الحالية: اخترت ${activeCount} من ${subscriptionPackages.length} باقات`}
+                    </span>
+                    <span aria-hidden="true" style={{ color: theme.mutedColor }}>·</span>
+                    <span className="font-mono tabular-nums" style={{ color: theme.accentText }}>
+                      {isEn ? '0 EGP Today' : 'تكلفتك اليوم: 0 ج.م'}
+                    </span>
+                    {regularSum > 0 && (
+                      <span className="font-mono tabular-nums line-through text-[11px]" style={{ color: theme.mutedColor }}>
+                        {regularSum.toLocaleString('ar-EG')} {isEn ? 'EGP/mo' : 'ج.م/شهر'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs" style={{ color: theme.mutedColor }}>
+                    {isEn
+                      ? 'Add or remove any module anytime inside «My Subscriptions» — your data always stays safe and synced.'
+                      : 'اضغط على أي باقة فوق وجرّب تفصيلتك — وتقدر تزوّد أو تقلّل من جوه «اشتراكاتي» في أي وقت من غير ما تخسر أي بيان.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDemoSelectedPkgIds(subscriptionPackages.map((p) => p.id))}
+                    style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor, color: theme.inkColor }}
+                    className={`px-3.5 py-2.5 ${theme.buttonRadius} border text-xs font-black cursor-pointer hover:opacity-90 whitespace-nowrap`}
+                  >
+                    {isEn ? 'Select All Free' : 'اختيار كل الباقات مجاناً'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={pkgPreviewTrack === 'supplier' ? handleOpenSupplierRegister : onOpenRegister}
+                    style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                    className={`px-5 py-2.5 ${theme.buttonRadius} text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90 whitespace-nowrap`}
+                  >
+                    <span>
+                      {isEn
+                        ? 'Start Free with This Plan'
+                        : pkgPreviewTrack === 'supplier'
+                        ? 'افتح حساب المورد بالباقات دي مجاناً'
+                        : 'ابدأ مجاناً بالباقات اللي فصّلتها'}
+                    </span>
+                    <DirectionalArrow className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </section>
       </div>
@@ -1354,6 +1513,12 @@ ${
         onOpenLogin={onOpenLogin}
         onOpenMarketplace={flags.artisanMarketplaceEnabled ? onOpenMarketplace : undefined}
         onOpenSuppliersMarket={flags.suppliersMarketplaceEnabled ? onOpenSuppliersMarket : undefined}
+        onOpenPackages={() => {
+          setShamousaLandingFilter(null);
+          setTimeout(() => {
+            document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' });
+          }, 90);
+        }}
       />
 
       {/* البوابة الترحيبية الافتتاحية (تفتح تلقائياً عند فتح الرابط الأساسي وتشغّل النشيد واحتفالية الهدايا والكونفيتي) */}

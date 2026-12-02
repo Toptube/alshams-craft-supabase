@@ -8478,6 +8478,125 @@ app.get(['/market', '/marketplace'], async (req: Request, res: Response, next: N
   next();
 });
 
+app.get(
+  [
+    '/free-calculator',
+    '/suppliers-market',
+    '/go/falcon',
+    '/go/shamousa',
+    '/go/artisan/:slug',
+    '/go/supplier/:slug',
+  ],
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const cleanPath = (req.path || '/').replace(/\/+$/, '').toLowerCase();
+      const FUNNEL_OG_MAP: Record<string, { title: string; desc: string }> = {
+        '/free-calculator': {
+          title: 'حاسبة تسعير الهاند ميد المجانية | منظومة الشمساوية',
+          desc: 'احسب تكلفة قطعتك اليدوية (خامات، هدر، ساعات شغل، ربح) واعرف سعر الجملة والقطاعي العادل فوراً بدون تسجيل.',
+        },
+        '/suppliers-market': {
+          title: 'سوق الموردين | خامات وأدوات الهاند ميد بالجملة — منظومة الشمساوية',
+          desc: 'اطلب خامات وأدوات ورشتك مباشرة من موردين معتمدين بأسعار الجملة والقطاعي.',
+        },
+        '/go/falcon': {
+          title: 'صقر الشمساوية AI — صمّم بوستاتك وحلّل تسعيرك | منظومة الشمساوية',
+          desc: 'ارفع صورة منتجك وخلّي صقر يصمملك بوست إعلاني جاهز بـ QR متجرك ويحلل تكاليفك في ثواني.',
+        },
+        '/go/shamousa': {
+          title: 'شموسة مديرة أعمالك الذكية | منظومة الشمساوية',
+          desc: 'جرّب تتكلم مع شموسة الآن وتعرّف على أسرار إدارة ورشتك ومتجرك وباقات منظومة الشمساوية.',
+        },
+        '/go/artisan/start': {
+          title: 'الباقة الأساسية للفنانين وصفحتك الشخصية | منظومة الشمساوية',
+          desc: 'بورتفوليو احترافي مجاني للأبد + مجتمع عيلة الشمساوية للفنانين وأصحاب الورش.',
+        },
+        '/go/artisan/store': {
+          title: 'متجرك الإلكتروني العالمي بـ 74 سمة | منظومة الشمساوية',
+          desc: 'افتح متجر ورشتك الإلكتروني في دقيقتين مع كتالوج ذكي، روابط منتجات بصورتها، و74 سمة عالمية.',
+        },
+        '/go/artisan/pricing': {
+          title: 'باقة التصنيع والتسعير الذكي للورش | منظومة الشمساوية',
+          desc: 'احسب تكلفة الهاند ميد بدقة (خامات، هدر، مصنعية، ربح) واحفظ وصفاتك وتابع أوامر الشغل.',
+        },
+        '/go/artisan/inventory': {
+          title: 'باقة المخازن والمشتريات للورش | منظومة الشمساوية',
+          desc: 'جرد خاماتك، مخزن المنتجات الجاهزة، فواتير الموردين وسوق الموردين في نظام واحد سهل.',
+        },
+        '/go/artisan/finance': {
+          title: 'باقة الإدارة المالية والعملاء للورش | منظومة الشمساوية',
+          desc: 'خزائن متعددة، فواتير، أرباح صافية، وملف كامل لكل عميل في شاشة واحدة سهلة.',
+        },
+        '/go/artisan/team': {
+          title: 'باقة فريق العمل والأجور للورش | منظومة الشمساوية',
+          desc: 'إدارة الصنايعية والموظفين، اليوميات، السلف، والرواتب بدقة وبدون دفاتر ورقية.',
+        },
+        '/go/artisan/ai': {
+          title: 'باقة المساعد الذكي (صقر وشموسة AI) | منظومة الشمساوية',
+          desc: 'صمّم بوستاتك الإعلانية، حلل تسعيرك مع صقر، واستمتع بإرشاد شموسة الذكي لورشتك.',
+        },
+        '/go/supplier/start': {
+          title: 'الباقة الأساسية للموردين والتجار | منظومة الشمساوية',
+          desc: 'انضم كمورد خامات معتمد وسط مجتمع الورش والفنانين في مصر مجاناً للأبد.',
+        },
+        '/go/supplier/store': {
+          title: 'باقة متجر المورد وكتالوج الخامات | منظومة الشمساوية',
+          desc: 'متجر إلكتروني للموردين بأسعار الجملة والقطاعي وظهور مباشر في سوق الموردين B2B.',
+        },
+        '/go/supplier/pricing': {
+          title: 'باقة التسعير المرن والدليل الموحد للموردين | منظومة الشمساوية',
+          desc: 'توحيد أكواد الخامات وضبط شرائح الجملة والقطاعي بدقة لموردي الخامات.',
+        },
+        '/go/supplier/warehouse': {
+          title: 'باقة المخزن المركزي والمشتريات للموردين | منظومة الشمساوية',
+          desc: 'جرد مخازن الخامات بالوحدة الكبرى والصغرى ومتابعة التحويلات والسيولة.',
+        },
+        '/go/supplier/finance': {
+          title: 'باقة المالية وعملاء الجملة للموردين | منظومة الشمساوية',
+          desc: 'خزائن متعددة، كشوف حساب الورش والآجل، وتقارير الربحية لموردي الخامات.',
+        },
+        '/go/supplier/pos': {
+          title: 'باقة الفروع وكاشير POS والموظفين للموردين | منظومة الشمساوية',
+          desc: 'كاشير باركود سريع POS، إدارة الفروع المتعددة، المخزن المركزي، والموظفين في نظام واحد.',
+        },
+        '/go/supplier/ai': {
+          title: 'باقة المساعد الذكي للموردين (صقر وشموسة AI) | منظومة الشمساوية',
+          desc: 'تصميم بوستات عروض الخامات وتحليل المبيعات والنواقص بالذكاء الاصطناعي.',
+        },
+      };
+
+      const meta = FUNNEL_OG_MAP[cleanPath] || {
+        title: 'منظومة الشمساوية — فصّل اشتراكك بمزاجك',
+        desc: 'المنصة المصرية الشاملة لإدارة ورش الهاند ميد ومتاجر الحرفيين وموردي الخامات.',
+      };
+      const pageImage = '/og-image.jpg';
+      const indexPath = isProduction
+        ? path.resolve(__dirname, 'dist/index.html')
+        : path.resolve(__dirname, 'index.html');
+
+      if (fs.existsSync(indexPath)) {
+        let html = fs.readFileSync(indexPath, 'utf-8');
+        html = html.replace(/<title>.*?<\/title>/, `<title>${meta.title}</title>`);
+        html = html.replace(/<meta name="description" content=".*?" \/>/, `<meta name="description" content="${meta.desc}" />`);
+        html = html.replace(/<meta property="og:title" content=".*?" \/>/, `<meta property="og:title" content="${meta.title}" />`);
+        html = html.replace(/<meta property="og:description" content=".*?" \/>/, `<meta property="og:description" content="${meta.desc}" />`);
+        html = html.replace(/<meta property="og:image" content=".*?" \/>/, `<meta property="og:image" content="${pageImage}" />`);
+        html = html.replace(/<meta name="twitter:title" content=".*?" \/>/, `<meta name="twitter:title" content="${meta.title}" />`);
+        html = html.replace(/<meta name="twitter:description" content=".*?" \/>/, `<meta name="twitter:description" content="${meta.desc}" />`);
+        html = html.replace(/<meta name="twitter:image" content=".*?" \/>/, `<meta name="twitter:image" content="${pageImage}" />`);
+
+        if (!isProduction && viteDevServer) {
+          html = await viteDevServer.transformIndexHtml(req.originalUrl, html);
+        }
+        return res.status(200).set({ 'Content-Type': 'text/html' }).send(html);
+      }
+    } catch (err) {
+      console.warn('[Funnel OG Render Error]:', err);
+    }
+    next();
+  }
+);
+
 app.get(['/store/:slug', '/s/:slug'], async (req: Request, res: Response, next: NextFunction) => {
   try {
     const slug = req.params.slug;
@@ -8581,9 +8700,21 @@ async function findPublicProductById(productId: string): Promise<{ product: any;
     } catch {}
   }
 
+  if (!prod) {
+    try {
+      const { data } = await supabaseAdminClient
+        .from('supplier_catalog_items')
+        .select('*')
+        .eq('id', cleanId)
+        .maybeSingle();
+      if (data) prod = data;
+    } catch {}
+  }
+
   if (!prod) return null;
 
   const wid = String(prod.workshop_id || prod.workshopId || prod.tenantId || '').trim();
+  const sid = String(prod.supplier_id || prod.supplierId || '').trim();
   let ws: any = null;
   if (wid) {
     ws = loadPersistentWorkshops().find((w: any) => String(w.id || w.workshopId || '') === wid);
@@ -8597,10 +8728,54 @@ async function findPublicProductById(productId: string): Promise<{ product: any;
         if (data) ws = data;
       } catch {}
     }
+  } else if (sid) {
+    try {
+      const { data } = await supabaseAdminClient
+        .from('platform_suppliers')
+        .select('id, brand_name, owner_name, logo_url, store_slug, phone_number, governorate')
+        .eq('id', sid)
+        .maybeSingle();
+      if (data) ws = data;
+    } catch {}
   }
 
   return { product: prod, workshop: ws };
 }
+
+// Binary OG image endpoint so base64 product photos render properly on WhatsApp, Facebook & X
+app.get('/api/og-image/product/:id', async (req: Request, res: Response) => {
+  try {
+    const found = await findPublicProductById(req.params.id);
+    const p = found?.product;
+    const ws = found?.workshop;
+    const gallery = Array.isArray(p?.gallery_urls)
+      ? p.gallery_urls
+      : Array.isArray(p?.images)
+      ? p.images
+      : [];
+    const rawImg = String(p?.image_url || p?.imageUrl || gallery[0] || ws?.logo_url || '').trim();
+
+    if (rawImg.startsWith('data:image/')) {
+      const match = rawImg.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (match) {
+        const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+        const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.status(200).send(buf);
+      }
+    }
+    if (/^https?:\/\//i.test(rawImg)) {
+      return res.redirect(302, rawImg);
+    }
+    if (rawImg.startsWith('/') && !rawImg.startsWith('//')) {
+      return res.redirect(302, rawImg);
+    }
+    return res.redirect(302, '/og-image.jpg');
+  } catch {
+    return res.redirect(302, '/og-image.jpg');
+  }
+});
 
 // Public API for dedicated shareable Product Landing Page
 app.get('/api/public/product/:id', async (req: Request, res: Response) => {
@@ -8709,15 +8884,22 @@ app.get(['/product/:id', '/p/:id'], async (req: Request, res: Response, next: Ne
       p?.description ||
       `مشغولة يدوية أصلية من ${brandName} على منظومة الشمساوية للفنون والأعمال اليدوية.`;
     const pageDesc = esc(String(rawDesc).slice(0, 160));
-    const rawImg = p?.image_url || p?.imageUrl || ws?.logo_url || '/brand_icon_light.png';
-    // Facebook/WhatsApp OG crawlers require an http(s) URL (skip huge inline base64 in og:image)
+    const gallery = Array.isArray(p?.gallery_urls)
+      ? p.gallery_urls
+      : Array.isArray(p?.images)
+      ? p.images
+      : [];
+    const rawImg = p?.image_url || p?.imageUrl || gallery[0] || ws?.logo_url || '/og-image.jpg';
+    // Facebook/WhatsApp OG crawlers require an http(s) URL (decode base64 photos via /api/og-image/product/:id)
     const origin = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
     const pageImage =
       typeof rawImg === 'string' && /^https?:\/\//i.test(rawImg)
         ? rawImg
+        : typeof rawImg === 'string' && rawImg.startsWith('data:image/')
+        ? `${origin}/api/og-image/product/${encodeURIComponent(req.params.id)}`
         : typeof rawImg === 'string' && rawImg.startsWith('/')
         ? `${origin}${rawImg}`
-        : `${origin}/brand_icon_light.png`;
+        : `${origin}/og-image.jpg`;
     const canonicalUrl = `${origin}/product/${encodeURIComponent(req.params.id)}`;
 
     const indexPath = isProduction
@@ -8731,6 +8913,7 @@ app.get(['/product/:id', '/p/:id'], async (req: Request, res: Response, next: Ne
       html = html.replace(/<meta property="og:title" content=".*?" \/>/, `<meta property="og:title" content="${pageTitle}" />`);
       html = html.replace(/<meta property="og:description" content=".*?" \/>/, `<meta property="og:description" content="${pageDesc}" />`);
       html = html.replace(/<meta property="og:image" content=".*?" \/>/, `<meta property="og:image" content="${esc(pageImage)}" />`);
+      html = html.replace(/<meta property="og:image:secure_url" content=".*?" \/>/, `<meta property="og:image:secure_url" content="${esc(pageImage)}" />`);
       html = html.replace(/<meta name="twitter:title" content=".*?" \/>/, `<meta name="twitter:title" content="${pageTitle}" />`);
       html = html.replace(/<meta name="twitter:description" content=".*?" \/>/, `<meta name="twitter:description" content="${pageDesc}" />`);
       html = html.replace(/<meta name="twitter:image" content=".*?" \/>/, `<meta name="twitter:image" content="${esc(pageImage)}" />`);

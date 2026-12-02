@@ -11,14 +11,14 @@ export const brandIconLight = '/brand_icon_light.png';
 export const brandIconDark = '/brand_icon_dark.png';
 export const alshamsFalconEmblemImg = brandIconLight;
 
-// Platform Calligraphy Logos (100% Transparent Light & Dark)
-export const brandLogoLight = '/assets/aistudio/platform_logo_light_2f80dd76.png';
-export const brandLogoDark = '/assets/aistudio/platform_logo_dark_26194bd4.png';
-export const alshamsOfficialBannerLogo = brandLogoLight;
+// Platform Calligraphy Logos (optional custom override; built-in crisp lockup used when empty)
+export const brandLogoLight = '';
+export const brandLogoDark = '';
+export const alshamsOfficialBannerLogo = brandIconLight;
 
-// Search / Thinking Toggle Icons (100% Transparent PNGs)
-export const falconSearchIconImg = '/assets/aistudio/falcon_search.png_8ffa01ac.jpg';
-export const shamousaSearchIconImg = '/assets/aistudio/shamosa_search.png_9e3b8129.jpg';
+// Search / Thinking Toggle Icons (Verified Transparent Mascot Assets)
+export const falconSearchIconImg = '/falcon_mascot_transparent.png';
+export const shamousaSearchIconImg = '/shamousa_mascot_transparent.png';
 
 export function useLandingBrandAssets() {
   const [assets, setAssets] = useState(() => {
@@ -124,6 +124,11 @@ export const AlShamsBrandIcon: React.FC<{
 // Backward-compatible alias for AlShamsFalconEmblem
 export const AlShamsFalconEmblem = AlShamsBrandIcon;
 
+const isStaleDeletedAsset = (url?: string): boolean => {
+  if (!url || !url.trim()) return true;
+  return url.includes('/assets/aistudio/platform_logo_');
+};
+
 export const AlShamsBrandLogo: React.FC<{
   className?: string;
   maxWidth?: number | string;
@@ -132,10 +137,18 @@ export const AlShamsBrandLogo: React.FC<{
   showSubtitle?: boolean;
   isDark?: boolean;
   alt?: string;
-}> = ({ className = '', maxWidth = 180, maxHeight, size, isDark, alt = 'منظومة الشمساوية' }) => {
+}> = ({ className = '', maxWidth = 180, maxHeight, size, showSubtitle = false, isDark, alt = 'منظومة الشمساوية' }) => {
   const assets = useLandingBrandAssets();
-  const lightSrc = assets.platformLogo?.light || brandLogoLight;
-  const darkSrc = assets.platformLogo?.dark || brandLogoDark;
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const rawLight = assets.platformLogo?.light || brandLogoLight;
+  const rawDark = assets.platformLogo?.dark || brandLogoDark;
+  const lightSrc = isStaleDeletedAsset(rawLight) ? '' : rawLight;
+  const darkSrc = isStaleDeletedAsset(rawDark) ? '' : rawDark;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [lightSrc, darkSrc]);
 
   let effectiveMaxWidth = maxWidth;
   if (size === 'sm') effectiveMaxWidth = 135;
@@ -146,11 +159,51 @@ export const AlShamsBrandLogo: React.FC<{
   const maxHStyle = maxHeight !== undefined ? (typeof maxHeight === 'number' ? `${maxHeight}px` : maxHeight) : undefined;
   const sizeClasses = maxHStyle ? 'w-auto h-auto max-w-full' : 'w-full max-w-full h-auto';
 
+  const activeCustomSrc = isDark === true ? darkSrc : isDark === false ? lightSrc : (lightSrc || darkSrc);
+
+  // Built-in crisp brand lockup (never shows a broken image icon)
+  if (imgFailed || !activeCustomSrc) {
+    const iconSize = size === 'sm' ? 'xs' : size === 'lg' ? 'md' : 'sm';
+    const titleColor =
+      isDark === true
+        ? 'text-amber-200'
+        : isDark === false
+        ? 'text-[#0C1427]'
+        : 'text-[#0C1427] dark:text-amber-200';
+    const subColor =
+      isDark === true
+        ? 'text-amber-400/75'
+        : isDark === false
+        ? 'text-[#64748B]'
+        : 'text-[#64748B] dark:text-amber-300/75';
+    return (
+      <div
+        style={{ maxWidth: maxWStyle }}
+        className={`inline-flex items-center justify-center gap-2.5 select-none shrink-0 ${className}`}
+        aria-label={alt}
+      >
+        <AlShamsBrandIcon size={iconSize} isDark={isDark} alt={alt} />
+        <div className="text-right leading-tight">
+          <span className={`block text-base sm:text-lg font-black tracking-tight whitespace-nowrap ${titleColor}`}>
+            منظومة الشمساوية
+          </span>
+          {(showSubtitle || size === 'lg' || (typeof maxWidth === 'number' && maxWidth >= 200)) && (
+            <span className={`block text-[10px] font-bold tracking-[0.14em] uppercase whitespace-nowrap ${subColor}`}>
+              ALSHAMSAWIYAH
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (isDark === true) {
     return (
       <img
-        src={darkSrc}
+        src={darkSrc || lightSrc}
         alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
         style={{ maxWidth: maxWStyle, ...(maxHStyle ? { maxHeight: maxHStyle } : {}) }}
         className={`${sizeClasses} bg-transparent object-contain select-none shrink-0 ${className}`}
       />
@@ -160,8 +213,10 @@ export const AlShamsBrandLogo: React.FC<{
   if (isDark === false) {
     return (
       <img
-        src={lightSrc}
+        src={lightSrc || darkSrc}
         alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
         style={{ maxWidth: maxWStyle, ...(maxHStyle ? { maxHeight: maxHStyle } : {}) }}
         className={`${sizeClasses} bg-transparent object-contain select-none shrink-0 ${className}`}
       />
@@ -174,14 +229,18 @@ export const AlShamsBrandLogo: React.FC<{
       className={`relative ${maxHStyle ? 'w-auto' : 'w-full'} bg-transparent inline-flex items-center justify-center select-none shrink-0 ${className}`}
     >
       <img
-        src={lightSrc}
+        src={lightSrc || darkSrc}
         alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
         style={maxHStyle ? { maxHeight: maxHStyle } : undefined}
         className={`${sizeClasses} bg-transparent object-contain dark:hidden select-none`}
       />
       <img
-        src={darkSrc}
+        src={darkSrc || lightSrc}
         alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
         style={maxHStyle ? { maxHeight: maxHStyle } : undefined}
         className={`${sizeClasses} bg-transparent object-contain hidden dark:block select-none`}
       />

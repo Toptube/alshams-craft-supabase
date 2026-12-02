@@ -62,6 +62,10 @@ import { ProductVideoThumbnail } from '../common/ProductVideoThumbnail';
 import { ProductMediaCarousel } from '../common/ProductMediaCarousel';
 import { buildProductLandingUrl } from '../../lib/appRoutes';
 import {
+  dispatchDesignPostWithFalcon,
+  normalizeLocalProductToPostPayload,
+} from '../../lib/socialPostDesigner';
+import {
   fetchPublicStorefrontBySlug,
   normalizeCloudProduct,
   CloudMarketplaceProduct,
@@ -2988,6 +2992,48 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                     <MessageCircle className="w-3 h-3" />
                     <span>واتساب</span>
                   </a>
+                  {isOwnerPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = buildProductLandingUrl(selectedProduct.id);
+                        const wsMeta: any = (storeData as any)?.workshop || storeData || {};
+                        dispatchDesignPostWithFalcon({
+                          productUrl: url,
+                          product: normalizeLocalProductToPostPayload(
+                            {
+                              ...selectedProduct,
+                              brandName:
+                                wsMeta.brand_name ||
+                                wsMeta.brandName ||
+                                ownerProfile?.brandName ||
+                                wsMeta.artist_name ||
+                                ownerProfile?.artistName,
+                              brandLogo:
+                                wsMeta.logo_url ||
+                                wsMeta.logoUrl ||
+                                ownerProfile?.logoUrl ||
+                                ownerProfile?.logoBase64,
+                              workshopPhone:
+                                wsMeta.phone_number ||
+                                wsMeta.phone ||
+                                ownerProfile?.phoneNumber,
+                              workshopGovernorate:
+                                wsMeta.governorate || ownerProfile?.governorate,
+                              productUrl: url,
+                            },
+                            ownerProfile
+                          ),
+                        });
+                        setSelectedProduct(null);
+                        onClosePreview?.();
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>صمّم لي بوست بصقر</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

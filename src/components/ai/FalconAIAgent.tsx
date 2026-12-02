@@ -51,7 +51,26 @@ import {
   VolumeX,
   Maximize2,
   Minimize2,
+  Copy,
+  Check,
+  Share2,
+  Link2,
+  Megaphone,
+  QrCode,
 } from 'lucide-react';
+import { tenantStorage } from '../../db/dexieDB';
+import { buildProductLandingUrl } from '../../lib/appRoutes';
+import {
+  buildEgyptianPostCaption,
+  normalizeLocalProductToPostPayload,
+  PENDING_FALCON_POST_STORAGE_KEY,
+  PendingFalconPostDesignPayload,
+  renderCommercialSocialPost,
+  resolveProductForSocialPost,
+  SocialPostFormat,
+  SocialPostProductPayload,
+  SocialPostStyleVariant,
+} from '../../lib/socialPostDesigner';
 
 export interface StructuredCalculatorExport {
   productName?: string;
@@ -194,6 +213,16 @@ export const FalconAIAgent: React.FC<FalconAIAgentProps> = ({
   const [pendingStudioMode, setPendingStudioMode] = useState<'store' | 'workshop' | 'home' | null>(null);
   const [isGeneratingStudio, setIsGeneratingStudio] = useState(false);
   const [studioLoadingLabel, setStudioLoadingLabel] = useState('');
+
+  // «صمّم لي بوست» Commercial Ad Designer state
+  const [isPostModalOpen, setIsPostModalOpen] = useState(false);
+  const [postLinkInput, setPostLinkInput] = useState('');
+  const [postFormat, setPostFormat] = useState<SocialPostFormat>('square');
+  const [postStyleVariant, setPostStyleVariant] = useState<SocialPostStyleVariant>('luxury_warm');
+  const [postLocalProducts, setPostLocalProducts] = useState<any[]>([]);
+  const [isLoadingPostProducts, setIsLoadingPostProducts] = useState(false);
+  const [copiedCaptionMsgId, setCopiedCaptionMsgId] = useState<string | null>(null);
+  const [updatingPostMsgId, setUpdatingPostMsgId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const studioMenuRef = useRef<HTMLDivElement>(null);
@@ -945,7 +974,7 @@ export const FalconAIAgent: React.FC<FalconAIAgentProps> = ({
         const errMsg =
           data?.message ||
           data?.error ||
-          `مزودو توليد الصور المجانيون في Taygos مشغولون مؤقتاً — ارفع صورة منتجك 📎 وهجهّزها لك فوراً في الاستوديو.`;
+          `خادم توليد الصور السحابي مشغول مؤقتاً — ارفع صورة منتجك 📎 وهجهّزها لك فوراً في الاستوديو المدمج.`;
         setMessages((prev) => [
           ...prev,
           {
@@ -955,7 +984,7 @@ export const FalconAIAgent: React.FC<FalconAIAgentProps> = ({
             timestamp: Date.now(),
           },
         ]);
-        showFeedback('مزودو الصور السحابيون مزدحمون مؤقتاً — أرفق صورة منتجك للتجهيز الفوري');
+        showFeedback('خادم الصور السحابي مزدحم مؤقتاً — أرفق صورة منتجك للتجهيز الفوري');
         return;
       }
 
@@ -1042,19 +1071,285 @@ export const FalconAIAgent: React.FC<FalconAIAgentProps> = ({
     );
   };
 
-  const handleDownloadStudioImage = (dataUrl: string, mode?: string) => {
+  const handleDownloadStudioImage = (dataUrl: string, mode?: string, ext: 'png' | 'jpg' = 'png') => {
     try {
       const a = document.createElement('a');
       a.href = dataUrl;
-      a.download = `alshams-studio-${mode || 'product'}-${Date.now()}.png`;
+      a.download = `alshams-studio-${mode || 'product'}-${Date.now()}.${ext}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      showFeedback('✓ تم تحميل صورة الاستوديو بأعلى دقة');
+      showFeedback(ext === 'jpg' ? '✓ تم تحميل التصميم بجودة متوسطة خفيفة' : '✓ تم تحميل التصميم بأعلى دقة (HD)');
     } catch {
       showFeedback('تعذر تنزيل الصورة، يمكنك حفظها بالضغط المطول عليها.');
     }
   };
+
+  // Load artisan's local products for quick-picking inside «صمّم لي بوست»
+  const openSocialPostDesignerModal = async () => {
+    setIsStudioMenuOpen(false);
+    setIsPostModalOpen(true);
+    setIsLoadingPostProducts(true);
+    try {
+      const localItems = await tenantStorage.getProducts(workshopId);
+      setPostLocalProducts(Array.isArray(localItems) ? localItems.slice(0, 24) : []);
+    } catch {
+      setPostLocalProducts([]);
+    } finally {
+      setIsLoadingPostProducts(false);
+    }
+  };
+
+  const runSocialPostDesign = useCallback(
+    async (
+      rawUrlOrId: string,
+      preloaded?: Partial<SocialPostProductPayload>,
+      chosenFormat?: SocialPostFormat,
+      chosenStyle?: SocialPostStyleVariant
+    ) => {
+      const fmt: SocialPostFormat = chosenFormat || postFormat;
+      const sty: SocialPostStyleVariant = chosenStyle || postStyleVariant;
+
+      setIsPostModalOpen(false);
+      setIsStudioMenuOpen(false);
+      setIsGeneratingStudio(true);
+      setStudioLoadingLabel('🎨 صقر بيقرأ بيانات المنتج ويصمملك البوست الإعلاني بـ QR كود...');
+
+      const userLabel = preloaded?.productName
+        ? `صمّم لي بوست إعلاني لمنتج «${preloaded.productName}»`
+        : `صمّم لي بوست إعلاني للرابط:\n${rawUrlOrId}`;
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: 'user_post_req_' + Date.now(),
+          sender: 'user',
+          text: userLabel,
+          timestamp: Date.now(),
+        },
+      ]);
+
+      try {
+        let localItems = postLocalProducts;
+        if (!localItems || localItems.length === 0) {
+          try {
+            localItems = await tenantStorage.getProducts(workshopId);
+          } catch {
+            localItems = [];
+          }
+        }
+
+        const resolved = await resolveProductForSocialPost(rawUrlOrId, localItems, profile, preloaded);
+        if (resolved.ok === false) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: 'falcon_post_err_' + Date.now(),
+              sender: 'falcon',
+              text: `⚠️ ${resolved.error}`,
+              timestamp: Date.now(),
+            },
+          ]);
+          return;
+        }
+
+        const product = resolved.product;
+
+        // Best-effort fast AI backdrop fetch (short 8s budget — never blocks or fails the post!)
+        let aiBackdropUrl: string | null = null;
+        try {
+          const bgCtrl = new AbortController();
+          const bgTimer = window.setTimeout(() => bgCtrl.abort(), 8000);
+          const bgRes = await authedFetch('/api/ai/falcon-studio', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: bgCtrl.signal,
+            body: JSON.stringify({
+              mode: 'store',
+              userPrompt: product.productName,
+              imageBase64:
+                'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==',
+              mimeType: 'image/png',
+              workshopContext: {
+                category: product.craftName,
+                brandName: product.brandName,
+                artistName: profile.artistName,
+                accountRole: profile.accountRole || 'artisan',
+              },
+            }),
+          });
+          window.clearTimeout(bgTimer);
+          if (bgRes.ok) {
+            const bgData = await bgRes.json().catch(() => null);
+            if (bgData?.ok && bgData?.imageDataUrl && !bgData?.fallbackToLocalStudio) {
+              aiBackdropUrl = String(bgData.imageDataUrl);
+            }
+          }
+        } catch {
+          // Built-in architectural studio backdrop renders cleanly below
+        }
+
+        const hdDataUrl = await renderCommercialSocialPost(product, {
+          format: fmt,
+          quality: 'hd',
+          styleVariant: sty,
+          aiBackdropUrl,
+        });
+        const caption = buildEgyptianPostCaption(product);
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: 'falcon_post_ok_' + Date.now(),
+            sender: 'falcon',
+            text: `✨ جهّزتلك بوست إعلاني جاهز للنشر لمنتج **«${product.productName}»** بصورة المنتج الحقيقية والسعر و QR كود مباشر لصفحة الشراء!\nتقدر تبدّل بين **بوست مربع (1:1)** و**ستوري (9:16)** وتغيّر الألوان أو تحمّل بالجودة اللي تناسبك 👇`,
+            timestamp: Date.now(),
+            metadata: {
+              socialPost: {
+                product,
+                format: fmt,
+                styleVariant: sty,
+                aiBackdropUrl,
+                imageDataUrl: hdDataUrl,
+                caption,
+              },
+            },
+          },
+        ]);
+        showFeedback('✨ تم تصميم البوست الإعلاني بنجاح!');
+      } catch {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: 'falcon_post_fail_' + Date.now(),
+            sender: 'falcon',
+            text: '⚠️ حصلت مشكلة بسيطة أثناء تجهيز التصميم — جرّب مرة تانية أو اختار المنتج من القائمة السريعة.',
+            timestamp: Date.now(),
+          },
+        ]);
+      } finally {
+        setIsGeneratingStudio(false);
+        setStudioLoadingLabel('');
+        setPostLinkInput('');
+      }
+    },
+    [postFormat, postStyleVariant, postLocalProducts, workshopId, profile]
+  );
+
+  // Switch format (1:1 / 9:16) or visual style right inside Falcon's chat bubble!
+  const handleUpdateSocialPostCard = async (
+    msgId: string,
+    nextFormat: SocialPostFormat,
+    nextStyle: SocialPostStyleVariant
+  ) => {
+    const targetMsg = messages.find((m) => m.id === msgId);
+    const sp = targetMsg?.metadata?.socialPost;
+    if (!sp?.product) return;
+
+    setUpdatingPostMsgId(msgId);
+    try {
+      const nextImg = await renderCommercialSocialPost(sp.product, {
+        format: nextFormat,
+        quality: 'hd',
+        styleVariant: nextStyle,
+        aiBackdropUrl: sp.aiBackdropUrl || null,
+      });
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? {
+                ...m,
+                metadata: {
+                  ...m.metadata,
+                  socialPost: {
+                    ...sp,
+                    format: nextFormat,
+                    styleVariant: nextStyle,
+                    imageDataUrl: nextImg,
+                  },
+                },
+              }
+            : m
+        )
+      );
+    } catch {
+      showFeedback('تعذر تحديث مقاس التصميم لحظياً');
+    } finally {
+      setUpdatingPostMsgId(null);
+    }
+  };
+
+  const handleDownloadSocialPostQuality = async (
+    sp: {
+      product: SocialPostProductPayload;
+      format: SocialPostFormat;
+      styleVariant: SocialPostStyleVariant;
+      aiBackdropUrl?: string | null;
+      imageDataUrl: string;
+    },
+    quality: 'hd' | 'medium'
+  ) => {
+    try {
+      if (quality === 'hd') {
+        handleDownloadStudioImage(sp.imageDataUrl, `post-${sp.format}-hd`, 'png');
+        return;
+      }
+      const medUrl = await renderCommercialSocialPost(sp.product, {
+        format: sp.format,
+        quality: 'medium',
+        styleVariant: sp.styleVariant,
+        aiBackdropUrl: sp.aiBackdropUrl || null,
+      });
+      handleDownloadStudioImage(medUrl, `post-${sp.format}-medium`, 'jpg');
+    } catch {
+      handleDownloadStudioImage(sp.imageDataUrl, `post-${sp.format}`, 'png');
+    }
+  };
+
+  // Auto-consume cross-app «صمّم لي بوست» handoff (from Catalog or Storefront!)
+  useEffect(() => {
+    const consumePending = (detail?: PendingFalconPostDesignPayload) => {
+      let payload = detail;
+      if (!payload) {
+        try {
+          const raw = sessionStorage.getItem(PENDING_FALCON_POST_STORAGE_KEY);
+          if (raw) {
+            payload = JSON.parse(raw);
+          }
+        } catch {}
+      }
+      if (!payload || (!payload.productUrl && !payload.product)) return;
+      try {
+        sessionStorage.removeItem(PENDING_FALCON_POST_STORAGE_KEY);
+      } catch {}
+      if (payload.autoRun !== false) {
+        void runSocialPostDesign(
+          payload.productUrl || payload.product?.productUrl || '',
+          payload.product,
+          payload.format || 'square',
+          payload.styleVariant || 'luxury_warm'
+        );
+      } else {
+        setPostLinkInput(payload.productUrl || '');
+        void openSocialPostDesignerModal();
+      }
+    };
+
+    // Check if there was a pending handoff before Falcon mounted
+    const timer = window.setTimeout(() => consumePending(), 180);
+
+    const onEvent = (e: Event) => {
+      const ce = e as CustomEvent<PendingFalconPostDesignPayload>;
+      if (ce?.detail) {
+        consumePending(ce.detail);
+      }
+    };
+    window.addEventListener('alshams_falcon_design_post', onEvent);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('alshams_falcon_design_post', onEvent);
+    };
+  }, [runSocialPostDesign]);
 
   const handleImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1664,6 +1959,142 @@ export const FalconAIAgent: React.FC<FalconAIAgentProps> = ({
                   </div>
                 )}
 
+                {/* كارت البوست الإعلاني الجاهز للنشر (صمّم لي بوست) */}
+                {msg.metadata?.socialPost && (() => {
+                  const sp = msg.metadata.socialPost;
+                  const isUpdatingThis = updatingPostMsgId === msg.id;
+                  const isCopied = copiedCaptionMsgId === msg.id;
+                  return (
+                    <div className="mb-3 space-y-2.5">
+                      <div className="relative rounded-2xl overflow-hidden border border-amber-400/50 bg-stone-900/5 shadow-md max-w-[360px]">
+                        <img
+                          src={sp.imageDataUrl}
+                          alt={sp.product?.productName || 'بوست إعلاني'}
+                          className={`w-full h-auto object-contain transition-opacity ${isUpdatingThis ? 'opacity-50' : 'opacity-100'}`}
+                        />
+                        {isUpdatingThis && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/35 text-white text-xs font-black">
+                            جاري تحديث المقاس...
+                          </div>
+                        )}
+                      </div>
+
+                      {/* تبديل المقاس (1:1 بوست / 9:16 ستوري) والنمط اللوني */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isUpdatingThis}
+                          onClick={() => handleUpdateSocialPostCard(msg.id, 'square', sp.styleVariant)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition cursor-pointer ${
+                            sp.format === 'square'
+                              ? 'bg-[#0C1427] text-white border-[#0C1427] dark:bg-amber-500 dark:text-stone-950 dark:border-amber-500'
+                              : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-stone-300 dark:border-stone-700'
+                          }`}
+                        >
+                          بوست مربع 1:1
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isUpdatingThis}
+                          onClick={() => handleUpdateSocialPostCard(msg.id, 'story', sp.styleVariant)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition cursor-pointer ${
+                            sp.format === 'story'
+                              ? 'bg-[#0C1427] text-white border-[#0C1427] dark:bg-amber-500 dark:text-stone-950 dark:border-amber-500'
+                              : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-stone-300 dark:border-stone-700'
+                          }`}
+                        >
+                          ستوري / ريلز 9:16
+                        </button>
+                        <span className="mx-0.5 text-stone-300 dark:text-stone-600">|</span>
+                        {(
+                          [
+                            { id: 'luxury_warm', label: 'كريمي' },
+                            { id: 'royal_navy', label: 'كحلي' },
+                            { id: 'artisan_terracotta', label: 'تيراكوتا' },
+                          ] as const
+                        ).map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            disabled={isUpdatingThis}
+                            onClick={() => handleUpdateSocialPostCard(msg.id, sp.format, st.id)}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              sp.styleVariant === st.id
+                                ? 'bg-amber-600 text-white border-amber-600'
+                                : 'bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700'
+                            }`}
+                          >
+                            {st.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* أزرار التحميل: جودة عالية HD + جودة متوسطة خفيفة */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSocialPostQuality(sp, 'hd')}
+                          className="px-3 py-1.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black flex items-center gap-1.5 shadow-xs transition active:scale-95 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>تحميل جودة عالية (HD)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSocialPostQuality(sp, 'medium')}
+                          className="px-2.5 py-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 border border-stone-300/80 dark:border-stone-600 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 text-amber-600" />
+                          <span>جودة متوسطة (خفيفة لواتساب)</span>
+                        </button>
+                      </div>
+
+                      {/* كابشن البيع المصري الجاهز مع الرابط المباشر للمنتج */}
+                      {sp.caption && (
+                        <div className="rounded-xl bg-amber-50/70 dark:bg-stone-900/90 border border-amber-200/80 dark:border-stone-700 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-black text-amber-900 dark:text-amber-300 flex items-center gap-1">
+                              <Megaphone className="w-3.5 h-3.5" />
+                              <span>كابشن البوست والرابط المباشر (جاهز للنسخ)</span>
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(sp.caption);
+                                    setCopiedCaptionMsgId(msg.id);
+                                    showFeedback('✓ تم نسخ الكابشن ورابط المنتج بنجاح');
+                                    setTimeout(() => setCopiedCaptionMsgId(null), 2400);
+                                  } catch {
+                                    showFeedback('انسخ النص مباشرة من المربع');
+                                  }
+                                }}
+                                className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black flex items-center gap-1 cursor-pointer"
+                              >
+                                {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                <span>{isCopied ? 'تم النسخ' : 'نسخ الكابشن'}</span>
+                              </button>
+                              <a
+                                href={`https://wa.me/?text=${encodeURIComponent(sp.caption)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black flex items-center gap-1"
+                              >
+                                <Share2 className="w-3 h-3" />
+                                <span>واتساب</span>
+                              </a>
+                            </div>
+                          </div>
+                          <div className="text-[11px] leading-relaxed whitespace-pre-wrap text-stone-800 dark:text-stone-200 bg-white/80 dark:bg-stone-950/60 rounded-lg p-2 border border-amber-200/50 dark:border-stone-800 max-h-40 overflow-y-auto select-all">
+                            {sp.caption}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>
 
                 {/* كارت نتائج الرؤية والتسعير */}
@@ -1932,11 +2363,29 @@ export const FalconAIAgent: React.FC<FalconAIAgentProps> = ({
                 </button>
 
                 {isStudioMenuOpen && (
-                  <div className="absolute bottom-full right-0 mb-2 w-40 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 shadow-2xl overflow-hidden z-50 text-right">
+                  <div className="absolute bottom-full right-0 mb-2 w-56 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 shadow-2xl overflow-hidden z-50 text-right">
                     <div className="px-3 py-2 text-[11px] font-black text-stone-400 dark:text-stone-500 bg-stone-50 dark:bg-stone-950/70 border-b border-stone-200/80 dark:border-stone-800 cursor-default select-none">
-                      إنشاء صورة
+                      استوديو صقر الإعلاني
                     </div>
-                    <div className="p-1 space-y-0.5">
+                    <div className="p-1.5 space-y-1">
+                      <button
+                        type="button"
+                        onClick={openSocialPostDesignerModal}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2.5 rounded-xl bg-gradient-to-l from-amber-500/15 to-orange-500/10 hover:from-amber-500/25 hover:to-orange-500/20 border border-amber-400/40 text-stone-900 dark:text-amber-100 text-xs font-black transition cursor-pointer text-right"
+                      >
+                        <Megaphone className="w-4 h-4 text-[#EA580C] shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="leading-tight">صمّم لي بوست ✨</div>
+                          <div className="text-[10px] font-bold text-stone-500 dark:text-stone-400 truncate">
+                            بوست إعلاني + QR + كابشن بيع
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="px-2 pt-1 pb-0.5 text-[10px] font-bold text-stone-400 dark:text-stone-500">
+                        تجهيز صورة منتج
+                      </div>
+
                       <button
                         type="button"
                         onClick={() => runFalconStudioGeneration('store')}
@@ -1967,6 +2416,210 @@ export const FalconAIAgent: React.FC<FalconAIAgentProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* نافذة «صمّم لي بوست» — الصق رابط المنتج أو اختار من منتجاتك */}
+              {isPostModalOpen && (
+                <div
+                  className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+                  dir="rtl"
+                  onClick={() => setIsPostModalOpen(false)}
+                >
+                  <div
+                    className="w-full max-w-lg rounded-3xl bg-[#FFFDF8] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] shadow-2xl overflow-hidden"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="px-5 py-4 border-b border-[#E6DEC8] dark:border-[#1E3158] flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-2xl bg-[#EA580C]/15 text-[#EA580C] flex items-center justify-center">
+                          <Megaphone className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                            صمّم لي بوست إعلاني بصقر ✨
+                          </h3>
+                          <p className="text-[11px] font-bold text-stone-500 dark:text-stone-400">
+                            بوست احترافي بـ QR كود وكابشن بيع جاهز للنشر
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsPostModalOpen(false)}
+                        className="w-8 h-8 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-500 hover:text-stone-900 dark:hover:text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+                      <p className="text-xs sm:text-sm font-bold text-stone-700 dark:text-stone-200 leading-relaxed bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/40 rounded-2xl p-3">
+                        هات لينك منتجك من متجرك أو الكتالوج والزقه هنا.. وصقر هيقرأ الصورة والسعر والمقاسات ويصمملك بوست بيع احترافي بـ QR كود مباشر للشراء!
+                      </p>
+
+                      {/* إدخال رابط المنتج */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-black text-stone-700 dark:text-stone-300 flex items-center gap-1.5">
+                          <Link2 className="w-3.5 h-3.5 text-[#EA580C]" />
+                          <span>رابط المنتج من متجرك أو الكتالوج</span>
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={postLinkInput}
+                            onChange={(e) => setPostLinkInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && postLinkInput.trim()) {
+                                e.preventDefault();
+                                void runSocialPostDesign(postLinkInput.trim());
+                              }
+                            }}
+                            placeholder="https://alshamsawya.egcraft.workers.dev/product/..."
+                            className="flex-1 px-3 py-2.5 rounded-xl bg-white dark:bg-[#081022] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-mono text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const clip = await navigator.clipboard.readText();
+                                if (clip) setPostLinkInput(clip.trim());
+                              } catch {
+                                showFeedback('الصق الرابط مباشرة داخل الخانة');
+                              }
+                            }}
+                            className="px-3 py-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-xs font-black text-stone-700 dark:text-stone-200 cursor-pointer shrink-0"
+                          >
+                            لصق
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* اختيار المقاس والستايل */}
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="space-y-1.5">
+                          <span className="text-[11px] font-black text-stone-600 dark:text-stone-400 block">
+                            مقاس التصميم
+                          </span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPostFormat('square')}
+                              className={`py-2 rounded-xl text-[11px] font-black border transition cursor-pointer ${
+                                postFormat === 'square'
+                                  ? 'bg-[#0C1427] text-white border-[#0C1427] dark:bg-amber-500 dark:text-stone-950 dark:border-amber-500'
+                                  : 'bg-white dark:bg-[#081022] text-stone-700 dark:text-stone-300 border-[#D4CCBC] dark:border-[#22355E]'
+                              }`}
+                            >
+                              مربع 1:1
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPostFormat('story')}
+                              className={`py-2 rounded-xl text-[11px] font-black border transition cursor-pointer ${
+                                postFormat === 'story'
+                                  ? 'bg-[#0C1427] text-white border-[#0C1427] dark:bg-amber-500 dark:text-stone-950 dark:border-amber-500'
+                                  : 'bg-white dark:bg-[#081022] text-stone-700 dark:text-stone-300 border-[#D4CCBC] dark:border-[#22355E]'
+                              }`}
+                            >
+                              ستوري 9:16
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-[11px] font-black text-stone-600 dark:text-stone-400 block">
+                            نمط الألوان
+                          </span>
+                          <div className="grid grid-cols-3 gap-1">
+                            {(
+                              [
+                                { id: 'luxury_warm', label: 'كريمي' },
+                                { id: 'royal_navy', label: 'كحلي' },
+                                { id: 'artisan_terracotta', label: 'تيراكوتا' },
+                              ] as const
+                            ).map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => setPostStyleVariant(st.id)}
+                                className={`py-2 rounded-xl text-[10px] font-black border transition cursor-pointer ${
+                                  postStyleVariant === st.id
+                                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                                    : 'bg-white dark:bg-[#081022] text-stone-700 dark:text-stone-300 border-[#D4CCBC] dark:border-[#22355E]'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!postLinkInput.trim() || isGeneratingStudio}
+                        onClick={() => void runSocialPostDesign(postLinkInput.trim())}
+                        className="w-full py-3 rounded-2xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-45 text-white text-xs sm:text-sm font-black shadow-md flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        <span>صمّم البوست دلوقتي ✨</span>
+                      </button>
+
+                      {/* اختيار سريع من منتجات الورشة مباشرة بدون نسخ رابط */}
+                      <div className="pt-2 border-t border-[#E6DEC8] dark:border-[#1E3158] space-y-2">
+                        <div className="text-[11px] font-black text-stone-600 dark:text-stone-400">
+                          أو اختار منتج من كتالوجك مباشرة بضغطة واحدة:
+                        </div>
+                        {isLoadingPostProducts ? (
+                          <div className="text-xs text-stone-400 py-3 text-center">جاري تحميل منتجاتك...</div>
+                        ) : postLocalProducts.length === 0 ? (
+                          <div className="text-xs text-stone-400 py-2 text-center">
+                            لا توجد منتجات محفوظة محلياً بعد — الصق رابط أي منتج فوق وهنصممه فوراً.
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-0.5">
+                            {postLocalProducts.map((p: any) => {
+                              const payload = normalizeLocalProductToPostPayload(p, profile);
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onClick={() =>
+                                    void runSocialPostDesign(
+                                      buildProductLandingUrl(p.id),
+                                      payload,
+                                      postFormat,
+                                      postStyleVariant
+                                    )
+                                  }
+                                  className="flex items-center gap-2.5 p-2 rounded-2xl bg-white dark:bg-[#081022] hover:bg-amber-50 dark:hover:bg-[#132040] border border-[#E6DEC8] dark:border-[#22355E] transition text-right cursor-pointer"
+                                >
+                                  <img
+                                    src={payload.imageUrl}
+                                    alt={payload.productName}
+                                    className="w-11 h-11 rounded-xl object-cover shrink-0 bg-stone-100"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-black text-stone-900 dark:text-stone-100 truncate">
+                                      {payload.productName}
+                                    </div>
+                                    <div className="text-[11px] font-bold text-[#EA580C]">
+                                      {payload.price > 0
+                                        ? `${payload.price.toLocaleString('ar-EG')} ${payload.currencySymbol}`
+                                        : 'اضغط للتصميم'}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* زر التسجيل الصوتي الفوري — ينوّر أحمر بهدوء أثناء الكلام ويكتب فوراً بدون أي يافطة */}
               <button
