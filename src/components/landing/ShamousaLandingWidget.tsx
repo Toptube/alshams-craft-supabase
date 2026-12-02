@@ -17,15 +17,30 @@ import {
   processLandingShamousaMessage,
   saveLandingVisitorSuggestionLocal,
 } from '../../services/shamousaLandingEngine';
+import { normalizeArabicKnowledgeText } from '../../services/shamousaKnowledgeStore';
 import { playButtonClickSound, playSuccessSound } from '../../lib/sounds';
 import { DraggableShamosa } from '../ai/DraggableShamosa';
 import { ShamousaMascotAvatar, ShamousaMascotFull } from '../brand/BrandAssets';
+
+export interface ShamousaFunnelContext {
+  key: string;
+  titleAr: string;
+  shortLabelAr: string;
+  role: 'artisan' | 'supplier';
+  packageId?: string;
+  ctaLabelAr: string;
+  subheadlineAr: string;
+  highlightsAr: string[];
+  storyAr: string;
+  problemPointsAr: string[];
+}
 
 interface LandingChatMessage {
   id: string;
   role: 'assistant' | 'user';
   text: string;
   options?: LandingShamousaOption[];
+  extraLinks?: Array<{ label: string; path?: string; action?: 'signup_current' }>;
 }
 
 interface ShamousaLandingWidgetProps {
@@ -33,7 +48,75 @@ interface ShamousaLandingWidgetProps {
   onApplyFilter: (filter: LandingSectionFilter | null) => void;
   onNavigateAction: (action: LandingSectionFilter['recommendedCtaAction']) => void;
   isPreview?: boolean;
+  /** Optional dedicated funnel context so Shamousa knows WHICH exact link the visitor arrived from */
+  funnelContext?: ShamousaFunnelContext;
+  /** Optional callback to navigate to another package funnel landing page when Shamousa recommends it */
+  onNavigateFunnelPath?: (path: string) => void;
+  /** Optional callback to trigger signup directly for the current funnel's package */
+  onStartCurrentFunnelSignup?: () => void;
 }
+
+const FUNNEL_RECOMMENDATION_MAP: Array<{
+  keywords: string[];
+  titleAr: string;
+  path: string;
+  reasonAr: string;
+}> = [
+  {
+    keywords: ['متجر', 'سمة', 'سمات', 'ثيم', 'رابط', 'كتالوج', 'معرض', 'كوبون', 'بانر', 'اونلاين', 'أونلاين'],
+    titleAr: 'باقة المتجر العالمي والكتالوج (74 سمة)',
+    path: '/go/artisan/store',
+    reasonAr: 'بتعملك متجر إلكتروني احترافي باسم ورشتك ورابط مباشر لكل منتج وكوبونات خصم في دقائق.',
+  },
+  {
+    keywords: ['تسعير', 'سعر', 'تكلفة', 'تكاليف', 'هدر', 'هامش', 'ربح', 'حاسبة', 'جملة', 'قطاعي'],
+    titleAr: 'حاسبة التسعير والتكاليف الذكية',
+    path: '/free-calculator',
+    reasonAr: 'بتحسبلك الخامات والهدر وساعات الشغل وتطلعلك سعر البيع الصحيح عشان متخسرش في أي قطعة.',
+  },
+  {
+    keywords: ['مخزن', 'مخازن', 'خامات', 'خامة', 'جرد', 'نواقص', 'مشتريات', 'كراتين', 'بكر'],
+    titleAr: 'باقة المخازن الذكية والمشتريات',
+    path: '/go/artisan/inventory',
+    reasonAr: 'بتراقبلك الخامات وتنبهك قبل ما أي خامة تخلص وتسجل فواتير المشتريات بانتظام.',
+  },
+  {
+    keywords: ['خزنة', 'خزائن', 'حسابات', 'كاش', 'انستاباي', 'إنستاباي', 'فودافون', 'مصروفات', 'آجل', 'ديون', 'ملخص'],
+    titleAr: 'باقة الخزائن والمالية الذكية',
+    path: '/go/artisan/finance',
+    reasonAr: 'بتفصل حسابات الورشة عن جيبك الشخصي وتديك «هلخصهالك» لصافي ربحك يوم بيوم.',
+  },
+  {
+    keywords: ['عمال', 'صنايعية', 'مرتبات', 'يوميات', 'سلف', 'حضور', 'فريق', 'موظفين'],
+    titleAr: 'باقة إدارة الصنايعية واليوميات',
+    path: '/go/artisan/team',
+    reasonAr: 'بتحسبلك حضور ويوميات وسلف ومستحقات كل صنايعي في الورشة بضغطة واحدة.',
+  },
+  {
+    keywords: ['كاشير', 'باركود', 'نقطة بيع', 'فروع', 'محل خامات', 'pos'],
+    titleAr: 'باقة كاشير الباركود ونقاط البيع للموردين',
+    path: '/go/supplier/pos',
+    reasonAr: 'بتطبع فواتير سريعة بالباركود وتقفل الوردية وتربط كل فروع محلك ببعضها.',
+  },
+  {
+    keywords: ['مورد', 'تاجر خامات', 'مستلزمات', 'سوق الموردين'],
+    titleAr: 'متجر الموردين والبيع للورش B2B',
+    path: '/go/supplier/store',
+    reasonAr: 'بتعرض خاماتك قدام آلاف الورش والحرفيين وتستقبل طلبات الجملة مباشرة.',
+  },
+  {
+    keywords: ['صقر', 'بوست', 'إعلان', 'اعلان', 'تصميم', 'تصوير', 'سوشيال', 'فيسبوك', 'انستجرام', 'ذكاء'],
+    titleAr: 'صقر الشمساوية واستوديو تصميم البوستات',
+    path: '/go/falcon',
+    reasonAr: 'بيصمملك بوستات إعلانية احترافية لمنتجاتك بـ QR متجرك ويحلللك صور القطع وتكلفتها.',
+  },
+  {
+    keywords: ['مبتدئ', 'بداية', 'لسه ببدأ', 'ببلاش', 'مجاني', 'بدايه', 'عيلة', 'مجتمع', 'صفحة شخصية'],
+    titleAr: 'الباقة الأساسية المجانية للأبد',
+    path: '/go/artisan/start',
+    reasonAr: 'ممتازة جداً كبداية! بتعملك صفحتك الشخصية ومعرض أعمالك وتدخلك عيلة الشمساوية مجاناً للأبد.',
+  },
+];
 
 function renderLandingText(text: string) {
   return text.split('\n').map((line, idx) => (
@@ -51,30 +134,157 @@ function renderLandingText(text: string) {
   ));
 }
 
+function buildFunnelInitialMessage(ctx: ShamousaFunnelContext): LandingChatMessage {
+  const roleWord = ctx.role === 'supplier' ? 'كمورد خامات' : 'كفنان أو صاحب ورشة';
+  return {
+    id: `funnel_w0_${ctx.key}`,
+    role: 'assistant',
+    text:
+      `يا أهلاً بيك ونوّرت **${ctx.titleAr}** ☀️\n` +
+      `أنا **شموسة** مرشدتك الذكية في منظومة الشمساوية. شايفة إنك دخلت هنا عشان تتعرف على **${ctx.shortLabelAr}** (${roleWord}).\n` +
+      `قولّي شغلك إيه دلوقتي أو اسألني أي سؤال عن الباقة دي — أو حتى عن أي باقة تانية في المنظومة — وهقولك بالظبط إيه أنسب خطوة تبدأ بيها!`,
+    options: [
+      { id: 'f_inside', label: 'إيه اللي جوه الباقة دي؟ ✨', action: 'ask_topic', payload: '__funnel_inside__' },
+      { id: 'f_fit', label: 'هل مناسبة ليا كبداية؟ 🎯', action: 'ask_topic', payload: '__funnel_fit__' },
+      { id: 'f_how', label: 'إزاي أشترك وأبدأ فيها؟ 🚀', action: 'ask_topic', payload: '__funnel_start__' },
+      { id: 'f_other', label: 'عرّفيني باقي المنظومة ☀️', action: 'ask_topic', payload: '__funnel_platform__' },
+    ],
+  };
+}
+
+function buildFunnelCustomReply(
+  rawQuery: string,
+  ctx: ShamousaFunnelContext
+): LandingChatMessage | null {
+  const norm = normalizeArabicKnowledgeText(rawQuery);
+
+  // 1) Questions specifically asking what's inside THIS package
+  if (
+    /جوه|محتو|تعمل ايه|بتعمل ايه|مميزات|فايدتها|فايدت|شرح الباقة|اشرحيلي الباقة|تفاصيل الباقة/.test(norm)
+  ) {
+    const bullets = ctx.highlightsAr.slice(0, 4).map((h) => `• ${h}`).join('\n');
+    return {
+      id: `a_f_in_${Date.now()}`,
+      role: 'assistant',
+      text:
+        `من عيوني ☀️ **${ctx.titleAr}** معمولالك مخصوص عشان تريّحك وتنظم شغلك:\n\n${bullets}\n\n` +
+        `وبالمناسبة الباقة مفتوحة **مجاناً بالكامل حالياً بمناسبة الإطلاق**، وتقدر تبدأ فيها في أقل من دقيقتين!`,
+      options: [
+        { id: 'f_fit2', label: 'هل مناسبة ليا كبداية؟ 🎯', action: 'ask_topic', payload: '__funnel_fit__' },
+        { id: 'f_other2', label: 'إيه الباقات التانية؟ ☀️', action: 'ask_topic', payload: '__funnel_platform__' },
+      ],
+      extraLinks: [{ label: `${ctx.ctaLabelAr} 🚀`, action: 'signup_current' }],
+    };
+  }
+
+  // 2) Suitability / Beginner / Pricing / Cost questions
+  if (
+    /مناسب|مبتد|بدايه|بداية|لسه ببدا|لسه ببدأ|انسب|اختار|بكام|سعر الاشتراك|مجاني|ببلاش|فلوس|اشتراك/.test(norm)
+  ) {
+    const isStarter = ctx.packageId === 'core_free';
+    const advice = isStarter
+      ? `آه طبعاً! **${ctx.shortLabelAr}** هي أنسب بداية في الدنيا لإنها **مجانية للأبد**، بتجهزلك صفحتك الشخصية ومعرض أعمالك وتدخلك عيلة الشمساوية بدون أي التزام.`
+      : `آه يا فندم! **${ctx.shortLabelAr}** مناسبة جداً ليك سواء لسه بتبدأ أو عندك شغل شغال، لإنك **بتفصّل اشتراكك على قد احتياجك بس** ومش بتتشتت بأقسام مش محتاجها. وكمان بمناسبة الإطلاق الباقة مفتوحة **مجاناً (0 ج.م)** ومعاها الباقة الأساسية هدية للأبد!`;
+    return {
+      id: `a_f_fit_${Date.now()}`,
+      role: 'assistant',
+      text:
+        `${advice}\n\n` +
+        `ولو حابب تعرف أكتر: أول ما تسجّل، الباقة دي بتتفعل على حسابك تلقائياً وتقدر تضيف أي باقة تانية في أي وقت بضغطة زر.`,
+      options: [
+        { id: 'f_how2', label: 'إزاي أبدأ فيها دلوقتي؟ 🚀', action: 'ask_topic', payload: '__funnel_start__' },
+        { id: 'f_other3', label: 'لو عايز باقة تانية؟', action: 'ask_topic', payload: '__funnel_platform__' },
+      ],
+      extraLinks: [{ label: `ابدأ في ${ctx.shortLabelAr} الآن ✨`, action: 'signup_current' }],
+    };
+  }
+
+  // 3) Check if visitor is asking about another specific capability/package -> guide them warmly!
+  for (const rec of FUNNEL_RECOMMENDATION_MAP) {
+    if (rec.keywords.some((kw) => norm.includes(normalizeArabicKnowledgeText(kw)))) {
+      const targetPath =
+        ctx.role === 'supplier' && rec.path.startsWith('/go/artisan/')
+          ? rec.path.replace('/go/artisan/', '/go/supplier/')
+          : rec.path;
+      const isSameAsCurrent =
+        (ctx.key === 'standalone:free_calculator' && targetPath === '/free-calculator') ||
+        (ctx.key === 'standalone:falcon' && targetPath === '/go/falcon') ||
+        (ctx.packageId === 'storefront_catalog' && targetPath.endsWith('/store')) ||
+        (ctx.packageId === 'core_free' && targetPath.endsWith('/start')) ||
+        (ctx.packageId === 'inventory_purchases' && targetPath.endsWith('/inventory')) ||
+        (ctx.packageId === 'finance_crm' && targetPath.endsWith('/finance')) ||
+        (ctx.packageId === 'hr_pos_branches' && (targetPath.endsWith('/team') || targetPath.endsWith('/pos')));
+
+      if (isSameAsCurrent) {
+        return {
+          id: `a_f_same_${Date.now()}`,
+          role: 'assistant',
+          text:
+            `أنت أصلاً في المكان الصح بالظبط! ☀️ **${ctx.titleAr}** هي اللي بتعملك ده:\n${rec.reasonAr}\n\n` +
+            `تقدر تجرب المعاينة التفاعلية اللي قدامك على الصفحة دلوقتي، ولما تعجبك دوس على زر التفعيل وهتلاقيها جاهزة جوه حسابك فوراً!`,
+          extraLinks: [{ label: `${ctx.ctaLabelAr} 🚀`, action: 'signup_current' }],
+        };
+      }
+
+      return {
+        id: `a_f_rec_${Date.now()}`,
+        role: 'assistant',
+        text:
+          `آه يا فندم، الكلام ده ممتاز! يبقى أنت هتستفيد جداً من **${rec.titleAr}** ☀️\n` +
+          `${rec.reasonAr}\n\n` +
+          `ودي تقدر تشوف صفحتها المخصصة دلوقتي، أو تشترك في **${ctx.shortLabelAr}** وتضيفها معاها جوه حسابك عادي جداً!`,
+        extraLinks: [
+          { label: `افتح صفحة ${rec.titleAr} 👀`, path: targetPath },
+          { label: `سجّل وفعّل ${ctx.shortLabelAr} 🚀`, action: 'signup_current' },
+        ],
+      };
+    }
+  }
+
+  return null;
+}
+
 export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
   activeFilter,
   onApplyFilter,
   onNavigateAction,
   isPreview = false,
+  funnelContext,
+  onNavigateFunnelPath,
+  onStartCurrentFunnelSignup,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [showGreetingBubble, setShowGreetingBubble] = useState(true);
   const [orbitNonce, setOrbitNonce] = useState(0);
-  const [visitorRole, setVisitorRole] = useState<LandingVisitorRole | undefined>(undefined);
+  const [visitorRole, setVisitorRole] = useState<LandingVisitorRole | undefined>(
+    funnelContext?.role
+  );
   const [awaitingSuggestionFor, setAwaitingSuggestionFor] = useState<string | null>(null);
   const [inputVal, setInputVal] = useState('');
   const [messages, setMessages] = useState<LandingChatMessage[]>(() => {
+    if (funnelContext) {
+      return [buildFunnelInitialMessage(funnelContext)];
+    }
     const w = buildLandingWelcomeReply();
     return [{ id: 'land_w0', role: 'assistant', text: w.text, options: w.options }];
   });
 
   const endRef = useRef<HTMLDivElement>(null);
 
+  // Reset Shamousa welcome greeting whenever the visitor switches to a different funnel landing page
+  useEffect(() => {
+    if (!funnelContext) return;
+    setVisitorRole(funnelContext.role);
+    setMessages([buildFunnelInitialMessage(funnelContext)]);
+    setShowGreetingBubble(true);
+  }, [funnelContext?.key]);
+
   useEffect(() => {
     if (isPreview) return;
-    // حركة ترحيبية لطيفة مرة واحدة عند دخول صفحة الهبوط عشان الزائر يلاحظ شموسة بشخصيتها الحقيقية
     try {
-      const doneKey = 'shamousa_landing_intro_orbit_v1';
+      const doneKey = funnelContext
+        ? `shamousa_funnel_orbit_${funnelContext.key}`
+        : 'shamousa_landing_intro_orbit_v1';
       if (!sessionStorage.getItem(doneKey)) {
         const t = window.setTimeout(() => {
           sessionStorage.setItem(doneKey, '1');
@@ -83,7 +293,7 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
         return () => window.clearTimeout(t);
       }
     } catch {}
-  }, [isPreview]);
+  }, [isPreview, funnelContext?.key]);
 
   useEffect(() => {
     if (isOpen) {
@@ -101,11 +311,9 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
       body: JSON.stringify({
         originalQuestion,
         suggestionText,
-        visitorRole: visitorRole || 'visitor',
+        visitorRole: visitorRole || funnelContext?.role || 'visitor',
       }),
-    }).catch(() => {
-      // محفوظ محلياً ويعمل أوفلاين 100%
-    });
+    }).catch(() => {});
   };
 
   const applyFilterAndScroll = (filter: LandingSectionFilter) => {
@@ -119,6 +327,81 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
 
   const handleOptionClick = (opt: LandingShamousaOption) => {
     playButtonClickSound();
+
+    // Funnel-specific quick buttons
+    if (funnelContext && opt.action === 'ask_topic' && opt.payload?.startsWith('__funnel_')) {
+      const code = opt.payload;
+      if (code === '__funnel_inside__') {
+        const bullets = funnelContext.highlightsAr.slice(0, 5).map((h) => `• ${h}`).join('\n');
+        setMessages((prev) => [
+          ...prev,
+          { id: `u_${Date.now()}`, role: 'user', text: opt.label },
+          {
+            id: `a_${Date.now() + 1}`,
+            role: 'assistant',
+            text: `تعالى أقولك ببساطة إيه اللي هتلاقيه جوه **${funnelContext.titleAr}** ☀️:\n\n${bullets}\n\nيعني باختصار: ${funnelContext.subheadlineAr}`,
+            options: [
+              { id: 'f_fit_a', label: 'هل مناسبة ليا كبداية؟ 🎯', action: 'ask_topic', payload: '__funnel_fit__' },
+              { id: 'f_start_a', label: 'إزاي أبدأ فيها؟ 🚀', action: 'ask_topic', payload: '__funnel_start__' },
+            ],
+            extraLinks: [{ label: `${funnelContext.ctaLabelAr} ✨`, action: 'signup_current' }],
+          },
+        ]);
+        return;
+      }
+      if (code === '__funnel_fit__') {
+        const custom = buildFunnelCustomReply('هل مناسبة ليا كبداية', funnelContext);
+        if (custom) {
+          setMessages((prev) => [
+            ...prev,
+            { id: `u_${Date.now()}`, role: 'user', text: opt.label },
+            custom,
+          ]);
+        }
+        return;
+      }
+      if (code === '__funnel_start__') {
+        setMessages((prev) => [
+          ...prev,
+          { id: `u_${Date.now()}`, role: 'user', text: opt.label },
+          {
+            id: `a_${Date.now() + 1}`,
+            role: 'assistant',
+            text:
+              `الموضوع أسهل مما تتخيل في 3 خطوات بس ☀️:\n` +
+              `1️⃣ بتدوس على زر **«${funnelContext.ctaLabelAr}»** وتعمل حسابك المجاني في دقيقة.\n` +
+              `2️⃣ المنظومة بتجهزلك **${funnelContext.shortLabelAr}** مفتوحة على حسابك تلقائياً.\n` +
+              `3️⃣ بتلاقيني أنا **شموسة** مستنياك جوه أمشي معاك خطوة بخطوة في أول 3 دقائق وتكسب نقط هدية في محفظتك!`,
+            extraLinks: [{ label: `${funnelContext.ctaLabelAr} 🚀`, action: 'signup_current' }],
+          },
+        ]);
+        return;
+      }
+      if (code === '__funnel_platform__') {
+        const prefix = funnelContext.role === 'supplier' ? '/go/supplier' : '/go/artisan';
+        setMessages((prev) => [
+          ...prev,
+          { id: `u_${Date.now()}`, role: 'user', text: opt.label },
+          {
+            id: `a_${Date.now() + 1}`,
+            role: 'assistant',
+            text:
+              `منظومة **الشمساوية** مقسمة لباقات مرنة عشان تختار اللي يناسب شغلك بس ☀️:\n` +
+              `• **المتجر العالمي (74 سمة)** عشان تبيع أونلاين بمتجر خاص بيك.\n` +
+              `• **حاسبة التسعير والتكاليف** عشان تسعّر صح ومتخسرش.\n` +
+              `• **المخازن والخزائن والمالية** عشان تنظم خاماتك وأرباحك.\n` +
+              `• **صقر وشموسة** للذكاء الاصطناعي وتصميم البوستات.\n\n` +
+              `اكتبلي بس أنت محتاج إيه في شغلك وأنا أرشحلك أنسب باقة!`,
+            extraLinks: [
+              { label: 'باقة المتجر (74 سمة) 🏪', path: `${prefix}/store` },
+              { label: 'حاسبة التسعير المجانية 🧮', path: '/free-calculator' },
+              { label: 'استوديو صقر للبوستات 🦅', path: '/go/falcon' },
+            ],
+          },
+        ]);
+        return;
+      }
+    }
 
     if (opt.action === 'navigate' && opt.payload) {
       onNavigateAction(opt.payload as LandingSectionFilter['recommendedCtaAction']);
@@ -134,8 +417,12 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
         {
           id: `a_${Date.now() + 1}`,
           role: 'assistant',
-          text: 'تمام يا فندم ☀️ رجّعتلك صفحة الهبوط كاملة! تحب تسألني عن أي جزء تاني في المنظومة؟',
-          options: buildLandingWelcomeReply().options,
+          text: funnelContext
+            ? `تحت أمرك يا فندم ☀️ اسألني أي سؤال عن **${funnelContext.shortLabelAr}** أو أي جزء تاني في منظومة الشمساوية!`
+            : 'تمام يا فندم ☀️ رجّعتلك صفحة الهبوط كاملة! تحب تسألني عن أي جزء تاني في المنظومة؟',
+          options: funnelContext
+            ? buildFunnelInitialMessage(funnelContext).options
+            : buildLandingWelcomeReply().options,
         },
       ]);
       return;
@@ -145,7 +432,7 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
       const r = opt.payload as LandingVisitorRole;
       setVisitorRole(r);
       const reply = handleLandingRoleSelected(r);
-      if (reply.filterToApply) applyFilterAndScroll(reply.filterToApply);
+      if (!funnelContext && reply.filterToApply) applyFilterAndScroll(reply.filterToApply);
       setMessages((prev) => [
         ...prev,
         { id: `u_${Date.now()}`, role: 'user', text: opt.label },
@@ -158,7 +445,7 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
       const [r, lvl] = opt.payload.split('|') as [LandingVisitorRole, LandingVisitorLevel];
       setVisitorRole(r);
       const reply = handleLandingLevelSelected(r, lvl);
-      if (reply.filterToApply) applyFilterAndScroll(reply.filterToApply);
+      if (!funnelContext && reply.filterToApply) applyFilterAndScroll(reply.filterToApply);
       setMessages((prev) => [
         ...prev,
         { id: `u_${Date.now()}`, role: 'user', text: opt.label },
@@ -177,12 +464,18 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
           {
             id: `a_${Date.now() + 1}`,
             role: 'assistant',
-            text: `${topic.answerAr}\n\nتحب أفلترلك الشاشة على القسم ده دلوقتي؟`,
-            options: [
-              { id: `af_${topic.id}`, label: 'اعرضلي القسم ده على الشاشة 👀', action: 'apply_filter', payload: topic.id },
-              { id: `nav_${topic.id}`, label: topic.ctaLabelAr, action: 'navigate', payload: topic.ctaAction },
-              { id: `all_${topic.id}`, label: 'عرض الصفحة كاملة ☀️', action: 'clear_filter' },
-            ],
+            text: funnelContext
+              ? `${topic.answerAr}\n\nلو حابب تبدأ دلوقتي، تقدر تسجّل وتفعّل **${funnelContext.shortLabelAr}** أو أي باقة تحبها مجاناً!`
+              : `${topic.answerAr}\n\nتحب أفلترلك الشاشة على القسم ده دلوقتي؟`,
+            options: funnelContext
+              ? [
+                  { id: `nav_${topic.id}`, label: topic.ctaLabelAr, action: 'navigate', payload: topic.ctaAction },
+                ]
+              : [
+                  { id: `af_${topic.id}`, label: 'اعرضلي القسم ده على الشاشة 👀', action: 'apply_filter', payload: topic.id },
+                  { id: `nav_${topic.id}`, label: topic.ctaLabelAr, action: 'navigate', payload: topic.ctaAction },
+                  { id: `all_${topic.id}`, label: 'عرض الصفحة كاملة ☀️', action: 'clear_filter' },
+                ],
           },
         ]);
       }
@@ -192,15 +485,17 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
     if (opt.action === 'apply_filter' && opt.payload) {
       const topic = getLandingTopicById(opt.payload);
       if (topic) {
-        applyFilterAndScroll({
-          id: `topic_${topic.id}`,
-          role: visitorRole,
-          labelAr: `تركيز الصفحة على: ${topic.titleAr}`,
-          scrollToSectionId: topic.scrollToSectionId,
-          visibleSectionIds: topic.visibleSectionIds,
-          recommendedCtaAction: topic.ctaAction,
-          recommendedCtaLabelAr: topic.ctaLabelAr,
-        });
+        if (!funnelContext) {
+          applyFilterAndScroll({
+            id: `topic_${topic.id}`,
+            role: visitorRole,
+            labelAr: `تركيز الصفحة على: ${topic.titleAr}`,
+            scrollToSectionId: topic.scrollToSectionId,
+            visibleSectionIds: topic.visibleSectionIds,
+            recommendedCtaAction: topic.ctaAction,
+            recommendedCtaLabelAr: topic.ctaLabelAr,
+          });
+        }
         setMessages((prev) => [
           ...prev,
           { id: `u_${Date.now()}`, role: 'user', text: opt.label },
@@ -242,10 +537,23 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
     setInputVal('');
     playButtonClickSound();
 
+    // First check funnel-aware recommendation engine if on a dedicated package landing page
+    if (funnelContext && !awaitingSuggestionFor) {
+      const customFunnelMsg = buildFunnelCustomReply(trimmed, funnelContext);
+      if (customFunnelMsg) {
+        setMessages((prev) => [
+          ...prev,
+          { id: `u_${Date.now()}`, role: 'user', text: trimmed },
+          customFunnelMsg,
+        ]);
+        return;
+      }
+    }
+
     const reply = processLandingShamousaMessage({
       rawQuery: trimmed,
       awaitingSuggestionFor,
-      visitorRole,
+      visitorRole: visitorRole || funnelContext?.role,
     });
 
     if (reply.capturedSuggestionText) {
@@ -261,13 +569,25 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
       setAwaitingSuggestionFor(null);
     }
 
-    if (reply.clearFilter) onApplyFilter(null);
-    else if (reply.filterToApply) applyFilterAndScroll(reply.filterToApply);
+    if (!funnelContext) {
+      if (reply.clearFilter) onApplyFilter(null);
+      else if (reply.filterToApply) applyFilterAndScroll(reply.filterToApply);
+    }
 
     setMessages((prev) => [
       ...prev,
       { id: `u_${Date.now()}`, role: 'user', text: trimmed },
-      { id: `a_${Date.now() + 1}`, role: 'assistant', text: reply.text, options: reply.options },
+      {
+        id: `a_${Date.now() + 1}`,
+        role: 'assistant',
+        text: reply.text,
+        options: funnelContext
+          ? reply.options.filter((o) => o.action !== 'apply_filter')
+          : reply.options,
+        extraLinks: funnelContext
+          ? [{ label: `${funnelContext.ctaLabelAr} 🚀`, action: 'signup_current' }]
+          : undefined,
+      },
     ]);
   };
 
@@ -276,7 +596,7 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
       {/* First-Minute Welcome Speech Bubble above Shamousa (Dismissible) */}
       {!isOpen && showGreetingBubble && (
         <div
-          className="fixed bottom-24 left-4 z-[94] max-w-[265px] rounded-2xl border border-[#EA580C]/40 bg-white/95 dark:bg-[#0D162E]/95 backdrop-blur-md shadow-xl p-3 text-right"
+          className="fixed bottom-24 left-4 z-[94] max-w-[270px] rounded-2xl border border-[#EA580C]/40 bg-white/95 dark:bg-[#0D162E]/95 backdrop-blur-md shadow-xl p-3 text-right"
           dir="rtl"
         >
           <button
@@ -291,7 +611,9 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
             أهلاً بيك! أنا <span className="text-[#EA580C] dark:text-[#FBBF24]">شموسة</span> ☀️
           </p>
           <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1] mt-1 leading-snug">
-            اسألني في أي حاجة عن التكاليف أو التسويق أو سوق الشمساوية أو الموردين — سريعة وذكية، شغالة معاك أونلاين وأوفلاين بخصوصية تامة!
+            {funnelContext
+              ? `محتار لو «${funnelContext.shortLabelAr}» مناسبة لشغلك ولا محتاج باقة تانية؟ اسألني وهقولك الأنسب ليك بالظبط!`
+              : 'اسألني في أي حاجة عن التكاليف أو التسويق أو سوق الشمساوية أو الموردين — سريعة وذكية، شغالة معاك أونلاين وأوفلاين بخصوصية تامة!'}
           </p>
           <button
             type="button"
@@ -345,12 +667,14 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
                     شموسة
                   </h3>
                   <p className="text-[10px] text-slate-300 truncate">
-                    مرشدة الشمساوية · خصوصية تامة · أونلاين وأوفلاين
+                    {funnelContext
+                      ? `مرشدتك لـ ${funnelContext.shortLabelAr} وباقي المنظومة`
+                      : 'مرشدة الشمساوية · خصوصية تامة · أونلاين وأوفلاين'}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                {activeFilter && (
+                {activeFilter && !funnelContext && (
                   <button
                     type="button"
                     onClick={() => onApplyFilter(null)}
@@ -395,9 +719,9 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
                     </div>
                   </div>
 
-                  {m.options && m.options.length > 0 && (
+                  {((m.options && m.options.length > 0) || (m.extraLinks && m.extraLinks.length > 0)) && (
                     <div className="flex flex-wrap gap-1.5 max-w-[95%]">
-                      {m.options.map((opt) => (
+                      {m.options?.map((opt) => (
                         <button
                           key={opt.id}
                           type="button"
@@ -409,6 +733,34 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
                           }`}
                         >
                           {opt.label}
+                        </button>
+                      ))}
+                      {m.extraLinks?.map((lnk, idx) => (
+                        <button
+                          key={`xl_${idx}`}
+                          type="button"
+                          onClick={() => {
+                            playButtonClickSound();
+                            if (lnk.action === 'signup_current') {
+                              if (onStartCurrentFunnelSignup) onStartCurrentFunnelSignup();
+                              else
+                                onNavigateAction(
+                                  funnelContext?.role === 'supplier'
+                                    ? 'register_supplier'
+                                    : 'register_artisan'
+                                );
+                            } else if (lnk.path && onNavigateFunnelPath) {
+                              setIsOpen(false);
+                              onNavigateFunnelPath(lnk.path);
+                            }
+                          }}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${
+                            lnk.action === 'signup_current'
+                              ? 'bg-[#EA580C] hover:bg-[#C2410C] text-white shadow-xs'
+                              : 'bg-[#0C1427] dark:bg-amber-400/20 text-white dark:text-amber-300 border border-[#0C1427] dark:border-amber-400/40 hover:opacity-90'
+                          }`}
+                        >
+                          {lnk.label}
                         </button>
                       ))}
                     </div>
@@ -429,6 +781,8 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
                 placeholder={
                   awaitingSuggestionFor
                     ? 'اكتب مقترحك وهبعته مباشرة للسوبر أدمن...'
+                    : funnelContext
+                    ? `اسأل شموسة عن ${funnelContext.shortLabelAr} أو أي باقة تانية...`
                     : 'اسأل شموسة: تكاليف، تسويق، أسواق، خامات، باقات...'
                 }
                 className="flex-1 px-3 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#243968] bg-[#FAF7F0] dark:bg-[#0A1124] text-xs text-[#0C1427] dark:text-[#F7F3EA] focus:outline-none focus:border-[#EA580C]"

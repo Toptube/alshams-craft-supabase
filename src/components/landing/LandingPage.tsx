@@ -118,8 +118,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     setStoredPublicLocale(next);
   };
 
+  const isExactRootLandingPath =
+    typeof window === 'undefined'
+      ? true
+      : ((window.location.pathname || '/').replace(/\/+$/, '') || '/') === '/';
+
   const [isWelcomeGateOpen, setIsWelcomeGateOpen] = useState<boolean>(() => {
     if (isPreview) return false;
+    if (!isExactRootLandingPath) return false;
     try {
       return sessionStorage.getItem('alshams_welcome_gate_session_done') !== 'true';
     } catch {
@@ -1521,9 +1527,9 @@ ${
         }}
       />
 
-      {/* البوابة الترحيبية الافتتاحية (تفتح تلقائياً عند فتح الرابط الأساسي وتشغّل النشيد واحتفالية الهدايا والكونفيتي) */}
+      {/* البوابة الترحيبية الافتتاحية (تفتح تلقائياً فقط على الرابط الأساسي / ولا تظهر أبداً على أي رابط فرعي) */}
       <AlShamsWelcomeGate
-        isOpen={isWelcomeGateOpen}
+        isOpen={isWelcomeGateOpen && isExactRootLandingPath}
         isEn={isEn}
         onEnter={() => {
           try {

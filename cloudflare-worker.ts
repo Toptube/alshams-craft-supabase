@@ -2290,9 +2290,21 @@ async function serveEdgeAssetWithFreshnessAndOg(
     return Response.redirect(`${url.origin}/market`, 302);
   }
 
-  const assetRes = await env.ASSETS.fetch(request);
+  let assetRes = await env.ASSETS.fetch(request);
   const pathname = url.pathname.toLowerCase();
-  const contentType = (assetRes.headers.get('Content-Type') || '').toLowerCase();
+  let contentType = (assetRes.headers.get('Content-Type') || '').toLowerCase();
+
+  // Belt-and-suspenders SPA fallback: if an extensionless route (/go/*, /free-calculator, /market, /store/*, etc.)
+  // ever returned 404 or non-HTML, explicitly serve /index.html so client-side routing + dynamic OG always work.
+  const looksLikeStaticAsset = /\.[a-z0-9]{2,8}$/i.test(pathname) && !pathname.endsWith('.html');
+  if (!looksLikeStaticAsset && (assetRes.status === 404 || !contentType.includes('text/html'))) {
+    const indexReq = new Request(`${url.origin}/index.html`, { method: 'GET' });
+    const indexRes = await env.ASSETS.fetch(indexReq);
+    if (indexRes && indexRes.ok) {
+      assetRes = indexRes;
+      contentType = (assetRes.headers.get('Content-Type') || 'text/html; charset=utf-8').toLowerCase();
+    }
+  }
 
   // Never let browser or edge CDN cache Service Worker or Manifest across deploys
   if (

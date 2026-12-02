@@ -2485,6 +2485,13 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  // Helper for navigating cleanly to any funnel / market / calculator path without full reload
+  const openFunnelPathCleanly = (targetPath: string) => {
+    const clean = (targetPath || '/').startsWith('/') ? targetPath : `/${targetPath}`;
+    navigateCleanPath(clean);
+    setActiveRoute(parseAppRoute());
+  };
+
   // Render Free Public Interactive Pricing Calculator (/free-calculator)
   if (activeRoute.type === 'free_calculator') {
     return (
@@ -2506,6 +2513,19 @@ export const App: React.FC = () => {
             navigateCleanPath(role === 'supplier' ? '/signup/supplier' : '/signup');
             setActiveRoute({ type: 'app' });
           }}
+          onOpenLogin={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthGatewayMode('login');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/login');
+            setActiveRoute({ type: 'app' });
+          }}
           onGoHome={() => {
             navigateCleanPath('/');
             setActiveRoute({ type: 'app' });
@@ -2515,6 +2535,11 @@ export const App: React.FC = () => {
             navigateCleanPath('/market');
             setActiveRoute({ type: 'market' });
           }}
+          onOpenSuppliersMarket={() => {
+            navigateCleanPath('/suppliers-market');
+            setActiveRoute({ type: 'suppliers_market' });
+          }}
+          onOpenFunnelPath={openFunnelPathCleanly}
         />
       </Suspense>
     );
@@ -2552,6 +2577,19 @@ export const App: React.FC = () => {
               navigateCleanPath(role === 'supplier' ? '/signup/supplier' : '/signup');
               setActiveRoute({ type: 'app' });
             }}
+            onOpenLogin={() => {
+              if (profile) {
+                navigateCleanPath('/');
+                setActiveRoute({ type: 'app' });
+                setActiveView('home');
+                return;
+              }
+              setAuthGatewayMode('login');
+              setPortalAuthSlug(undefined);
+              setShowAuthGateway(true);
+              navigateCleanPath('/login');
+              setActiveRoute({ type: 'app' });
+            }}
             onOpenFreeCalculator={() => {
               navigateCleanPath('/free-calculator');
               setActiveRoute({ type: 'free_calculator' });
@@ -2564,6 +2602,7 @@ export const App: React.FC = () => {
               navigateCleanPath('/suppliers-market');
               setActiveRoute({ type: 'suppliers_market' });
             }}
+            onOpenFunnelPath={openFunnelPathCleanly}
             onGoHome={() => {
               navigateCleanPath('/');
               setActiveRoute({ type: 'app' });

@@ -5,11 +5,9 @@ import {
   Check,
   Copy,
   Layers,
-  Moon,
   Plus,
   Share2,
   Sparkles,
-  Sun,
   Trash2,
 } from 'lucide-react';
 import {
@@ -21,6 +19,8 @@ import {
   STANDALONE_FUNNELS_CATALOG,
 } from '../../data/packageFunnels';
 import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
+import { SharedLandingTopBar, useSharedLandingTheme } from './SharedLandingTopBar';
+import { ShamousaFunnelContext, ShamousaLandingWidget } from './ShamousaLandingWidget';
 
 interface MaterialRow {
   id: string;
@@ -32,8 +32,11 @@ interface FreePublicPricingCalculatorPageProps {
   isDarkMode?: boolean;
   onToggleTheme?: () => void;
   onStartSignupWithIntent: (role: 'artisan' | 'supplier') => void;
+  onOpenLogin: () => void;
   onGoHome: () => void;
   onOpenMarket: () => void;
+  onOpenSuppliersMarket: () => void;
+  onOpenFunnelPath: (path: string) => void;
 }
 
 const CRAFT_PRESETS: Array<{
@@ -105,15 +108,34 @@ const CRAFT_PRESETS: Array<{
 ];
 
 export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculatorPageProps> = ({
-  isDarkMode,
+  isDarkMode = false,
   onToggleTheme,
   onStartSignupWithIntent,
+  onOpenLogin,
   onGoHome,
   onOpenMarket,
+  onOpenSuppliersMarket,
+  onOpenFunnelPath,
 }) => {
   const funnel = useMemo(
     () => resolveFunnelWithAdminOverride(STANDALONE_FUNNELS_CATALOG.free_calculator),
     []
+  );
+  const { theme, bodyFont, isEn } = useSharedLandingTheme(isDarkMode);
+  const shamousaContext: ShamousaFunnelContext = useMemo(
+    () => ({
+      key: funnel.key,
+      titleAr: funnel.titleAr,
+      shortLabelAr: funnel.shortLabelAr,
+      role: 'artisan',
+      packageId: 'production_pricing',
+      ctaLabelAr: funnel.ctaLabelAr,
+      subheadlineAr: funnel.subheadlineAr,
+      highlightsAr: funnel.highlightsAr,
+      storyAr: funnel.storyAr,
+      problemPointsAr: funnel.problemPointsAr,
+    }),
+    [funnel]
   );
 
   const [productName, setProductName] = useState('معلقة مكرمية حائط مقاس وسط');
@@ -275,85 +297,59 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
   return (
     <div
       dir="rtl"
-      className="min-h-screen bg-[#FAF7F0] dark:bg-[#070D1D] text-[#0C1427] dark:text-[#F7F3EA] transition-colors"
+      style={{
+        backgroundColor: theme.pageBg,
+        color: theme.inkColor,
+        fontFamily: bodyFont,
+      }}
+      className="min-h-screen transition-colors"
     >
-      {/* Top Minimal Header */}
-      <header className="sticky top-0 z-30 bg-[#FAF7F0]/90 dark:bg-[#070D1D]/90 backdrop-blur-md border-b border-[#E5DEC9] dark:border-[#1B2B4E]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onGoHome}
-              className="flex items-center gap-2.5 text-right cursor-pointer group"
-            >
-              <img
-                src="/alshams_falcon_emblem.png"
-                alt="منظومة الشمساوية"
-                className="w-9 h-9 rounded-xl object-contain bg-[#0C1427] p-1 border border-[#D4CCBC] dark:border-[#22355E]"
-              />
-              <div className="min-w-0">
-                <span className="block text-sm font-black tracking-tight text-[#0C1427] dark:text-[#F7F3EA] group-hover:text-[#EA580C] transition">
-                  منظومة الشمساوية
-                </span>
-                <span className="block text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8]">
-                  حاسبة التسعير المجانية التفاعلية
-                </span>
-              </div>
-            </button>
-          </div>
+      {/* Unified Shared Top Navigation Bar (Identical to Main Landing Page) */}
+      <SharedLandingTopBar
+        theme={theme}
+        isEn={isEn}
+        mode="funnel"
+        activeNavKey="calculator"
+        onGoHome={onGoHome}
+        onOpenLogin={onOpenLogin}
+        onOpenRegister={handleSaveAndSignup}
+        onOpenRegisterSupplier={() => onStartSignupWithIntent('supplier')}
+        onOpenMarketplace={onOpenMarket}
+        onOpenSuppliersMarket={onOpenSuppliersMarket}
+        onToggleTheme={onToggleTheme}
+      />
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyShareLink}
-              className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                copiedLink
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C]'
-              }`}
-            >
-              {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{copiedLink ? 'تم النسخ' : 'نسخ رابط الحاسبة'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleNativeShare}
-              className="p-2 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C] transition cursor-pointer"
-              title="مشاركة الحاسبة"
-              aria-label="مشاركة الحاسبة"
-            >
-              <Share2 className="w-4 h-4" />
-            </button>
-
-            {onToggleTheme && (
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                className="p-2 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-[#475569] dark:text-[#CBD5E1] cursor-pointer"
-                aria-label="تبديل الوضع"
-              >
-                {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onGoHome}
-              className="px-3.5 py-2 rounded-xl bg-[#0C1427] dark:bg-[#F59E0B] text-white dark:text-[#0C1427] text-xs font-black hover:opacity-95 transition cursor-pointer whitespace-nowrap"
-            >
-              دخول المنظومة
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8 pb-24">
         {/* Editorial Hero Header */}
         <section className="space-y-4 max-w-3xl">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#C2410C] dark:text-[#FBBF24]">
-            <Calculator className="w-4 h-4" />
-            <span>أداة مجانية 100% بدون تسجيل دخول · من منظومة الشمساوية</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#C2410C] dark:text-[#FBBF24]">
+              <Calculator className="w-4 h-4" />
+              <span>أداة مجانية 100% بدون تسجيل دخول · من منظومة الشمساوية</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleCopyShareLink}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  copiedLink
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C]'
+                }`}
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedLink ? 'تم النسخ' : 'نسخ رابط الحاسبة'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleNativeShare}
+                className="p-1.5 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C] transition cursor-pointer"
+                title="مشاركة الحاسبة"
+                aria-label="مشاركة الحاسبة"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           <h1 className="text-2xl sm:text-4xl font-black leading-tight text-[#0C1427] dark:text-[#F7F3EA]">
             {funnel.headlineAr}
@@ -739,6 +735,22 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
           </aside>
         </div>
       </main>
+
+      {/* Context-Aware Floating Shamousa Chatbot */}
+      <ShamousaLandingWidget
+        activeFilter={null}
+        onApplyFilter={() => {}}
+        onNavigateAction={(action) => {
+          if (action === 'register_supplier') onStartSignupWithIntent('supplier');
+          else if (action === 'open_marketplace') onOpenMarket();
+          else if (action === 'open_suppliers_market') onOpenSuppliersMarket();
+          else if (action === 'open_login') onOpenLogin();
+          else handleSaveAndSignup();
+        }}
+        funnelContext={shamousaContext}
+        onNavigateFunnelPath={onOpenFunnelPath}
+        onStartCurrentFunnelSignup={handleSaveAndSignup}
+      />
     </div>
   );
 };

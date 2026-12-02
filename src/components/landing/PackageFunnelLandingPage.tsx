@@ -1,100 +1,201 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowLeft,
   ArrowRight,
+  Boxes,
   Calculator,
   Check,
   CheckCircle2,
   Copy,
   Layers,
   MessageCircle,
-  Moon,
   Palette,
   Play,
-  Send,
+  Plus,
+  ScanBarcode,
   Share2,
   Sparkles,
   Store,
-  Sun,
   Truck,
+  UserCheck,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import {
   buildPackageFunnelUrl,
   buildStandaloneFunnelUrl,
   captureReferralCodeFromCurrentUrl,
+  PACKAGE_FUNNELS_CATALOG,
   PackageFunnelDefinition,
   resolveFunnelWithAdminOverride,
   savePendingFunnelSignupIntent,
   StandaloneFunnelKey,
 } from '../../data/packageFunnels';
-import { getPublicAppOrigin } from '../../lib/runtimeConfig';
+import { WORLD_STOREFRONT_THEMES_LIST } from '../../lib/storefrontThemes';
 import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
+import { SharedLandingTopBar, useSharedLandingTheme } from './SharedLandingTopBar';
+import { ShamousaFunnelContext, ShamousaLandingWidget } from './ShamousaLandingWidget';
 
 interface PackageFunnelLandingPageProps {
   funnel: PackageFunnelDefinition;
   isDarkMode?: boolean;
   onToggleTheme?: () => void;
   onStartSignupWithIntent: (role: 'artisan' | 'supplier') => void;
+  onOpenLogin: () => void;
   onOpenFreeCalculator: () => void;
   onOpenMarket: () => void;
   onOpenSuppliersMarket: () => void;
+  onOpenFunnelPath: (path: string) => void;
   onGoHome: () => void;
 }
 
-const SHAMOUSA_PUBLIC_QA: Array<{ q: string; a: string }> = [
-  {
-    q: 'إيه هي منظومة الشمساوية وبتفيدني في إيه؟',
-    a: 'منظومة الشمساوية بتجمعلك كل أدوات ورشتك أو متجرك في مكان واحد: متجر إلكتروني بـ 74 سمة، حاسبة تسعير دقيقة، مخازن ومشتريات، حسابات وفواتير، ومساعدين ذكيين (أنا شموسة وأخويا صقر). ومش مجبر تاخد كل حاجة — بتفصّل اشتراكك على قد احتياجك بس!',
-  },
-  {
-    q: 'هل الاشتراك مجاني ولا بفلوس؟',
-    a: 'الباقة الأساسية التأسيسية مجانية للأبد، وكل باقات المنظومة الإضافية مفتوحة حالياً مجاناً لفترة الإطلاق! وكمان عندك «محفظة الباقات» بتكسب فيها نقاط حقيقية من مسار الترحيب في 3 دقائق ومن دعوة أصحابك، تغطي بيها اشتراكاتك لاحقاً.',
-  },
-  {
-    q: 'إزاي أعمل متجر إلكتروني لمنتجاتي بسرعة؟',
-    a: 'بتدخل بباقة المتجر العالمي، تختار سمة من 74 سمة جاهزة، ترفع أول قطعة بصورتها وسعرها — وبيطلعلك رابط مباشر لمتجرك ورابط لكل منتج بيظهر بصورته وسعره لما تبعته على واتساب أو فيسبوك!',
-  },
-  {
-    q: 'إيه الفرق بين شموسة وصقر؟',
-    a: 'أنا «شموسة» مديرة أعمالك اليومية: بشرحلك كل خطوة وبوجهك جوه الباقات اللي أنت مشترك فيها بس. أما «صقر الشمساوية» فهو المستشار الهندسي والتسويقي اللي بيحلل صور القطع ويصمملك بوستات إعلانية جاهزة بـ QR متجرك بضغطة واحدة!',
-  },
+const SHOWCASE_CRAFT_IMAGES = [
+  { src: '/assets/theme-previews/ceramic-vase.jpg', label: 'فازة خزف مرسومة باليد', price: 380, craft: 'فخار وخزف' },
+  { src: '/assets/theme-previews/leather-satchel.jpg', label: 'حقيبة جلد طبيعي هاند ميد', price: 950, craft: 'جلد طبيعي' },
+  { src: '/assets/theme-previews/brass-lantern.jpg', label: 'فانوس نحاس مشغول يدوياً', price: 620, craft: 'نحاس وأركت' },
+  { src: '/assets/theme-previews/woven-textile.jpg', label: 'نسيج ومكرمية قطن طبيعي', price: 440, craft: 'مكرمية ونسيج' },
+  { src: '/assets/theme-previews/silver-jewelry.jpg', label: 'خاتم فضة إسترليني يدوي', price: 540, craft: 'حلي وفضة' },
+  { src: '/assets/theme-previews/hero-ceramic.jpg', label: 'طقم تقديم خزف فني', price: 780, craft: 'خزف وديكور' },
 ];
 
-const DEMO_THEMES = [
-  { name: 'أتيليه الترافرتين (فخار وخزف)', bg: '#F5EFE6', fg: '#1F1B16', accent: '#B45309' },
-  { name: 'بوتيك الجلود الفاخرة', bg: '#161210', fg: '#F8F4EE', accent: '#D97706' },
-  { name: 'معرض المكرمية الهادئ', bg: '#FAF8F5', fg: '#1E293B', accent: '#059669' },
-  { name: 'جاليري الإكسسوارات الملكي', bg: '#0C1427', fg: '#F7F3EA', accent: '#FBBF24' },
-];
+const PACKAGE_STEP_WALKTHROUGHS: Record<
+  string,
+  Array<{ title: string; desc: string }>
+> = {
+  'artisan:core_free': [
+    { title: 'اعمل صفحتك الشخصية في دقيقة', desc: 'اكتب نبذتك واختار حرفتك ومستواك عشان العملاء والورش يتعرفوا عليك.' },
+    { title: 'ارفع صور لأحلى شغلك في معرضك', desc: 'أضف نماذج من قطعك أو دروسك وشارك رابط صفحتك الشخصية فوراً.' },
+    { title: 'ادخل عيلة الشمساوية وابدأ مسار الترحيب', desc: 'اتواصل مع آلاف الفنانين والموردين واكسب نقط هدية في محفظة باقاتك.' },
+  ],
+  'supplier:core_free': [
+    { title: 'أنشئ ملف محلك التجاري مجاناً', desc: 'سجّل اسم المحل والمحافظة وتخصص الخامات اللي بتوفرها للورش.' },
+    { title: 'اعرض نبذتك وصور خاماتك الأساسية', desc: 'خلي الحرفيين يعرفوا مكانك وطرق التواصل والشحن عندك بوضوح.' },
+    { title: 'انضم لعيلة الشمساوية وسوق الموردين', desc: 'تواصل مباشرة مع أصحاب الورش وافتح باقات إضافية وقت ما تحب.' },
+  ],
+  'artisan:storefront_catalog': [
+    { title: 'اختار شكل متجرك من 74 سمة عالمية', desc: 'جرّب السمات قدامك وبدّل بينها بضغطة واحدة لحد ما تلاقي الستايل اللي يشبه شغلك.' },
+    { title: 'ارفع منتجاتك بأسعارها وصورها', desc: 'كل منتج بيطلعله رابط مباشر بصورته وسعره وكود QR جاهز للمشاركة.' },
+    { title: 'فعّل البانر وكوبونات الخصم واستقبل طلباتك', desc: 'ابعت رابط متجرك للعملاء على واتساب وتابع كل طلب ومنتجاتك الأكثر مشاهدة.' },
+  ],
+  'supplier:storefront_catalog': [
+    { title: 'جهّز متجر خاماتك بسمة تجارية شيك', desc: 'اختر من 74 سمة جاهزة واعرض أقسام خاماتك (خيط، جلد، ريزن، نحاس...) بترتيب واضح.' },
+    { title: 'ارفع الكتالوج بأسعار الجملة والقطاعي', desc: 'اعرض خاماتك في متجرك الخاص وتظهر تلقائياً في سوق الموردين قدام آلاف الورش.' },
+    { title: 'استقبل طلبات التوريد من الورش فوراً', desc: 'الورش بتطلب خاماتها من متجرك مباشرة وتوصلك الطلبات جاهزة للتنفيذ.' },
+  ],
+  'artisan:production_pricing': [
+    { title: 'اكتب خامات القطعة ونسبة الهدر', desc: 'الحاسبة بتحسبلك سعر كل جرام أو متر خامة + بدل الهالك والتغليف.' },
+    { title: 'أضف ساعات شغلك ومصاريف الورشة', desc: 'قدّر تعب إيدك صح عشان متشتغلش وتلاقي نفسك بتخسر بدون ما تحس.' },
+    { title: 'احفظ التسعيرة وانشرها لمتجرك بضغطة', desc: 'النظام يطلعلك سعر الجملة والقطاعي وصافي ربحك الصافي وينزله في الكتالوج.' },
+  ],
+  'supplier:production_pricing': [
+    { title: 'حدّد شرائح أسعار الجملة لكل خامة', desc: 'اضبط سعر القطعة، سعر الدستة، وسعر الكرتونة أو التوريد للورش الكبيرة.' },
+    { title: 'اربط الأسعار بتكلفة الشراء الحقيقية', desc: 'لما سعر الخامة يتغير، عدّل مرة واحدة وكل شرائحك تتحدّث بدون لخبطة.' },
+    { title: 'اعمل عروض أسعار سريعة للورش', desc: 'ابعت للورشة عرض سعر احترافي واضح بضغطة واحدة وزوّد مبيعات الجملة.' },
+  ],
+  'artisan:inventory_purchases': [
+    { title: 'سجّل خاماتك الحالية وحدّ الأمان', desc: 'اكتب عندك كام بكر أو كيلو أو متر، وحدّد الرقم اللي عايز تنبيه عنده.' },
+    { title: 'مع كل أمر شغل الخامة بتتخصم لوحدها', desc: 'مش هتحتاج تعدّ بإيدك تاني — الرصيد بيتحدّث تلقائياً بعد كل قطعة.' },
+    { title: 'استلم تنبيه قبل ما الخامة تخلص', desc: 'المنظومة تنبهك بدري وتقترحلك الموردين عشان شغلك ميعطلش أبداً.' },
+  ],
+  'supplier:inventory_purchases': [
+    { title: 'نظّم مخزنك بالوحدة الكبرى والصغرى', desc: 'مثلاً الكرتونة فيها 24 بكرة — بيع بالكرتونة أو بالبكرة والرصيد يتحسب بدقة.' },
+    { title: 'سجّل فواتير المشتريات والواردات', desc: 'اعرف متوسط تكلفة كل خامة ومين المورد اللي بتشتري منه بأحسن سعر.' },
+    { title: 'تابع النواقص وحركة المخزن لحظياً', desc: 'شوف الأصناف اللي قربت تخلص والأصناف الراكدة في شاشة واحدة.' },
+  ],
+  'artisan:finance_crm': [
+    { title: 'افصل خزن ورشتك عن جيبك الشخصي', desc: 'سجّل خزنة الكاش، خزنة إنستاباي، ومحفظة فودافون كاش كل واحدة لوحدها.' },
+    { title: 'سجّل مبيعاتك ومصروفات الورشة اليومية', desc: 'كهرباء، شحن، تغليف، إيجار — كله بيتسجل في ثواني.' },
+    { title: 'دوس «هلخصهالك» وشوف صافي ربحك الحقيقي', desc: 'تقرير عربي بسيط يقولك كسبت كام بالظبط ومين العملاء اللي عليهم باقي.' },
+  ],
+  'supplier:finance_crm': [
+    { title: 'سجّل حسابات الورش (كاش وآجل)', desc: 'اعرف كل ورشة سحبت خامات بكام، دفعت كام، وباقي عليها كام وميعاد الاستحقاق.' },
+    { title: 'تابع خزن الكاش والتحويلات البنكية', desc: 'راقب رصيدك الفعلي في كل قناة دفع بدون تداخل أو نسيان.' },
+    { title: 'اعرف صافي أرباح المحل في أي لحظة', desc: 'كشف حساب جاهز لكل ورشة وتقارير مالية واضحة في ثواني.' },
+  ],
+  'artisan:hr_pos_branches': [
+    { title: 'أضف الصنايعية والمساعدين في الورشة', desc: 'حدّد نظام كل واحد: يومية، راتب شهري، أو شغل بالقطعة.' },
+    { title: 'سجّل الحضور والسلف في ثانية', desc: 'أي سلفة أو خصم أو مكافأة بتتسجل فوراً على حساب الصنايعي.' },
+    { title: 'صفّي الأسبوع أو الشهر بضغطة واحدة', desc: 'كشف مستحقات واضح ومنصف للجميع بدون أي خلاف أو ورق ضايع.' },
+  ],
+  'supplier:hr_pos_branches': [
+    { title: 'افتح شاشة كاشير الباركود السريعة', desc: 'امسح الباركود أو اختار الخامات، والفاتورة تتجمع فوراً وتخصم من المخزن.' },
+    { title: 'اطبع الفاتورة أو ابعتها واتساب للعميل', desc: 'دعم كاش + إنستاباي + آجل على حساب الورشة في نفس الشاشة.' },
+    { title: 'قفّل الوردية وراقب كل الفروع من موبايلك', desc: 'شوف مبيعات كل كاشير وكل فرع وصلاحيات الموظفين لحظة بلحظة.' },
+  ],
+  'artisan:ai_assistants': [
+    { title: 'اختار منتجك وافتح «صمّم لي بوست» مع صقر', desc: 'اختار مقاس 1:1 لفيسبوك أو 9:16 لستوري، وصقر يجهزلك بوست شيك بـ QR متجرك.' },
+    { title: 'ارفع صورة قطعة وصقر يحللك تكلفتها', desc: 'تحليل ذكي للخامات وساعات العمل وسعر البيع المقترح في ثواني.' },
+    { title: 'اسأل شموسة في أي وقت جوه المنظومة', desc: 'بتساعدك تكتب وصف جذاب لمنتجك وتظبط تسويقك وأسئلتك اليومية.' },
+  ],
+  'supplier:ai_assistants': [
+    { title: 'صمّم بوستات عروض الخامات بضغطة', desc: 'صقر بيحول صور خاماتك لبوستات إعلانية جاهزة بأسعار الجملة ورابط متجرك.' },
+    { title: 'حلّل الأصناف الأكثر طلباً والنواقص', desc: 'اعرف إيه الخامات اللي الورش بتسأل عليها أكتر عشان تزود مبيعاتك.' },
+    { title: 'استعن بشموسة لتنظيم شغلك اليومي', desc: 'مرشدة ذكية معاك خطوة بخطوة في كل أدوات الموردين.' },
+  ],
+  'standalone:falcon': [
+    { title: 'اختار منتجك أو ارفع صورته لصقر', desc: 'سواء قطعة هاند ميد أو عرض خامات — صقر بيفهم شغلك فوراً.' },
+    { title: 'جهّز بوست إعلاني جاهز بـ QR متجرك', desc: 'بضغطة واحدة بتختار مقاس فيسبوك أو ستوري وتنزّله جاهز للنشر.' },
+    { title: 'استفيد من التحليل الهندسي والتسويقي', desc: 'نصائح تسعير وتسويق حقيقية تزوّد مبيعاتك وتوفر وقتك.' },
+  ],
+  'standalone:shamousa': [
+    { title: 'ابدأ مع شموسة في أول 3 دقائق', desc: 'بتمشي معاك خطوة بخطوة في مسار الترحيب وتكسبك نقط هدية في محفظتك.' },
+    { title: 'اسألها بالعامية المصرية في أي وقت', desc: 'عن التسعير، المتجر، التسويق، أو أي مشكلة فنية في حرفتك — أونلاين وأوفلاين!' },
+    { title: 'توجيه ذكي على قد باقاتك بالظبط', desc: 'مبتشتتكش أبداً — بتساعدك جوه الباقات اللي أنت شغال عليها وترشحلك الأنسب لما تحتاج.' },
+  ],
+};
 
 export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> = ({
   funnel: rawFunnel,
-  isDarkMode,
+  isDarkMode = false,
   onToggleTheme,
   onStartSignupWithIntent,
+  onOpenLogin,
   onOpenFreeCalculator,
   onOpenMarket,
   onOpenSuppliersMarket,
+  onOpenFunnelPath,
   onGoHome,
 }) => {
   const funnel = useMemo(() => resolveFunnelWithAdminOverride(rawFunnel), [rawFunnel]);
+  const { theme, headingFont, bodyFont, headingWeight, isEn, isRTL } =
+    useSharedLandingTheme(isDarkMode);
+  const DirectionalArrow = isRTL ? ArrowLeft : ArrowRight;
+
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Interactive previews states
+  // Curated 6 real storefront themes from WORLD_STOREFRONT_THEMES_LIST
+  const realDemoThemes = useMemo(() => {
+    const picked = WORLD_STOREFRONT_THEMES_LIST.slice(0, 6);
+    return picked;
+  }, []);
+
+  // Package-specific interactive preview states
   const [demoThemeIdx, setDemoThemeIdx] = useState(0);
-  const [miniMaterials, setMiniMaterials] = useState(140);
-  const [miniHours, setMiniHours] = useState(2);
-  const [falconTab, setFalconTab] = useState<'poster' | 'vision' | 'studio'>('poster');
-  const [shamousaMessages, setShamousaMessages] = useState<Array<{ from: 'shamousa' | 'user'; text: string }>>([
-    {
-      from: 'shamousa',
-      text: 'أهلاً بيك في منظومة الشمساوية! أنا شموسة مديرة أعمالك الذكية.. اسألني أي سؤال عن الباقات أو إزاي تبدأ ورشتك ومتجرك في دقيقتين.',
-    },
+  const [starterTab, setStarterTab] = useState<'profile' | 'portfolio' | 'family'>('profile');
+  const [miniMaterials, setMiniMaterials] = useState(145);
+  const [miniHours, setMiniHours] = useState(2.5);
+  const [miniMargin, setMiniMargin] = useState(45);
+  const [supplierQty, setSupplierQty] = useState(25);
+  const [rawStockCotton, setRawStockCotton] = useState(4);
+  const [warehouseCartons, setWarehouseCartons] = useState(12);
+  const [treasuryChannel, setTreasuryChannel] = useState<'all' | 'cash' | 'instapay' | 'wallet'>('all');
+  const [ledgerPaidDemo, setLedgerPaidDemo] = useState(false);
+  const [workerDays, setWorkerDays] = useState(6);
+  const [workerRate, setWorkerRate] = useState(250);
+  const [workerAdvance, setWorkerAdvance] = useState(300);
+  const [posItems, setPosItems] = useState<Array<{ id: string; name: string; price: number; qty: number }>>([
+    { id: 'sku1', name: 'بكرة خيط مكرمية 4 مم', price: 85, qty: 2 },
+    { id: 'sku2', name: 'طقم إكسسوار نحاس (10 قطع)', price: 110, qty: 1 },
   ]);
-  const [shamousaInput, setShamousaInput] = useState('');
+  const [falconTab, setFalconTab] = useState<'poster' | 'vision' | 'studio'>('poster');
+  const [falconRatio, setFalconRatio] = useState<'1:1' | '9:16'>('1:1');
+  const [shamousaScenario, setShamousaScenario] = useState<'onboarding' | 'pricing' | 'packages'>('onboarding');
 
   useEffect(() => {
     const refCode = captureReferralCodeFromCurrentUrl() || undefined;
     document.title = funnel.ogTitleAr;
+    window.scrollTo({ top: 0, behavior: 'auto' });
     trackAnalyticsEvent({
       targetType: 'funnel',
       targetKey: funnel.key,
@@ -143,8 +244,9 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
     void handleCopy();
   };
 
-  const handlePrimaryStart = () => {
+  const handleStartSignup = (overrideRole?: 'artisan' | 'supplier') => {
     const refCode = captureReferralCodeFromCurrentUrl() || undefined;
+    const role = overrideRole || funnel.role;
     trackAnalyticsEvent({
       targetType: 'funnel',
       targetKey: funnel.key,
@@ -153,533 +255,1360 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
       refCode,
     });
     savePendingFunnelSignupIntent({
-      role: funnel.role,
-      packageId: funnel.packageId || 'core_free',
-      aiChoices: funnel.aiChoices,
+      role,
+      packageId: funnel.packageId || 'ai_assistants',
       refCode,
       sourceFunnelKey: funnel.key,
     });
-    onStartSignupWithIntent(funnel.role);
+    onStartSignupWithIntent(role);
   };
 
-  const handleAskShamousa = (questionText: string) => {
-    const q = questionText.trim();
-    if (!q) return;
-    const match = SHAMOUSA_PUBLIC_QA.find(
-      (item) =>
-        item.q === q ||
-        q.includes('مجاني') && item.q.includes('مجاني') ||
-        q.includes('متجر') && item.q.includes('متجر') ||
-        (q.includes('صقر') || q.includes('شموسة')) && item.q.includes('صقر')
+  const shamousaFunnelContext: ShamousaFunnelContext = useMemo(
+    () => ({
+      key: funnel.key,
+      titleAr: funnel.titleAr,
+      shortLabelAr: funnel.shortLabelAr,
+      role: funnel.role,
+      packageId: funnel.packageId,
+      ctaLabelAr: funnel.ctaLabelAr,
+      subheadlineAr: funnel.subheadlineAr,
+      highlightsAr: funnel.highlightsAr,
+      storyAr: funnel.storyAr,
+      problemPointsAr: funnel.problemPointsAr,
+    }),
+    [funnel]
+  );
+
+  // Calculations for interactive widgets
+  const miniUnitCost = Math.round(miniMaterials * 1.1 + miniHours * 50 + 25);
+  const miniRetail = Math.ceil((miniUnitCost * (1 + miniMargin / 100)) / 5) * 5;
+  const miniWholesale = Math.ceil((miniUnitCost * 1.24) / 5) * 5;
+  const miniProfit = Math.max(0, miniRetail - miniUnitCost);
+
+  const supplierUnitPrice =
+    supplierQty >= 50 ? 58 : supplierQty >= 20 ? 68 : supplierQty >= 10 ? 75 : 85;
+  const supplierTierName =
+    supplierQty >= 50
+      ? 'شريحة كبار الورش (خصم 32%)'
+      : supplierQty >= 20
+      ? 'شريحة الجملة (خصم 20%)'
+      : supplierQty >= 10
+      ? 'شريحة نص الجملة (خصم 12%)'
+      : 'سعر القطاعي القياسي';
+
+  const workerNetPayout = Math.max(0, workerDays * workerRate - workerAdvance);
+  const posTotal = posItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+
+  const steps =
+    PACKAGE_STEP_WALKTHROUGHS[funnel.key] ||
+    PACKAGE_STEP_WALKTHROUGHS['artisan:core_free'];
+
+  const siblingFunnels = useMemo(() => {
+    const roleFunnels = PACKAGE_FUNNELS_CATALOG.filter(
+      (f) => f.role === funnel.role && f.key !== funnel.key
     );
-    const reply = match
-      ? match.a
-      : q.includes('تسعير') || q.includes('حاسبة')
-      ? 'عندنا حاسبة تسعير مجانية تقدر تجربها دلوقتي فوراً بدون تسجيل، بتحسبلك الخامات والهدر والوقت وهامش الربح وتطلعلك سعر الجملة والقطاعي العادل في ثانية!'
-      : q.includes('مورد') || q.includes('جملة') || q.includes('كاشير')
-      ? 'للموردين والتجار عندنا 7 باقات متفصّلة: متجر مورد بأسعار الجملة والقطاعي، مخزن مركزي، حسابات وآجل للورش، وكاشير نقاط بيع سريع POS بالباركود!'
-      : 'سؤال جميل! منظومة الشمساوية مصممة عشان تبدأ بالباقة اللي محتاجها بس بدون زحمة، وتاخد 100 نقطة مكافأة في محفظة الباقات أول ما تكمل خطواتك الأولى في 3 دقائق. اضغط «فعّل شموسة الآن» وهكمل معاك جوه حسابك خطوة بخطوة!';
+    return roleFunnels.slice(0, 4);
+  }, [funnel.role, funnel.key]);
 
-    setShamousaMessages((prev) => [
-      ...prev,
-      { from: 'user', text: q },
-      { from: 'shamousa', text: reply },
-    ]);
-    setShamousaInput('');
+  const addPosQuickSku = (id: string, name: string, price: number) => {
+    setPosItems((prev) => {
+      const existing = prev.find((p) => p.id === id);
+      if (existing) {
+        return prev.map((p) => (p.id === id ? { ...p, qty: p.qty + 1 } : p));
+      }
+      return [...prev, { id, name, price, qty: 1 }];
+    });
   };
 
-  const miniEstimatedCost = Math.round(miniMaterials * 1.1 + miniHours * 50 + 25);
-  const miniRetail = Math.ceil((miniEstimatedCost * 1.45) / 5) * 5;
-  const activeDemoTheme = DEMO_THEMES[demoThemeIdx] || DEMO_THEMES[0];
+  // ============================================================================
+  // BESPOKE INTERACTIVE PREVIEW FOR EVERY SINGLE ONE OF THE 16 FUNNELS
+  // ============================================================================
+  const renderInteractiveShowcase = () => {
+    // 1) Storefront & Catalog (Artisan OR Supplier) -> REAL 74-Theme Live Switcher with Real Craft Photos
+    if (funnel.packageId === 'storefront_catalog') {
+      const activeTheme = realDemoThemes[demoThemeIdx] || realDemoThemes[0];
+      const activePhoto = SHOWCASE_CRAFT_IMAGES[demoThemeIdx % SHOWCASE_CRAFT_IMAGES.length];
+      const previewBg = activeTheme?.pageBg || '#FAF7F0';
+      const previewSurface = activeTheme?.surfaceBg || '#FFFFFF';
+      const previewText = activeTheme?.inkColor || '#0C1427';
+      const previewAccent = activeTheme?.accentBg || '#EA580C';
+      const previewBorder = activeTheme?.borderColor || '#E5DEC9';
 
-  const embedVideoUrl = useMemo(() => {
-    const raw = funnel.customVideoUrl?.trim();
-    if (!raw) return null;
-    const ytMatch = raw.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
-    if (ytMatch) return `https://www.youtube.com/embed/${ytMatch[1]}`;
-    return raw;
-  }, [funnel.customVideoUrl]);
-
-  return (
-    <div
-      dir="rtl"
-      className="min-h-screen bg-[#FAF7F0] dark:bg-[#070D1D] text-[#0C1427] dark:text-[#F7F3EA] transition-colors"
-    >
-      {/* Top Clean Navigation */}
-      <header className="sticky top-0 z-30 bg-[#FAF7F0]/90 dark:bg-[#070D1D]/90 backdrop-blur-md border-b border-[#E5DEC9] dark:border-[#1B2B4E]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onGoHome}
-            className="flex items-center gap-2.5 text-right cursor-pointer group min-w-0"
-          >
-            <img
-              src="/alshams_falcon_emblem.png"
-              alt="منظومة الشمساوية"
-              className="w-9 h-9 rounded-xl object-contain bg-[#0C1427] p-1 border border-[#D4CCBC] dark:border-[#22355E] shrink-0"
-            />
-            <div className="min-w-0">
-              <span className="block text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] group-hover:text-[#EA580C] transition truncate">
-                منظومة الشمساوية
-              </span>
-              <span className="block text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] truncate">
-                {funnel.shortLabelAr}
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+              <Palette className="w-4 h-4" />
+              <span>
+                معاينة حية: جرّب تبديل سمات {funnel.role === 'supplier' ? 'متجر الخامات' : 'متجرك الإلكتروني'} (من أصل {WORLD_STOREFRONT_THEMES_LIST.length} سمة)
               </span>
             </div>
-          </button>
+            <span className="text-[11px] font-bold" style={{ color: theme.mutedColor }}>
+              اضغط على أي سمة وشوف الشكل بيتغير فوراً
+            </span>
+          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap gap-2">
+            {realDemoThemes.map((t, idx) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setDemoThemeIdx(idx)}
+                style={
+                  demoThemeIdx === idx
+                    ? { backgroundColor: theme.accentBg, color: theme.accentInk, borderColor: theme.accentBg }
+                    : { backgroundColor: theme.softSurfaceBg, color: theme.inkColor, borderColor: theme.borderColor }
+                }
+                className={`px-3 py-1.5 ${theme.buttonRadius} text-xs font-bold border transition cursor-pointer`}
+              >
+                {t.nameAr}
+              </button>
+            ))}
+          </div>
+
+          {/* Live Simulated Storefront Card */}
+          <div
+            style={{
+              backgroundColor: previewBg,
+              color: previewText,
+              borderColor: previewBorder,
+            }}
+            className="rounded-2xl border overflow-hidden transition-colors duration-300"
+          >
+            <div
+              style={{ borderColor: previewBorder }}
+              className="px-4 py-3 border-b flex items-center justify-between gap-2"
+            >
+              <div>
+                <p className="text-[10px] font-bold opacity-70">
+                  {funnel.role === 'supplier' ? 'متجر مورد معتمد · الشمساوية' : 'متجر فنان يدوي · الشمساوية'}
+                </p>
+                <h3 className="text-base font-black">
+                  {funnel.role === 'supplier' ? 'بيت النيل لخامات الحرف اليدوية' : 'أتيليه شمس للحرف اليدوية'}
+                </h3>
+              </div>
+              <span
+                style={{ backgroundColor: previewAccent, color: '#FFFFFF' }}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-black"
+              >
+                اطلب الآن
+              </span>
+            </div>
+
+            <div className="p-4 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+              <div className="sm:col-span-5">
+                <img
+                  src={activePhoto.src}
+                  alt={activePhoto.label}
+                  className="w-full h-44 object-cover rounded-xl border"
+                  style={{ borderColor: previewBorder }}
+                />
+              </div>
+              <div className="sm:col-span-7 space-y-2.5">
+                <p className="text-[11px] font-bold opacity-75">{activePhoto.craft} · سمة «{activeTheme.nameAr}»</p>
+                <h4 className="text-lg font-black leading-snug">
+                  {funnel.role === 'supplier'
+                    ? 'باقة خامات طبيعية أصلية (توريد للورش جملة وقطاعي)'
+                    : activePhoto.label}
+                </h4>
+                <p className="text-xs opacity-80 leading-relaxed">
+                  كل منتج ليه رابط مباشر بيفتح بصورته وسعره على واتساب، مع سلة مشتريات وكوبونات خصم ومتابعة الطلبات.
+                </p>
+                <div className="flex items-center justify-between pt-2">
+                  <span className="font-mono tabular-nums text-xl font-black" style={{ color: previewAccent }}>
+                    {activePhoto.price.toLocaleString('ar-EG')} ج.م
+                  </span>
+                  <div
+                    style={{ backgroundColor: previewSurface, borderColor: previewBorder }}
+                    className="px-3 py-1.5 rounded-lg border text-[11px] font-bold"
+                  >
+                    رابط مستقل + QR جاهز
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 2) Core Free Starter (Artisan OR Supplier) -> Interactive Personal Profile + Portfolio + Family Preview
+    if (funnel.packageId === 'core_free') {
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+              <UserCheck className="w-4 h-4" />
+              <span>جرّب معاينة الباقة الأساسية المجانية للأبد</span>
+            </div>
+            <div className="flex gap-1.5">
+              {(
+                [
+                  ['profile', 'صفحتي الشخصية'],
+                  ['portfolio', 'معرض أعمالي'],
+                  ['family', 'عيلة الشمساوية'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setStarterTab(id)}
+                  style={
+                    starterTab === id
+                      ? { backgroundColor: theme.accentBg, color: theme.accentInk }
+                      : { backgroundColor: theme.softSurfaceBg, color: theme.inkColor, borderColor: theme.borderColor }
+                  }
+                  className={`px-3 py-1.5 ${theme.buttonRadius} text-xs font-bold border transition cursor-pointer`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {starterTab === 'profile' && (
+            <div
+              style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+              className="rounded-2xl border p-4 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center"
+            >
+              <div className="sm:col-span-4">
+                <img
+                  src="/assets/theme-previews/hero-ceramic.jpg"
+                  alt="معرض فنان الشمساوية"
+                  className="w-full h-36 object-cover rounded-xl"
+                />
+              </div>
+              <div className="sm:col-span-8 space-y-2">
+                <p className="text-xs font-black" style={{ color: theme.accentText }}>
+                  {funnel.role === 'supplier' ? 'ملف مورد خامات معتمد · القاهرة' : 'فنان محترف · خزف وديكور يدوي'}
+                </p>
+                <h4 className="text-lg font-black">
+                  {funnel.role === 'supplier' ? 'مؤسسة الشرق لخامات الحرف اليدوية' : 'ورشة نور للشغل اليدوي'}
+                </h4>
+                <p className="text-xs leading-relaxed" style={{ color: theme.mutedColor }}>
+                  نبذة مرتبة، رابط مباشر تشاركه على صفحتك، شارة مستواك (مبتدئ / محترف / مدرب)، وتحليلات فورية لعدد زيارات صفحتك الشخصية!
+                </p>
+                <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono tabular-nums">
+                  <div className="rounded-lg p-2 border" style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}>
+                    <span className="block text-sm font-black">142</span>
+                    <span className="text-[10px] font-sans" style={{ color: theme.mutedColor }}>زيارة للصفحة</span>
+                  </div>
+                  <div className="rounded-lg p-2 border" style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}>
+                    <span className="block text-sm font-black">18</span>
+                    <span className="text-[10px] font-sans" style={{ color: theme.mutedColor }}>عمل معروض</span>
+                  </div>
+                  <div className="rounded-lg p-2 border" style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}>
+                    <span className="block text-sm font-black">0 ج.م</span>
+                    <span className="text-[10px] font-sans" style={{ color: theme.mutedColor }}>مجانية للأبد</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {starterTab === 'portfolio' && (
+            <div className="grid grid-cols-3 gap-3">
+              {SHOWCASE_CRAFT_IMAGES.slice(0, 3).map((item) => (
+                <div
+                  key={item.label}
+                  style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+                  className="rounded-xl border overflow-hidden"
+                >
+                  <img src={item.src} alt={item.label} className="w-full h-28 object-cover" />
+                  <div className="p-2.5">
+                    <p className="text-xs font-black truncate">{item.label}</p>
+                    <p className="text-[10px]" style={{ color: theme.mutedColor }}>{item.craft}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {starterTab === 'family' && (
+            <div
+              style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+              className="rounded-2xl border p-4 space-y-2.5 text-xs"
+            >
+              <div className="flex items-center gap-2 font-black" style={{ color: theme.accentText }}>
+                <Users className="w-4 h-4" />
+                <span>مجتمع عيلة الشمساوية التفاعلي</span>
+              </div>
+              <p className="leading-relaxed" style={{ color: theme.mutedColor }}>
+                اسأل أهل الخبرة في حرفتك، شارك شغلك الجديد، اعرف أسعار الخامات في السوق النهاردة، وتواصل مع الموردين والفنانين في مكان واحد محترم وداعم.
+              </p>
+              <p className="font-bold">
+                + مسار الترحيب السريع (3 دقائق) يهديك نقط حقيقية في «محفظة الباقات» فور انضمامك!
+              </p>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // 3) Artisan Pricing -> Live Cost, Waste & Profit Slider
+    if (funnel.key === 'artisan:production_pricing') {
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+              <Calculator className="w-4 h-4" />
+              <span>جرّب بنفسك: حرك المؤشرات وشوف السعر الصح والربح الصافي فوراً</span>
+            </div>
             <button
               type="button"
-              onClick={handleCopy}
-              className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                copiedLink
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C]'
-              }`}
+              onClick={onOpenFreeCalculator}
+              style={{ color: theme.accentText }}
+              className="text-xs font-black hover:underline cursor-pointer"
             >
-              {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{copiedLink ? 'تم النسخ' : 'نسخ الرابط'}</span>
+              افتح الحاسبة الكاملة المجانية ←
             </button>
+          </div>
 
-            <button
-              type="button"
-              onClick={handleShare}
-              className="p-2 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] transition cursor-pointer"
-              title="مشاركة الصفحة"
-              aria-label="مشاركة الصفحة"
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <label className="block space-y-1.5 text-xs font-bold">
+              <div className="flex justify-between">
+                <span>تكلفة الخامات</span>
+                <span className="font-mono tabular-nums font-black">{miniMaterials} ج.م</span>
+              </div>
+              <input
+                type="range"
+                min={30}
+                max={800}
+                step={5}
+                value={miniMaterials}
+                onChange={(e) => setMiniMaterials(Number(e.target.value))}
+                className="w-full accent-[#EA580C]"
+              />
+            </label>
+            <label className="block space-y-1.5 text-xs font-bold">
+              <div className="flex justify-between">
+                <span>ساعات شغلك اليدوي</span>
+                <span className="font-mono tabular-nums font-black">{miniHours} ساعة</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={12}
+                step={0.5}
+                value={miniHours}
+                onChange={(e) => setMiniHours(Number(e.target.value))}
+                className="w-full accent-[#EA580C]"
+              />
+            </label>
+            <label className="block space-y-1.5 text-xs font-bold">
+              <div className="flex justify-between">
+                <span>هامش الربح المستهدف</span>
+                <span className="font-mono tabular-nums font-black">{miniMargin}%</span>
+              </div>
+              <input
+                type="range"
+                min={20}
+                max={100}
+                step={5}
+                value={miniMargin}
+                onChange={(e) => setMiniMargin(Number(e.target.value))}
+                className="w-full accent-[#EA580C]"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+            {[
+              { label: 'التكلفة الحقيقية (+10% هدر)', val: `${miniUnitCost} ج.م`, highlight: false },
+              { label: 'سعر الجملة المقترح', val: `${miniWholesale} ج.م`, highlight: false },
+              { label: 'سعر البيع القطاعي', val: `${miniRetail} ج.م`, highlight: true },
+              { label: 'صافي ربحك في القطعة', val: `+${miniProfit} ج.م`, highlight: false },
+            ].map((k) => (
+              <div
+                key={k.label}
+                style={{
+                  backgroundColor: k.highlight ? theme.accentBg : theme.softSurfaceBg,
+                  color: k.highlight ? theme.accentInk : theme.inkColor,
+                  borderColor: theme.borderColor,
+                }}
+                className="rounded-xl p-3 border text-center"
+              >
+                <span className="block text-[10px] font-bold opacity-80">{k.label}</span>
+                <span className="block text-lg font-black font-mono tabular-nums mt-0.5">{k.val}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    // 4) Supplier Wholesale Pricing Tiers -> Interactive Quantity Tier Simulator
+    if (funnel.key === 'supplier:production_pricing') {
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+            <Layers className="w-4 h-4" />
+            <span>محاكي شرائح الجملة والقطاعي للورش (حرّك الكمية وشوف السعر بيتحدث تلقائياً)</span>
+          </div>
+
+          <label className="block space-y-2 text-xs font-bold">
+            <div className="flex justify-between">
+              <span>كمية الطلب (بكرة خيط قطن 4 مم)</span>
+              <span className="font-mono tabular-nums font-black text-base" style={{ color: theme.accentText }}>
+                {supplierQty} بكرة
+              </span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={100}
+              step={1}
+              value={supplierQty}
+              onChange={(e) => setSupplierQty(Number(e.target.value))}
+              className="w-full accent-[#EA580C]"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div
+              style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+              className="rounded-xl p-3.5 border"
             >
-              <Share2 className="w-4 h-4" />
-            </button>
+              <span className="block text-[10px] font-bold" style={{ color: theme.mutedColor }}>الشريحة المطبّقة تلقائياً</span>
+              <span className="block text-sm font-black mt-1">{supplierTierName}</span>
+            </div>
+            <div
+              style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+              className="rounded-xl p-3.5 border text-center"
+            >
+              <span className="block text-[10px] font-bold" style={{ color: theme.mutedColor }}>سعر البكرة للورشة</span>
+              <span className="block text-xl font-black font-mono tabular-nums mt-0.5">{supplierUnitPrice} ج.م</span>
+            </div>
+            <div
+              style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+              className="rounded-xl p-3.5 text-center"
+            >
+              <span className="block text-[10px] font-bold opacity-85">إجمالي فاتورة التوريد</span>
+              <span className="block text-xl font-black font-mono tabular-nums mt-0.5">
+                {(supplierUnitPrice * supplierQty).toLocaleString('ar-EG')} ج.م
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    }
 
-            {onToggleTheme && (
+    // 5) Artisan Inventory -> Interactive Raw Material Stock & Low-Stock Alert Simulator
+    if (funnel.key === 'artisan:inventory_purchases') {
+      const isLow = rawStockCotton <= 2;
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+            <Boxes className="w-4 h-4" />
+            <span>جرّب خصم خامة من مخزن الورشة وشوف التنبيه الذكي قبل ما تخلص</span>
+          </div>
+
+          <div
+            style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+            className="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="space-y-1">
+              <p className="text-sm font-black">خيط قطن طبيعي 4 مم (أوف وايت)</p>
+              <p className="text-xs" style={{ color: theme.mutedColor }}>
+                حد الأمان المضبوط: 2 بكرة · الرصيد الحالي:{' '}
+                <strong className="font-mono tabular-nums text-base" style={{ color: isLow ? '#DC2626' : theme.inkColor }}>
+                  {rawStockCotton} بكرة
+                </strong>
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onToggleTheme}
-                className="p-2 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-[#475569] dark:text-[#CBD5E1] cursor-pointer"
-                aria-label="تبديل الوضع"
+                onClick={() => setRawStockCotton((v) => Math.max(0, v - 1))}
+                style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                className={`px-3.5 py-2 ${theme.buttonRadius} text-xs font-black cursor-pointer`}
               >
-                {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                نفّذ أمر شغل (-1 بكرة)
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => setRawStockCotton((v) => v + 5)}
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor, color: theme.inkColor }}
+                className={`px-3 py-2 ${theme.buttonRadius} border text-xs font-bold cursor-pointer`}
+              >
+                + توريد 5
+              </button>
+            </div>
+          </div>
 
+          {isLow ? (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 font-black text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>تنبيه نواقص فوري: رصيد الخيط وصل لحد الأمان ({rawStockCotton} بكرة) — اطلب من المورد قبل ما شغلك يقف!</span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs font-bold" style={{ color: theme.mutedColor }}>
+              جرّب تضغط «نفّذ أمر شغل» مرتين عشان تشوف تنبيه النواقص الذكي وهو بيشتغل تلقائياً.
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    // 6) Supplier Warehouse -> Interactive Master/Sub-Unit Converter (Cartons <-> Spools)
+    if (funnel.key === 'supplier:inventory_purchases') {
+      const subUnitsPerCarton = 24;
+      const totalSpools = warehouseCartons * subUnitsPerCarton;
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+            <Boxes className="w-4 h-4" />
+            <span>محاكي المخزن المركزي: ربط الوحدة الكبرى (كرتونة) بالصغرى (بكرة) تلقائياً</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+            <div style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }} className="rounded-xl p-4 border">
+              <span className="block text-[11px] font-bold" style={{ color: theme.mutedColor }}>الرصيد بالكرتونة (جملة)</span>
+              <span className="block text-2xl font-black font-mono tabular-nums mt-1">{warehouseCartons} كرتونة</span>
+            </div>
+            <div style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }} className="rounded-xl p-4 border">
+              <span className="block text-[11px] font-bold" style={{ color: theme.mutedColor }}>الرصيد بالبكرة (24/كرتونة)</span>
+              <span className="block text-2xl font-black font-mono tabular-nums mt-1">{totalSpools.toLocaleString('ar-EG')} بكرة</span>
+            </div>
+            <div style={{ backgroundColor: theme.accentBg, color: theme.accentInk }} className="rounded-xl p-4">
+              <span className="block text-[11px] font-bold opacity-85">قيمة المخزون الحالية</span>
+              <span className="block text-2xl font-black font-mono tabular-nums mt-1">
+                {(totalSpools * 65).toLocaleString('ar-EG')} ج.م
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={handlePrimaryStart}
-              className="px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black transition cursor-pointer whitespace-nowrap"
+              onClick={() => setWarehouseCartons((v) => Math.max(0, v - 1))}
+              style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+              className={`px-4 py-2 ${theme.buttonRadius} text-xs font-black cursor-pointer`}
             >
-              ابدأ الآن
+              صرف كرتونة لورشة (-24 بكرة)
+            </button>
+            <button
+              type="button"
+              onClick={() => setWarehouseCartons((v) => v + 2)}
+              style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor, color: theme.inkColor }}
+              className={`px-4 py-2 ${theme.buttonRadius} border text-xs font-bold cursor-pointer`}
+            >
+              + استلام فاتورة توريد (+2 كرتونة)
             </button>
           </div>
         </div>
-      </header>
+      );
+    }
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-14 space-y-12">
-        {/* Editorial Hero Split (Asymmetric 7/5 Grid) */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-7 space-y-5">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-black text-[#C2410C] dark:text-[#FBBF24]">
-              {funnel.role === 'supplier' ? (
-                <Truck className="w-4 h-4" />
-              ) : (
-                <Store className="w-4 h-4" />
-              )}
-              <span>
-                {funnel.role === 'supplier' ? 'مخصّصة للموردين وتجار الخامات' : 'مخصّصة للفنانين وأصحاب الورش'}
+    // 7) Artisan Finance -> Interactive "هلخصهالك" Treasury & Net Profit Switcher
+    if (funnel.key === 'artisan:finance_crm') {
+      const channels = {
+        all: { label: 'إجمالي كل الخزن', sales: 18400, expenses: 7900, net: 10500 },
+        cash: { label: 'خزنة الكاش (الورشة)', sales: 6800, expenses: 3400, net: 3400 },
+        instapay: { label: 'تحويلات إنستاباي', sales: 7400, expenses: 2900, net: 4500 },
+        wallet: { label: 'فودافون كاش', sales: 4200, expenses: 1600, net: 2600 },
+      };
+      const cur = channels[treasuryChannel];
+
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+              <Wallet className="w-4 h-4" />
+              <span>معاينة شاشة «هلخصهالك» لفصل خزن الورشة ومعرفة صافي ربحك</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['all', 'الكل'],
+                  ['cash', 'كاش'],
+                  ['instapay', 'إنستاباي'],
+                  ['wallet', 'فودافون كاش'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTreasuryChannel(id)}
+                  style={
+                    treasuryChannel === id
+                      ? { backgroundColor: theme.accentBg, color: theme.accentInk }
+                      : { backgroundColor: theme.softSurfaceBg, color: theme.inkColor, borderColor: theme.borderColor }
+                  }
+                  className={`px-3 py-1 ${theme.buttonRadius} text-xs font-bold border cursor-pointer`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+            <div style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }} className="rounded-xl p-4 border">
+              <span className="block text-[11px] font-bold" style={{ color: theme.mutedColor }}>إيرادات {cur.label}</span>
+              <span className="block text-2xl font-black font-mono tabular-nums mt-1">{cur.sales.toLocaleString('ar-EG')} ج.م</span>
+            </div>
+            <div style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }} className="rounded-xl p-4 border">
+              <span className="block text-[11px] font-bold" style={{ color: theme.mutedColor }}>مشتريات ومصروفات</span>
+              <span className="block text-2xl font-black font-mono tabular-nums mt-1">{cur.expenses.toLocaleString('ar-EG')} ج.م</span>
+            </div>
+            <div style={{ backgroundColor: theme.accentBg, color: theme.accentInk }} className="rounded-xl p-4">
+              <span className="block text-[11px] font-bold opacity-85">صافي ربح الورشة الحقيقي</span>
+              <span className="block text-2xl font-black font-mono tabular-nums mt-1">+{cur.net.toLocaleString('ar-EG')} ج.م</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 8) Supplier Finance & Credit Ledger -> Interactive Workshop Installment Collector
+    if (funnel.key === 'supplier:finance_crm') {
+      const remaining = ledgerPaidDemo ? 1500 : 4500;
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+            <Wallet className="w-4 h-4" />
+            <span>معاينة دفتر حسابات الورش الآجل والتحصيل اللحظي</span>
+          </div>
+
+          <div
+            style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+            className="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="space-y-1">
+              <p className="text-sm font-black">ورشة الكرمة للجلود الطبيعية (عميل جملة)</p>
+              <p className="text-xs" style={{ color: theme.mutedColor }}>
+                إجمالي مسحوبات الشهر: 12,000 ج.م · المتبقي الآجل:{' '}
+                <strong className="font-mono tabular-nums text-base" style={{ color: theme.accentText }}>
+                  {remaining.toLocaleString('ar-EG')} ج.م
+                </strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLedgerPaidDemo((v) => !v)}
+              style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+              className={`px-4 py-2 ${theme.buttonRadius} text-xs font-black cursor-pointer whitespace-nowrap`}
+            >
+              {ledgerPaidDemo ? 'إعادة التجربة ↺' : 'تحصيل دفعة 3,000 ج.م (إنستاباي) ✓'}
+            </button>
+          </div>
+          {ledgerPaidDemo && (
+            <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+              تم تسجيل الدفعة في خزنة إنستاباي وخصمها من مديونية الورشة تلقائياً مع إيصال جاهز للإرسال على واتساب!
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    // 9) Artisan Team & Wages -> Interactive Daily Wages & Advances Calculator
+    if (funnel.key === 'artisan:hr_pos_branches') {
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+            <Users className="w-4 h-4" />
+            <span>جرّب تصفية يومية وسلف صنايعي في الورشة بضغطة واحدة</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs font-bold">
+            <label className="space-y-1.5">
+              <div className="flex justify-between">
+                <span>أيام الحضور</span>
+                <span className="font-mono tabular-nums font-black">{workerDays} أيام</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={26}
+                value={workerDays}
+                onChange={(e) => setWorkerDays(Number(e.target.value))}
+                className="w-full accent-[#EA580C]"
+              />
+            </label>
+            <label className="space-y-1.5">
+              <div className="flex justify-between">
+                <span>قيمة اليومية</span>
+                <span className="font-mono tabular-nums font-black">{workerRate} ج.م</span>
+              </div>
+              <input
+                type="range"
+                min={100}
+                max={600}
+                step={25}
+                value={workerRate}
+                onChange={(e) => setWorkerRate(Number(e.target.value))}
+                className="w-full accent-[#EA580C]"
+              />
+            </label>
+            <label className="space-y-1.5">
+              <div className="flex justify-between">
+                <span>السلف المسحوبة</span>
+                <span className="font-mono tabular-nums font-black">{workerAdvance} ج.م</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1500}
+                step={50}
+                value={workerAdvance}
+                onChange={(e) => setWorkerAdvance(Number(e.target.value))}
+                className="w-full accent-[#EA580C]"
+              />
+            </label>
+          </div>
+
+          <div
+            style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+            className="rounded-xl p-4 flex items-center justify-between"
+          >
+            <div>
+              <span className="block text-[11px] font-bold opacity-85">صافي المستحق للصنايعي (جاهز للصرف)</span>
+              <span className="text-xs opacity-90">
+                ({workerDays} × {workerRate}) − {workerAdvance} سلف
               </span>
-              <span aria-hidden="true" className="text-[#94A3B8]">·</span>
-              <span className="text-[#475569] dark:text-[#CBD5E1]">{funnel.shortLabelAr}</span>
+            </div>
+            <span className="text-2xl font-black font-mono tabular-nums">
+              {workerNetPayout.toLocaleString('ar-EG')} ج.م
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    // 10) Supplier POS & Barcode -> Interactive Mini Barcode POS Checkout Register
+    if (funnel.key === 'supplier:hr_pos_branches') {
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+            <ScanBarcode className="w-4 h-4" />
+            <span>جرّب كاشير الباركود السريع: اضغط على أي خامة لإضافتها للفاتورة فوراً</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+            <div className="sm:col-span-6 space-y-2">
+              <p className="text-[11px] font-bold" style={{ color: theme.mutedColor }}>أصناف سريعة (مسح باركود)</p>
+              {[
+                { id: 'sku1', name: 'بكرة خيط مكرمية 4 مم', price: 85 },
+                { id: 'sku2', name: 'طقم إكسسوار نحاس (10 قطع)', price: 110 },
+                { id: 'sku3', name: 'كيلو شمع صويا نقي', price: 240 },
+              ].map((sku) => (
+                <button
+                  key={sku.id}
+                  type="button"
+                  onClick={() => addPosQuickSku(sku.id, sku.name, sku.price)}
+                  style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+                  className="w-full p-2.5 rounded-xl border flex items-center justify-between text-xs font-bold hover:opacity-90 cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Plus className="w-3.5 h-3.5" style={{ color: theme.accentText }} />
+                    {sku.name}
+                  </span>
+                  <span className="font-mono tabular-nums font-black">{sku.price} ج.م</span>
+                </button>
+              ))}
             </div>
 
-            <h1 className="text-2xl sm:text-4xl lg:text-[40px] font-black leading-[1.2] text-[#0C1427] dark:text-[#F7F3EA]">
+            <div
+              style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+              className="sm:col-span-6 rounded-2xl border p-4 flex flex-col justify-between space-y-3"
+            >
+              <div className="space-y-1.5">
+                <p className="text-xs font-black">إيصال مبيعات فوري #1042</p>
+                {posItems.map((it) => (
+                  <div key={it.id} className="flex justify-between text-xs font-bold">
+                    <span className="truncate">{it.name} × {it.qty}</span>
+                    <span className="font-mono tabular-nums">{(it.price * it.qty).toLocaleString('ar-EG')} ج.م</span>
+                  </div>
+                ))}
+              </div>
+              <div
+                style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                className="rounded-xl p-3 flex items-center justify-between"
+              >
+                <span className="text-xs font-black">الإجمالي النهائي</span>
+                <span className="text-xl font-black font-mono tabular-nums">{posTotal.toLocaleString('ar-EG')} ج.م</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 11) Saqr Falcon / AI Assistants -> Interactive Post Designer (1:1 vs 9:16) + Vision Cost Analyzer
+    if (funnel.key === 'standalone:falcon' || funnel.packageId === 'ai_assistants') {
+      const sampleImg = SHOWCASE_CRAFT_IMAGES[0];
+      return (
+        <div
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+              <Sparkles className="w-4 h-4" />
+              <span>جرّب قدرات «صقر الشمساوية» واستوديو تصميم البوستات الذكي</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['poster', 'صمّم لي بوست'],
+                  ['vision', 'تحليل صورة وتكلفة'],
+                  ['studio', 'استوديو الوصف التسويقي'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFalconTab(id)}
+                  style={
+                    falconTab === id
+                      ? { backgroundColor: theme.accentBg, color: theme.accentInk }
+                      : { backgroundColor: theme.softSurfaceBg, color: theme.inkColor, borderColor: theme.borderColor }
+                  }
+                  className={`px-3 py-1.5 ${theme.buttonRadius} text-xs font-bold border cursor-pointer`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {falconTab === 'poster' && (
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+              <div className="sm:col-span-5 flex justify-center">
+                <div
+                  className={`relative rounded-2xl overflow-hidden border border-amber-400/40 bg-[#0C1427] text-white p-3.5 flex flex-col justify-between transition-all ${
+                    falconRatio === '9:16' ? 'w-48 h-72' : 'w-64 h-64'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-black text-amber-300">
+                    <span>أتيليه شمس اليدوي</span>
+                    <span>{falconRatio}</span>
+                  </div>
+                  <img
+                    src={sampleImg.src}
+                    alt={sampleImg.label}
+                    className="w-full h-28 object-cover rounded-xl my-2"
+                  />
+                  <div className="space-y-1">
+                    <p className="text-xs font-black truncate">{sampleImg.label}</p>
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono tabular-nums text-sm font-black text-amber-300">380 ج.م</span>
+                      <span className="px-2 py-0.5 rounded bg-white text-[#0C1427] text-[9px] font-black">QR المتجر</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="sm:col-span-7 space-y-3">
+                <p className="text-sm font-black">بوست إعلاني جاهز للنشر في ثواني بدون مصمم!</p>
+                <p className="text-xs leading-relaxed" style={{ color: theme.mutedColor }}>
+                  اختر أي منتج من كتالوجك، حدّد المقاس (مربع لفيسبوك وإنستجرام أو طولي للستوري والريلز)، وصقر يركّبلك الصورة + السعر + كود QR مباشر لمتجرك وتنزّله فوراً!
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFalconRatio('1:1')}
+                    style={
+                      falconRatio === '1:1'
+                        ? { backgroundColor: theme.accentBg, color: theme.accentInk }
+                        : { backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }
+                    }
+                    className={`px-3 py-1.5 ${theme.buttonRadius} border text-xs font-bold cursor-pointer`}
+                  >
+                    مقاس بوست 1:1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFalconRatio('9:16')}
+                    style={
+                      falconRatio === '9:16'
+                        ? { backgroundColor: theme.accentBg, color: theme.accentInk }
+                        : { backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }
+                    }
+                    className={`px-3 py-1.5 ${theme.buttonRadius} border text-xs font-bold cursor-pointer`}
+                  >
+                    مقاس ستوري 9:16
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {falconTab === 'vision' && (
+            <div
+              style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+              className="rounded-2xl border p-4 space-y-2 text-xs leading-relaxed"
+            >
+              <p className="font-black" style={{ color: theme.accentText }}>
+                تحليل صقر الذكي لصورة «فازة خزف مرسومة باليد»:
+              </p>
+              <p>• خامات وتغليف متوقعة: <strong>115 ج.م</strong> · حرق فرن وهدر 12%: <strong>55 ج.م</strong> · شغل يدوي (2.5 ساعة): <strong>125 ج.م</strong></p>
+              <p>• سعر البيع القطاعي المقترح: <strong>380 – 420 ج.م</strong> · صافي الربح المتوقع: <strong>+115 ج.م</strong></p>
+            </div>
+          )}
+
+          {falconTab === 'studio' && (
+            <div
+              style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+              className="rounded-2xl border p-4 space-y-2 text-xs leading-relaxed"
+            >
+              <p className="font-black" style={{ color: theme.accentText }}>نص إعلاني جاهز للنسخ والنشر على فيسبوك وإنستجرام:</p>
+              <p>
+                «قطعة فنية واحدة معمولة بحب وإتقان يدوي 100%.. تضيف لمسة دفا وأصالة لكل ركن في بيتك ✨ اطلبها دلوقتي مباشرة من متجرنا أو امسح كود الـ QR — الشحن لكل محافظات مصر!»
+              </p>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // 12) Standalone Shamousa -> Interactive Guided Scenarios Preview (while keeping floating Shamousa chatbot live!)
+    return (
+      <div
+        style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+        className={`${theme.cardRadius} border p-5 sm:p-6 space-y-4 shadow-sm`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+            <MessageCircle className="w-4 h-4" />
+            <span>شوف إزاي «شموسة» بترافقك جوه المنظومة (وكمان تقدر تكلمها دلوقتي من الأيقونة العائمة تحت!)</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ['onboarding', 'مسار أول 3 دقائق'],
+                ['pricing', 'نصيحة تسعير'],
+                ['packages', 'ترشيح الباقة الصح'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setShamousaScenario(id)}
+                style={
+                  shamousaScenario === id
+                    ? { backgroundColor: theme.accentBg, color: theme.accentInk }
+                    : { backgroundColor: theme.softSurfaceBg, color: theme.inkColor, borderColor: theme.borderColor }
+                }
+                className={`px-3 py-1.5 ${theme.buttonRadius} text-xs font-bold border cursor-pointer`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div
+          style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+          className="rounded-2xl border p-4 flex items-start gap-3.5"
+        >
+          <img
+            src="/shamousa_mascot_transparent.png"
+            alt="شموسة"
+            className="w-16 h-16 object-contain shrink-0"
+          />
+          <div className="space-y-1.5 text-xs leading-relaxed">
+            {shamousaScenario === 'onboarding' && (
+              <>
+                <p className="font-black text-sm">«أهلاً بيك في عيلة الشمساوية! يلا نجهّز متجرك في 3 خطوات بس..»</p>
+                <p style={{ color: theme.mutedColor }}>
+                  أول ما تدخل، شموسة بتاخدك بإيدك ترفع شعارك، تضيف أول منتج، وتجرب حاسبة التسعير — ومع كل خطوة بتكسب نقاط هدية في محفظتك!
+                </p>
+              </>
+            )}
+            {shamousaScenario === 'pricing' && (
+              <>
+                <p className="font-black text-sm">«خد بالك! نسيت تحسب هدر الخيط وتغليف الكرتون في القطعة دي..»</p>
+                <p style={{ color: theme.mutedColor }}>
+                  شموسة بتفكّرك دايماً بالتكاليف المخفية زي الهالك والكهرباء والشحن عشان تطلع دايماً كسبان ومرتاح.
+                </p>
+              </>
+            )}
+            {shamousaScenario === 'packages' && (
+              <>
+                <p className="font-black text-sm">«لو لسه بتبدأ من البيت، الباقة الأساسية + المتجر كفاية جداً كبداية!»</p>
+                <p style={{ color: theme.mutedColor }}>
+                  شموسة مبتفرضش عليك حاجة — بتسمع شغلك وترشحلك بالظبط الباقة اللي محتاجها دلوقتي، وتقدر تكلمها تحت على الشمال وتجربها بنفسك!
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      dir={isRTL ? 'rtl' : 'ltr'}
+      style={{
+        backgroundColor: theme.pageBg,
+        color: theme.inkColor,
+        fontFamily: bodyFont,
+      }}
+      className="min-h-screen w-full max-w-full overflow-x-clip transition-colors duration-300"
+    >
+      {/* 1. IDENTICAL Unified Top Navigation Bar shared with Main Landing Page */}
+      <SharedLandingTopBar
+        theme={theme}
+        isEn={isEn}
+        mode="funnel"
+        activeNavKey="funnel"
+        onGoHome={onGoHome}
+        onOpenLogin={onOpenLogin}
+        onOpenRegister={() => handleStartSignup()}
+        onOpenRegisterSupplier={() => handleStartSignup('supplier')}
+        onOpenMarketplace={onOpenMarket}
+        onOpenSuppliersMarket={onOpenSuppliersMarket}
+        onOpenFreeCalculator={onOpenFreeCalculator}
+        onToggleTheme={onToggleTheme}
+      />
+
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-12 pb-28">
+        {/* 2. Bespoke Package Hero */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-5">
+            <div className="flex items-center gap-2 text-xs font-black" style={{ color: theme.accentText }}>
+              {funnel.role === 'supplier' ? (
+                <Truck className="w-4 h-4 shrink-0" />
+              ) : (
+                <Store className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                {funnel.kind === 'standalone'
+                  ? 'صفحة تعريفية مخصصة · منظومة الشمساوية'
+                  : funnel.role === 'supplier'
+                  ? `باقة مخصصة لموردي الخامات · ${funnel.shortLabelAr}`
+                  : `باقة مخصصة للفنانين وأصحاب الورش · ${funnel.shortLabelAr}`}
+              </span>
+            </div>
+
+            <h1
+              style={{ fontFamily: headingFont, fontWeight: headingWeight }}
+              className="text-3xl sm:text-5xl leading-[1.18] tracking-tight"
+            >
               {funnel.headlineAr}
             </h1>
 
-            <p className="text-sm sm:text-base text-[#475569] dark:text-[#CBD5E1] leading-relaxed max-w-2xl">
+            <p className="text-sm sm:text-lg leading-relaxed" style={{ color: theme.mutedColor }}>
               {funnel.subheadlineAr}
             </p>
 
-            {/* Primary & Secondary CTAs */}
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            {/* Primary CTA + Quiet Copy/Share */}
+            <div className="pt-2 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={handlePrimaryStart}
-                className="px-6 py-3.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-sm font-black inline-flex items-center gap-2 transition active:scale-[0.99] cursor-pointer"
+                onClick={() => handleStartSignup()}
+                style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                className={`px-6 py-3.5 ${theme.buttonRadius} text-sm font-black inline-flex items-center gap-2 hover:opacity-90 transition active:scale-[0.99] cursor-pointer shadow-sm`}
               >
                 <Sparkles className="w-4 h-4" />
                 <span>{funnel.ctaLabelAr}</span>
-                <ArrowRight className="w-4 h-4 rotate-180" />
+                <DirectionalArrow className="w-4 h-4" />
+              </button>
+
+              {funnel.key === 'artisan:production_pricing' && (
+                <button
+                  type="button"
+                  onClick={onOpenFreeCalculator}
+                  style={{
+                    backgroundColor: theme.surfaceBg,
+                    borderColor: theme.borderColor,
+                    color: theme.inkColor,
+                  }}
+                  className={`px-5 py-3.5 ${theme.buttonRadius} border text-sm font-black inline-flex items-center gap-2 hover:opacity-85 transition cursor-pointer`}
+                >
+                  <Calculator className="w-4 h-4" style={{ color: theme.accentText }} />
+                  <span>جرّب الحاسبة الكاملة مجاناً</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleCopy}
+                style={{
+                  backgroundColor: theme.softSurfaceBg,
+                  borderColor: theme.borderColor,
+                  color: theme.inkColor,
+                }}
+                className={`px-3.5 py-3 ${theme.buttonRadius} border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85 transition cursor-pointer`}
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedLink ? 'تم نسخ الرابط' : 'نسخ رابط الباقة'}</span>
               </button>
 
               <button
                 type="button"
-                onClick={onOpenFreeCalculator}
-                className="px-4 py-3.5 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] inline-flex items-center gap-2 transition cursor-pointer"
+                onClick={handleShare}
+                style={{
+                  backgroundColor: theme.softSurfaceBg,
+                  borderColor: theme.borderColor,
+                  color: theme.inkColor,
+                }}
+                className={`p-3 ${theme.buttonRadius} border hover:opacity-85 transition cursor-pointer`}
+                title="مشاركة الصفحة"
+                aria-label="مشاركة الصفحة"
               >
-                <Calculator className="w-4 h-4 text-[#EA580C]" />
-                <span>جرّب الحاسبة المجانية</span>
+                <Share2 className="w-4 h-4" />
               </button>
             </div>
 
-            {funnel.secondaryNoteAr && (
-              <p className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">
-                {funnel.secondaryNoteAr}
-              </p>
-            )}
+            <p className="text-xs font-bold" style={{ color: theme.mutedColor }}>
+              الباقة الأساسية مجانية للأبد · وهذه الباقة مفتوحة حالياً مجاناً (0 ج.م) بمناسبة الإطلاق · تفصيل اشتراكك على قد شغلك بس.
+            </p>
           </div>
 
-          {/* Interactive Live Showcase Card (Tailored to the Package!) */}
+          {/* Right Hero Visual Frame */}
           <div className="lg:col-span-5">
-            {embedVideoUrl ? (
-              <div className="rounded-2xl overflow-hidden border border-[#D4CCBC] dark:border-[#22355E] bg-[#0C1427]">
-                {embedVideoUrl.includes('youtube.com/embed') ? (
-                  <iframe
-                    src={embedVideoUrl}
-                    title={funnel.titleAr}
-                    className="w-full aspect-video"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                ) : (
-                  <video src={embedVideoUrl} controls className="w-full aspect-video object-cover" />
-                )}
-              </div>
-            ) : funnel.interactiveDemoType === 'shamousa' ? (
-              <div className="rounded-2xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] overflow-hidden">
-                <div className="px-4 py-3 bg-[#0C1427] text-white flex items-center gap-3">
-                  <img
-                    src="/shamousa_mascot_transparent.png"
-                    alt="شموسة"
-                    className="w-10 h-10 object-contain shrink-0"
-                  />
-                  <div>
-                    <h2 className="text-sm font-black text-[#FBBF24]">جرّب تتكلم مع شموسة دلوقتي</h2>
-                    <p className="text-[11px] text-[#CBD5E1]">ردود فورية بالعامية المصرية بدون تسجيل</p>
-                  </div>
-                </div>
-                <div className="p-4 space-y-3 max-h-72 overflow-y-auto bg-[#FAF7F0] dark:bg-[#091124]">
-                  {shamousaMessages.map((m, idx) => (
-                    <div
-                      key={idx}
-                      className={`p-3 rounded-xl text-xs font-bold leading-relaxed ${
-                        m.from === 'shamousa'
-                          ? 'bg-white dark:bg-[#0D162E] border border-[#E5DEC9] dark:border-[#1E2E52] text-[#0C1427] dark:text-[#F7F3EA]'
-                          : 'bg-[#EA580C] text-white mr-6'
-                      }`}
-                    >
-                      {m.text}
-                    </div>
-                  ))}
-                </div>
-                <div className="p-3 border-t border-[#E5DEC9] dark:border-[#1E2E52] space-y-2.5 bg-white dark:bg-[#0D162E]">
-                  <div className="flex flex-wrap gap-1.5">
-                    {SHAMOUSA_PUBLIC_QA.slice(0, 3).map((item) => (
-                      <button
-                        key={item.q}
-                        type="button"
-                        onClick={() => handleAskShamousa(item.q)}
-                        className="px-2.5 py-1 rounded-lg bg-[#FAF7F0] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[11px] font-bold text-[#0C1427] dark:text-[#F7F3EA] cursor-pointer text-right"
-                      >
-                        {item.q}
-                      </button>
-                    ))}
-                  </div>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      handleAskShamousa(shamousaInput);
-                    }}
-                    className="flex items-center gap-2"
-                  >
-                    <input
-                      type="text"
-                      value={shamousaInput}
-                      onChange={(e) => setShamousaInput(e.target.value)}
-                      placeholder="اكتب سؤالك لشموسة هنا..."
-                      className="flex-1 px-3 py-2 rounded-xl bg-[#FAF7F0] dark:bg-[#091124] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold focus:outline-none focus:border-[#EA580C]"
-                    />
-                    <button
-                      type="submit"
-                      className="p-2.5 rounded-xl bg-[#EA580C] text-white hover:bg-[#C2410C] transition cursor-pointer"
-                      aria-label="إرسال"
-                    >
-                      <Send className="w-4 h-4" />
-                    </button>
-                  </form>
-                </div>
-              </div>
-            ) : funnel.interactiveDemoType === 'falcon' ? (
-              <div className="rounded-2xl bg-[#0C1427] text-[#F7F3EA] border border-[#22355E] p-5 space-y-4">
-                <div className="flex items-center gap-3">
-                  <img
-                    src="/falcon_mascot_transparent.png"
-                    alt="صقر الشمساوية"
-                    className="w-14 h-14 object-contain shrink-0"
-                  />
-                  <div>
-                    <h2 className="text-base font-black text-[#FBBF24]">استوديو صقر الشمساوية AI</h2>
-                    <p className="text-xs text-[#CBD5E1]">معاينة تفاعلية لأقوى 3 قدرات في حسابك</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[
-                    { id: 'poster' as const, label: 'صمّم لي بوست' },
-                    { id: 'vision' as const, label: 'تسعير بالصورة' },
-                    { id: 'studio' as const, label: 'استوديو صقر' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setFalconTab(tab.id)}
-                      className={`py-2 px-2 rounded-xl text-[11px] font-black transition cursor-pointer ${
-                        falconTab === tab.id
-                          ? 'bg-[#EA580C] text-white'
-                          : 'bg-[#132040] text-[#CBD5E1] hover:text-white'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="rounded-xl bg-[#132040] border border-[#22355E] p-4 space-y-2 text-xs leading-relaxed text-[#E2E8F0]">
-                  {falconTab === 'poster' && (
-                    <>
-                      <p className="font-black text-[#FBBF24]">بوست إعلاني جاهز بـ QR متجرك في 5 ثواني</p>
-                      <p>
-                        اختار مقاس مربع 1:1 (فيسبوك وإنستجرام) أو طولي 9:16 (ستوري وريلز)، 3 قوالب تجارية فخمة،
-                        تصدير HD أو جودة سريعة، وكابشن بيعي مصري جاهز للنسخ.
-                      </p>
-                    </>
-                  )}
-                  {falconTab === 'vision' && (
-                    <>
-                      <p className="font-black text-[#FBBF24]">صوّر قطعتك وخلي صقر يحسب خاماتها</p>
-                      <p>
-                        ارفع صورة أي قطعة هاند ميد، صقر يقرأ تفاصيلها ويقترحلك قائمة الخامات وتقدير الهدر وسعر البيع
-                        المقترح عشان تبدأ صح من أول دقيقة.
-                      </p>
-                    </>
-                  )}
-                  {falconTab === 'studio' && (
-                    <>
-                      <p className="font-black text-[#FBBF24]">استوديو عرض احترافي بدون مصمم</p>
-                      <p>
-                        تحسين عرض صور منتجاتك وتجهيزها للمتجر والسوشيال ميديا مباشرة من موبايلك بدون برامج معقدة.
-                      </p>
-                    </>
-                  )}
-                </div>
-              </div>
-            ) : funnel.interactiveDemoType === 'storefront' ? (
-              <div className="rounded-2xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                    <Palette className="w-4 h-4 text-[#EA580C]" />
-                    <span>جرّب تبديل سمات متجرك فوراً</span>
-                  </div>
-                  <span className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8]">74 سمة متاحة</span>
-                </div>
-                <div
-                  className="rounded-xl p-5 border transition-colors duration-300 space-y-3"
-                  style={{
-                    backgroundColor: activeDemoTheme.bg,
-                    color: activeDemoTheme.fg,
-                    borderColor: `${activeDemoTheme.accent}55`,
-                  }}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-black">
-                      {funnel.role === 'supplier' ? 'متجر النور لخامات الورش' : 'أتيليه الشمس للإبداع اليدوي'}
-                    </span>
-                    <span
-                      className="px-2.5 py-1 rounded-lg text-[10px] font-black text-white"
-                      style={{ backgroundColor: activeDemoTheme.accent }}
-                    >
-                      اطلب الآن
-                    </span>
-                  </div>
-                  <p className="text-[11px] opacity-80 leading-relaxed">
-                    {activeDemoTheme.name} — رابط فرعي مباشر + كود QR + ظهور بصورة كل منتج على واتساب وفيسبوك.
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div className="rounded-lg p-2.5 border border-current/15 text-[11px] font-bold">
-                      <div>منتج يدوي مميز</div>
-                      <div className="font-mono font-black mt-1" style={{ color: activeDemoTheme.accent }}>
-                        450 ج.م
-                      </div>
-                    </div>
-                    <div className="rounded-lg p-2.5 border border-current/15 text-[11px] font-bold">
-                      <div>إصدار خاص</div>
-                      <div className="font-mono font-black mt-1" style={{ color: activeDemoTheme.accent }}>
-                        620 ج.م
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {DEMO_THEMES.map((th, idx) => (
-                    <button
-                      key={th.name}
-                      type="button"
-                      onClick={() => setDemoThemeIdx(idx)}
-                      className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold text-right truncate transition cursor-pointer ${
-                        demoThemeIdx === idx
-                          ? 'bg-[#0C1427] dark:bg-[#F59E0B] text-white dark:text-[#0C1427] border-transparent'
-                          : 'bg-[#FAF7F0] dark:bg-[#091124] border-[#D4CCBC] dark:border-[#22355E]'
-                      }`}
-                    >
-                      {th.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : funnel.interactiveDemoType === 'calculator' ? (
-              <div className="rounded-2xl bg-[#0C1427] text-[#F7F3EA] border border-[#22355E] p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-black text-[#FBBF24]">معاينة سريعة لحاسبة التسعير</span>
-                  <button
-                    type="button"
-                    onClick={onOpenFreeCalculator}
-                    className="text-[11px] font-bold text-sky-300 hover:underline cursor-pointer"
-                  >
-                    فتح الحاسبة الكاملة ↗
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  <label className="block space-y-1">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span>تكلفة الخامات</span>
-                      <span className="font-mono text-[#FBBF24]">{miniMaterials} ج.م</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={30}
-                      max={800}
-                      step={10}
-                      value={miniMaterials}
-                      onChange={(e) => setMiniMaterials(Number(e.target.value))}
-                      className="w-full accent-[#EA580C] cursor-pointer"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span>ساعات الشغل اليدوي</span>
-                      <span className="font-mono text-[#FBBF24]">{miniHours} ساعة</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={12}
-                      step={0.5}
-                      value={miniHours}
-                      onChange={(e) => setMiniHours(Number(e.target.value))}
-                      className="w-full accent-[#EA580C] cursor-pointer"
-                    />
-                  </label>
-                </div>
-                <div className="rounded-xl bg-[#132040] border border-[#22355E] p-3.5 flex items-center justify-between">
-                  <div>
-                    <span className="block text-[11px] text-[#94A3B8]">السعر العادل المقترح</span>
-                    <span className="text-xs text-[#CBD5E1]">تكلفة شاملة الهدر: {miniEstimatedCost} ج.م</span>
-                  </div>
-                  <span className="text-2xl font-mono font-black text-[#FBBF24]">
-                    {miniRetail} ج.م
-                  </span>
-                </div>
+            {funnel.customVideoUrl ? (
+              <div
+                style={{ borderColor: theme.borderColor }}
+                className={`${theme.cardRadius} overflow-hidden border bg-black aspect-video shadow-md`}
+              >
+                <video
+                  src={funnel.customVideoUrl}
+                  controls
+                  playsInline
+                  poster={funnel.customOgImageUrl || funnel.defaultImageUrl || '/og-image.jpg'}
+                  className="w-full h-full object-cover"
+                />
               </div>
             ) : (
-              <div className="rounded-2xl overflow-hidden border border-[#D4CCBC] dark:border-[#22355E] bg-[#0C1427]">
-                <img
-                  src={funnel.defaultImageUrl || '/og-image.jpg'}
-                  alt={funnel.titleAr}
-                  className="w-full aspect-[16/10] object-cover"
-                />
-                <div className="p-4 border-t border-[#1E2E52] flex items-center justify-between gap-2 text-xs text-[#CBD5E1]">
-                  <span className="font-black text-[#FBBF24] truncate">{funnel.shortLabelAr}</span>
-                  <span className="font-mono text-[11px] text-[#94A3B8] shrink-0">
-                    {getPublicAppOrigin().replace(/^https?:\/\//, '')}
-                  </span>
-                </div>
+              <div
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                className={`${theme.cardRadius} border overflow-hidden shadow-md`}
+              >
+                {funnel.key === 'standalone:shamousa' ? (
+                  <div className="p-6 flex flex-col items-center justify-center bg-gradient-to-b from-[#0C1427] to-[#162850] text-white text-center space-y-3">
+                    <img
+                      src="/shamousa_mascot_transparent.png"
+                      alt="شموسة الشمساوية"
+                      className="w-44 h-44 object-contain"
+                    />
+                    <p className="text-sm font-black text-amber-300">شموسة — مرشدتك الذكية في كل خطوة ☀️</p>
+                  </div>
+                ) : funnel.key === 'standalone:falcon' || funnel.packageId === 'ai_assistants' ? (
+                  <div className="p-6 flex flex-col items-center justify-center bg-gradient-to-b from-[#0C1427] to-[#162850] text-white text-center space-y-3">
+                    <img
+                      src="/falcon_mascot_transparent.png"
+                      alt="صقر الشمساوية"
+                      className="w-44 h-44 object-contain"
+                    />
+                    <p className="text-sm font-black text-amber-300">صقر الشمساوية — استوديو البوستات والذكاء الهندسي 🦅</p>
+                  </div>
+                ) : (
+                  <img
+                    src={
+                      funnel.customOgImageUrl ||
+                      (funnel.defaultImageUrl && funnel.defaultImageUrl !== '/og-image.jpg'
+                        ? funnel.defaultImageUrl
+                        : funnel.role === 'supplier'
+                        ? '/assets/theme-previews/woven-textile.jpg'
+                        : '/assets/theme-previews/hero-ceramic.jpg')
+                    }
+                    alt={funnel.titleAr}
+                    className="w-full aspect-[4/3] object-cover"
+                  />
+                )}
               </div>
             )}
           </div>
         </section>
 
-        {/* Story & Problem/Solution Section */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 border-t border-[#E5DEC9] dark:border-[#1B2B4E] pt-10">
-          <div className="lg:col-span-6 space-y-3">
-            <h2 className="text-lg sm:text-xl font-black text-[#0C1427] dark:text-[#F7F3EA]">
-              ليه عملنا «{funnel.shortLabelAr}» بشكل مستقل؟
-            </h2>
-            <p className="text-sm text-[#334155] dark:text-[#CBD5E1] leading-loose">
-              {funnel.storyAr}
+        {/* 3. Interactive Package-Specific Live Showcase (Tailored for all 16 funnels!) */}
+        <section className="space-y-3">
+          {renderInteractiveShowcase()}
+        </section>
+
+        {/* 4. Warm Egyptian 3-Step Walkthrough: "هتعمل إيه أول ما تدخل الباقة دي؟" */}
+        <section className="space-y-5">
+          <div className="space-y-1">
+            <p className="text-xs font-black" style={{ color: theme.accentText }}>
+              ببساطة ومن غير تعقيد
             </p>
-            {funnel.problemPointsAr.length > 0 && (
-              <div className="pt-2 space-y-2">
-                <p className="text-xs font-black text-[#C2410C] dark:text-[#FBBF24]">
-                  بتحل لك المشاكل دي من أول يوم:
-                </p>
-                <ul className="space-y-2">
-                  {funnel.problemPointsAr.map((pt, i) => (
-                    <li
-                      key={i}
-                      className="text-xs sm:text-sm text-[#475569] dark:text-[#CBD5E1] flex items-start gap-2 leading-relaxed"
-                    >
-                      <span className="text-[#EA580C] font-black mt-0.5">—</span>
-                      <span>{pt}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <h2
+              style={{ fontFamily: headingFont, fontWeight: headingWeight }}
+              className="text-2xl sm:text-3xl"
+            >
+              هتعمل إيه أول ما تدخل «{funnel.shortLabelAr}»؟
+            </h2>
           </div>
 
-          <div className="lg:col-span-6 rounded-2xl bg-white dark:bg-[#0D162E] border border-[#E5DEC9] dark:border-[#1E2E52] p-6 space-y-4">
-            <h3 className="text-base font-black text-[#0C1427] dark:text-[#F7F3EA]">
-              إيه اللي هيتفتحلك فوراً أول ما تبدأ؟
-            </h3>
-            <ul className="space-y-3">
-              {funnel.highlightsAr.map((h, i) => (
-                <li key={i} className="flex items-start gap-2.5 text-xs sm:text-sm text-[#1E293B] dark:text-[#E2E8F0] leading-relaxed">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                  <span>{h}</span>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {steps.map((st, idx) => (
+              <div
+                key={st.title}
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                className={`${theme.cardRadius} border p-5 space-y-2.5`}
+              >
+                <span
+                  style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                  className="inline-flex w-8 h-8 rounded-lg items-center justify-center font-mono tabular-nums text-sm font-black"
+                >
+                  {idx + 1}
+                </span>
+                <h3 className="text-base font-black leading-snug">{st.title}</h3>
+                <p className="text-xs leading-relaxed" style={{ color: theme.mutedColor }}>
+                  {st.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 5. Problem vs Solution Story */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div
+            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+            className={`lg:col-span-5 ${theme.cardRadius} border p-6 space-y-4`}
+          >
+            <h2 className="text-lg font-black">ليه عملنا الباقة دي مخصوص ليك؟</h2>
+            <p className="text-sm leading-relaxed" style={{ color: theme.mutedColor }}>
+              {funnel.storyAr}
+            </p>
+            <ul className="space-y-2.5 pt-1">
+              {funnel.problemPointsAr.map((pt, i) => (
+                <li key={i} className="flex items-start gap-2.5 text-xs font-bold leading-relaxed">
+                  <span className="mt-1.5 w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                  <span>{pt}</span>
                 </li>
               ))}
             </ul>
-            <div className="pt-3 border-t border-[#ECE6D9] dark:border-[#1B2B4E] flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-[#64748B] dark:text-[#94A3B8] font-bold">
-                مفيش زحمة ولا شاشات بيع — الباقة بتتفعل وتبدأ شغلك على طول.
-              </div>
-              <button
-                type="button"
-                onClick={handlePrimaryStart}
-                className="px-5 py-2.5 rounded-xl bg-[#0C1427] dark:bg-[#F59E0B] text-white dark:text-[#0C1427] text-xs font-black hover:opacity-95 transition cursor-pointer whitespace-nowrap"
-              >
-                {funnel.ctaLabelAr}
-              </button>
+          </div>
+
+          <div
+            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+            className={`lg:col-span-7 ${theme.cardRadius} border p-6 space-y-4`}
+          >
+            <h2 className="text-lg font-black">كل اللي هتستفيد بيه جوه «{funnel.shortLabelAr}»</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {funnel.highlightsAr.map((hl, i) => (
+                <div
+                  key={i}
+                  style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+                  className="rounded-xl p-3.5 border flex items-start gap-2.5"
+                >
+                  <CheckCircle2
+                    className="w-4 h-4 shrink-0 mt-0.5"
+                    style={{ color: theme.accentText }}
+                  />
+                  <span className="text-xs font-bold leading-relaxed">{hl}</span>
+                </div>
+              ))}
             </div>
           </div>
         </section>
 
-        {/* Quiet Footer Strip to Explore Markets & Platform */}
-        <footer className="border-t border-[#E5DEC9] dark:border-[#1B2B4E] pt-8 pb-4 flex flex-wrap items-center justify-between gap-4 text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">
-          <span>منظومة الشمساوية — فصّل اشتراكك بمزاجك على قد احتياجك</span>
-          <div className="flex flex-wrap items-center gap-4">
-            <button type="button" onClick={onOpenFreeCalculator} className="hover:text-[#EA580C] cursor-pointer">
-              الحاسبة المجانية
-            </button>
-            <button type="button" onClick={onOpenMarket} className="hover:text-[#EA580C] cursor-pointer">
-              سوق الشمساوية
-            </button>
-            <button type="button" onClick={onOpenSuppliersMarket} className="hover:text-[#EA580C] cursor-pointer">
-              سوق الموردين
-            </button>
-            <button type="button" onClick={onGoHome} className="hover:text-[#EA580C] cursor-pointer">
-              الصفحة الرئيسية
+        {/* 6. Clean Closing Conversion Band */}
+        <section
+          style={{ backgroundColor: '#0C1427', borderColor: theme.borderColor }}
+          className={`${theme.cardRadius} border text-white p-6 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6`}
+        >
+          <div className="space-y-2 max-w-2xl">
+            <h2
+              style={{ fontFamily: headingFont, fontWeight: headingWeight }}
+              className="text-2xl sm:text-3xl leading-tight"
+            >
+              جاهز تبدأ في «{funnel.shortLabelAr}»؟
+            </h2>
+            <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed">
+              سجّل حسابك المجاني في دقيقة واحدة، وهتلاقي الباقة متفعلة وجاهزة على حسابك فوراً بدون أي خطوات معقدة — وشموسة مستنياك جوه تساعدك في كل خطوة.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleStartSignup()}
+              style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+              className={`px-6 py-3.5 ${theme.buttonRadius} text-sm font-black inline-flex items-center gap-2 hover:opacity-90 transition cursor-pointer`}
+            >
+              <Play className="w-4 h-4" />
+              <span>{funnel.ctaLabelAr}</span>
             </button>
           </div>
-        </footer>
+        </section>
+
+        {/* 7. Explore Other Dedicated Package Pages */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-black">
+              استكشف باقات تانية في منظومة الشمساوية
+            </h3>
+            <button
+              type="button"
+              onClick={onGoHome}
+              style={{ color: theme.accentText }}
+              className="text-xs font-black hover:underline cursor-pointer"
+            >
+              عرض المنظومة الرئيسية بالكامل ←
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {siblingFunnels.map((sf) => (
+              <button
+                key={sf.key}
+                type="button"
+                onClick={() => onOpenFunnelPath(sf.path)}
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                className={`${theme.cardRadius} border p-4 text-start hover:opacity-90 transition cursor-pointer space-y-1.5`}
+              >
+                <span className="block text-sm font-black">{sf.shortLabelAr}</span>
+                <span className="block text-[11px] line-clamp-2" style={{ color: theme.mutedColor }}>
+                  {sf.subheadlineAr}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
       </main>
+
+      {/* 8. Context-Aware Floating Shamousa Chatbot (Same exact floating Shamousa as main landing page!) */}
+      <ShamousaLandingWidget
+        activeFilter={null}
+        onApplyFilter={() => {}}
+        onNavigateAction={(action) => {
+          if (action === 'register_supplier') handleStartSignup('supplier');
+          else if (action === 'open_marketplace') onOpenMarket();
+          else if (action === 'open_suppliers_market') onOpenSuppliersMarket();
+          else if (action === 'open_login') onOpenLogin();
+          else handleStartSignup('artisan');
+        }}
+        funnelContext={shamousaFunnelContext}
+        onNavigateFunnelPath={onOpenFunnelPath}
+        onStartCurrentFunnelSignup={() => handleStartSignup()}
+      />
     </div>
   );
 };
