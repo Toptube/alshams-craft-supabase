@@ -61,6 +61,11 @@ const ClientPublicPortalView = lazy(() =>
     default: m.ClientPublicPortalView,
   }))
 );
+const AboutUsPage = lazy(() =>
+  import('./components/landing/AboutUsPage').then((m) => ({
+    default: m.AboutUsPage,
+  }))
+);
 const AccessGate = lazy(() =>
   import('./components/gate/AccessGate').then((m) => ({ default: m.AccessGate }))
 );
@@ -2188,7 +2193,8 @@ export const App: React.FC = () => {
       | 'supplier_store'
       | 'client_portal'
       | 'free_calculator'
-      | 'package_funnel';
+      | 'package_funnel'
+      | 'about';
     slug?: string;
     productId?: string;
     funnelRole?: 'artisan' | 'supplier';
@@ -2197,6 +2203,18 @@ export const App: React.FC = () => {
     if (typeof window === 'undefined') return { type: 'app' };
     const pathname = window.location.pathname || '';
     const hash = window.location.hash || '';
+
+    // 000. Dedicated About Us / Our Story Page (/about, /about-us, /our-story, /story, /من-نحن)
+    let decodedPath = pathname;
+    try {
+      decodedPath = decodeURIComponent(pathname);
+    } catch {}
+    if (
+      /^\/(?:about|about-us|our-story|story|من-نحن)(?:\/|$)/i.test(decodedPath) ||
+      /^#\/?(?:about|about-us|our-story|story)(?:\/|$)/i.test(hash)
+    ) {
+      return { type: 'about' };
+    }
 
     // 0. Free Interactive Public Pricing Calculator (/free-calculator)
     if (
@@ -2485,12 +2503,83 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Helper for navigating cleanly to any funnel / market / calculator path without full reload
+  // Helper for navigating cleanly to any funnel / market / calculator / about path without full reload
   const openFunnelPathCleanly = (targetPath: string) => {
     const clean = (targetPath || '/').startsWith('/') ? targetPath : `/${targetPath}`;
     navigateCleanPath(clean);
     setActiveRoute(parseAppRoute());
   };
+
+  // Render Dedicated About Us / Our Story Page (/about, /about-us, /our-story)
+  if (activeRoute.type === 'about') {
+    return (
+      <Suspense fallback={<AppScreenFallback />}>
+        <AboutUsPage
+          isDarkMode={isDarkMode}
+          onToggleTheme={handleToggleTheme}
+          onJoinFamily={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthRegisterRole('artisan');
+            setAuthGatewayMode('signup');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/signup');
+            setActiveRoute({ type: 'app' });
+          }}
+          onJoinSupplier={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthRegisterRole('supplier');
+            setAuthGatewayMode('signup');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/signup/supplier');
+            setActiveRoute({ type: 'app' });
+          }}
+          onOpenLogin={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthGatewayMode('login');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/login');
+            setActiveRoute({ type: 'app' });
+          }}
+          onOpenMarket={() => {
+            navigateCleanPath('/market');
+            setActiveRoute({ type: 'market' });
+          }}
+          onOpenSuppliersMarket={() => {
+            navigateCleanPath('/suppliers-market');
+            setActiveRoute({ type: 'suppliers_market' });
+          }}
+          onOpenFreeCalculator={() => {
+            navigateCleanPath('/free-calculator');
+            setActiveRoute({ type: 'free_calculator' });
+          }}
+          onOpenFunnelPath={openFunnelPathCleanly}
+          onGoHome={() => {
+            navigateCleanPath('/');
+            setActiveRoute({ type: 'app' });
+            setActiveView('home');
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   // Render Free Public Interactive Pricing Calculator (/free-calculator)
   if (activeRoute.type === 'free_calculator') {
@@ -2539,6 +2628,7 @@ export const App: React.FC = () => {
             navigateCleanPath('/suppliers-market');
             setActiveRoute({ type: 'suppliers_market' });
           }}
+          onOpenAbout={() => openFunnelPathCleanly('/about')}
           onOpenFunnelPath={openFunnelPathCleanly}
         />
       </Suspense>
@@ -2602,6 +2692,7 @@ export const App: React.FC = () => {
               navigateCleanPath('/suppliers-market');
               setActiveRoute({ type: 'suppliers_market' });
             }}
+            onOpenAbout={() => openFunnelPathCleanly('/about')}
             onOpenFunnelPath={openFunnelPathCleanly}
             onGoHome={() => {
               navigateCleanPath('/');
@@ -2937,6 +3028,7 @@ export const App: React.FC = () => {
             navigateCleanPath('/suppliers-market');
             setActiveRoute({ type: 'suppliers_market' });
           }}
+          onOpenAbout={() => openFunnelPathCleanly('/about')}
           onOpenStore={(slug) => {
             navigateCleanPath(`/store/${encodeURIComponent(slug)}`);
             setActiveRoute({ type: 'store', slug });

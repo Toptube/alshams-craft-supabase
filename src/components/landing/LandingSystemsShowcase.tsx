@@ -1142,6 +1142,7 @@ interface LandingSystemsDrawerProps {
   onOpenMarketplace?: () => void;
   onOpenSuppliersMarket?: () => void;
   onOpenPackages?: () => void;
+  onOpenAbout?: () => void;
   isEn?: boolean;
 }
 
@@ -1158,6 +1159,7 @@ export const LandingSystemsDrawer: React.FC<LandingSystemsDrawerProps> = ({
   onOpenMarketplace,
   onOpenSuppliersMarket,
   onOpenPackages,
+  onOpenAbout,
   isEn = false,
 }) => {
   const catalog = getLandingSystemsCatalog(isEn);
@@ -1389,6 +1391,20 @@ export const LandingSystemsDrawer: React.FC<LandingSystemsDrawerProps> = ({
                     className={`w-full py-2.5 px-3.5 ${theme.buttonRadius} border text-xs font-black flex items-center justify-between cursor-pointer`}
                   >
                     <span>{isEn ? 'Browse B2B Suppliers Market' : 'تصفح سوق موردين الخامات (B2B)'}</span>
+                    <DirArrow className="w-4 h-4" />
+                  </button>
+                )}
+                {onOpenAbout && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAbout();
+                    }}
+                    style={{ backgroundColor: theme.softSurfaceBg, borderColor: theme.borderColor }}
+                    className={`w-full py-2.5 px-3.5 ${theme.buttonRadius} border text-xs font-black flex items-center justify-between cursor-pointer`}
+                  >
+                    <span>{isEn ? 'Our Story — About Al-Shamsawiya' : 'من نحن — حكاية عيلة الشمساوية'}</span>
                     <DirArrow className="w-4 h-4" />
                   </button>
                 )}

@@ -85,6 +85,7 @@ interface LandingPageProps {
   onOpenRegisterSupplier?: () => void;
   onOpenMarketplace?: () => void;
   onOpenSuppliersMarket?: () => void;
+  onOpenAbout?: () => void;
   onOpenStore?: (slug: string) => void;
   onOpenSupplierStore?: (slug: string) => void;
   isDarkMode?: boolean;
@@ -99,6 +100,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenRegisterSupplier,
   onOpenMarketplace,
   onOpenSuppliersMarket,
+  onOpenAbout,
   onOpenStore,
   onOpenSupplierStore,
   isDarkMode = false,
@@ -540,6 +542,15 @@ ${
                 {isEn ? 'Marketplace' : 'سوق الشمساوية'}
               </button>
             )}
+            {onOpenAbout && (
+              <button
+                type="button"
+                onClick={onOpenAbout}
+                className="hover:opacity-80 transition whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {isEn ? 'Our Story' : 'من نحن'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenLogin}
@@ -711,7 +722,7 @@ ${
 
             <p
               style={{ color: theme.mutedColor }}
-              className="text-xs sm:text-[15px] leading-relaxed max-w-xl"
+              className="text-sm sm:text-[16px] font-semibold leading-relaxed max-w-xl"
             >
               {isEn ? (
                 <>
@@ -1061,7 +1072,7 @@ ${
                   ? 'Never Pay for Tools You Don’t Use — Tailor Your Plan Module by Module'
                   : 'مش مجبر تدفع في حاجة مش محتاجها.. فصّل اشتراكك بمزاجك!'}
               </h2>
-              <p className="text-xs sm:text-sm leading-relaxed" style={{ color: theme.mutedColor }}>
+              <p className="text-xs sm:text-sm font-semibold leading-relaxed" style={{ color: theme.mutedColor }}>
                 {isEn
                   ? 'Start with the Core Package + your Personal Profile free forever. From «My Subscriptions», toggle only the modules you need (Storefront only, Costing & Stock, Shamousa alone or with Saqr, or the full suite) — and switch anytime without losing a single record. During launch, every package is 0 EGP!'
                   : 'الباقة الأساسية وصفحتك الشخصية مجاناً للأبد، ومن جوه «اشتراكاتي» تقدر تفتح اللي تحتاجه بس (متجر بس، حاسبة ومخزن بس، شموسة لوحدها أو مع صقر، أو المنظومة كلها) وتبدّل في أي وقت من غير ما تضيع أي بيانات — وحالياً كل الباقات مجاناً بالكامل لفترة محدودة!'}
@@ -1494,6 +1505,16 @@ ${
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            {onOpenAbout && (
+              <button
+                type="button"
+                onClick={onOpenAbout}
+                className="text-xs font-black hover:underline cursor-pointer"
+                style={{ color: theme.inkColor }}
+              >
+                {isEn ? 'Our Story' : 'من نحن'}
+              </button>
+            )}
             <LanguageSwitcher />
             <PWAInstallButton compact />
             <button
@@ -1519,6 +1540,7 @@ ${
         onOpenLogin={onOpenLogin}
         onOpenMarketplace={flags.artisanMarketplaceEnabled ? onOpenMarketplace : undefined}
         onOpenSuppliersMarket={flags.suppliersMarketplaceEnabled ? onOpenSuppliersMarket : undefined}
+        onOpenAbout={onOpenAbout}
         onOpenPackages={() => {
           setShamousaLandingFilter(null);
           setTimeout(() => {

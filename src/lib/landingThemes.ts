@@ -1410,10 +1410,28 @@ export function resolveWorldLandingTheme(
       softSurfaceBg: '#16223C',
       borderColor: '#24355B',
       inkColor: '#F8FAFC',
-      mutedColor: '#A3B3CE',
+      mutedColor: '#E2E8F0',
       accentText: '#FBBF24',
       cardShadow: 'shadow-lg shadow-black/25',
     };
   }
+
+  // ضمان تباين قراءة قوي وواضح للنصوص الفرعية في الوضع النهاري (كحلي غامق للعناوين وأسود/فحمي واضح للنصوص بدل الرصاصي الباهت)
+  if (!base.isDarkTheme && !(customColors && customColors.mutedColor)) {
+    return {
+      ...base,
+      inkColor: customColors?.inkColor || '#0B152B',
+      mutedColor: '#111827',
+    };
+  }
+
+  // في السمات الليلية الأصلية نرفع وضوح النص الفرعي أيضاً
+  if (base.isDarkTheme && !(customColors && customColors.mutedColor)) {
+    return {
+      ...base,
+      mutedColor: '#E2E8F0',
+    };
+  }
+
   return base;
 }

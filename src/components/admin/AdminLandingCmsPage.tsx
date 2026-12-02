@@ -34,6 +34,7 @@ import {
   LandingCmsConfig,
   LandingAccentTheme,
   LandingLayoutPreset,
+  DEFAULT_ABOUT_PAGE_CMS,
   DEFAULT_BRAND_ASSETS,
   DEFAULT_DESIGN_CONFIG,
   DEFAULT_LANDING_CMS_CONFIG,
@@ -49,6 +50,7 @@ import {
 import { LandingPage } from '../landing/LandingPage';
 import { LANDING_THEMES_LIST } from '../../lib/landingThemes';
 import { AdminLandingThemeStudioPanel } from './AdminLandingThemeStudioPanel';
+import { AdminAboutCmsEditor } from './AdminAboutCmsEditor';
 import { syncPlatformSettingsFromCloud } from '../../services/marketplaceCartService';
 import { processBrandAssetUpload } from '../../utils/imageTransparentProcessor';
 import { playSuccessSound, playErrorSound } from '../../lib/sounds';
@@ -61,6 +63,7 @@ export type CmsSectionTab =
   | 'brand_assets'
   | 'core_sections'
   | 'social_faq'
+  | 'about_story'
   | 'footer_gate';
 
 interface AdminLandingCmsPageProps {
@@ -704,6 +707,7 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
           { id: 'brand_assets' as const, label: 'شعارات شموسة وصقر', icon: <ImageIcon className="w-3.5 h-3.5" /> },
           { id: 'core_sections' as const, label: 'الأقسام والمميزات والأزرار', icon: <Layout className="w-3.5 h-3.5" /> },
           { id: 'social_faq' as const, label: 'الشهادات والجديد والأسئلة', icon: <MessageSquareQuote className="w-3.5 h-3.5" /> },
+          { id: 'about_story' as const, label: 'صفحة من نحن (عيلتنا)', icon: <Palette className="w-3.5 h-3.5" /> },
           { id: 'footer_gate' as const, label: 'بوابة الترحيب والتذييل', icon: <DoorOpen className="w-3.5 h-3.5" /> },
         ].map((tab) => (
           <button
@@ -721,6 +725,19 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
           </button>
         ))}
       </div>
+
+      {/* ==================== التبويب المخصص: تحرير صفحة «من نحن — عيلة الشمساوية» بالكامل ==================== */}
+      {activeTab === 'about_story' && (
+        <AdminAboutCmsEditor
+          config={cms.aboutPageConfig || DEFAULT_ABOUT_PAGE_CMS}
+          onChange={(updater) =>
+            setCms((prev) => ({
+              ...prev,
+              aboutPageConfig: updater(prev.aboutPageConfig || DEFAULT_ABOUT_PAGE_CMS),
+            }))
+          }
+        />
+      )}
 
       {/* ==================== التبويب الجديد: استوديو سمات وحقن تصميمات صفحة الهبوط ==================== */}
       {activeTab === 'design_injector' && (

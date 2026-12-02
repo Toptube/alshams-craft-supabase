@@ -128,6 +128,9 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
     } catch {}
   };
 
+  const memberDisplayName =
+    profile.brandName || profile.artistName || referralProfile.displayName || 'عضو الشمساوية';
+
   const handleSharePackageLink = async (
     e: React.MouseEvent,
     key: string,
@@ -140,7 +143,10 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
     window.setTimeout(() => {
       setSharedLinkKey((prev) => (prev === key ? null : prev));
     }, 2200);
-    const shareText = `${title} — منظومة الشمساوية\nجرّبها الآن من خلال رابط الدعوة الخاص بي:\n${url}`;
+    const isAbout = key.includes('about');
+    const shareText = isAbout
+      ? `يشرفني أنا «${memberDisplayName}» من عيلة الشمساوية إنك تنضم معانا ☀️\nتعالَ اتعرّف على حكاية عيلتنا — كلنا في ضهر بعض:\n${url}`
+      : `يشرفني أنا «${memberDisplayName}» من عيلة الشمساوية إنك تنضم معانا ☀️\nفي انتظارك تستفيد من ${title} — عيلة كلنا في ضهر بعض:\n${url}`;
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({ title, text: shareText, url });
@@ -713,7 +719,9 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
                     const pkgLink = buildPackageFunnelUrl(
                       isSupplier ? 'supplier' : 'artisan',
                       pkg.id,
-                      referralProfile.code
+                      referralProfile.code,
+                      undefined,
+                      memberDisplayName
                     );
                     const linkKey = `pkg_${pkg.id}`;
                     const isCopied = copiedLinkKey === linkKey;
@@ -777,12 +785,18 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {(
             [
+              { key: 'about' as StandaloneFunnelKey, label: 'حكاية عيلتنا (من نحن)' },
               { key: 'free_calculator' as StandaloneFunnelKey, label: 'الحاسبة المجانية' },
               { key: 'falcon' as StandaloneFunnelKey, label: 'رابط صقر AI' },
               { key: 'shamousa' as StandaloneFunnelKey, label: 'رابط شموسة AI' },
             ] as const
           ).map((item) => {
-            const url = buildStandaloneFunnelUrl(item.key, referralProfile.code);
+            const url = buildStandaloneFunnelUrl(
+              item.key,
+              referralProfile.code,
+              undefined,
+              memberDisplayName
+            );
             const k = `quick_${item.key}`;
             const isCopied = copiedLinkKey === k;
             return (

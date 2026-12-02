@@ -77,7 +77,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'alshams-v2026-funnels',
+          cacheId: 'alshams-v2026-about-story',
           importScripts: ['/sw-push.js'],
           skipWaiting: true,
           clientsClaim: true,
@@ -87,6 +87,9 @@ export default defineConfig(() => {
             /^\/api\//,
             /^\/ws\//,
             /^\/go\//,
+            /^\/about/,
+            /^\/our-story/,
+            /^\/story/,
             /^\/free-calculator/,
             /^\/calculator-free/,
             /^\/pricing-calculator/,

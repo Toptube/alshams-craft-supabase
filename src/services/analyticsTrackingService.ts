@@ -447,6 +447,7 @@ export function buildAnalyticsSummaryFromEvents(
     }> = [
       ...(
         [
+          'about',
           'free_calculator',
           'falcon',
           'shamousa',

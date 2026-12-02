@@ -81,10 +81,11 @@ interface SharedLandingTopBarProps {
   isPreview?: boolean;
   /** 'main' shows anchor links on the main landing page; 'funnel' shows direct navigation across the platform */
   mode?: 'main' | 'funnel';
-  activeNavKey?: 'calculator' | 'market' | 'suppliers_market' | 'funnel' | 'main';
+  activeNavKey?: 'calculator' | 'market' | 'suppliers_market' | 'funnel' | 'main' | 'about';
   audioPlayerRef?: React.RefObject<AlShamsAudioPlayerHandle | null>;
   onOpenSystemsDrawer?: () => void;
   onGoHome?: () => void;
+  onOpenAbout?: () => void;
   onOpenLogin: () => void;
   onOpenRegister: () => void;
   onOpenRegisterSupplier?: () => void;
@@ -103,6 +104,7 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
   audioPlayerRef: externalAudioRef,
   onOpenSystemsDrawer,
   onGoHome,
+  onOpenAbout,
   onOpenLogin,
   onOpenRegister,
   onOpenRegisterSupplier,
@@ -285,6 +287,17 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
               </button>
             )}
 
+            {onOpenAbout && (
+              <button
+                type="button"
+                onClick={onOpenAbout}
+                style={activeNavKey === 'about' ? { color: theme.accentText } : undefined}
+                className="hover:opacity-80 transition whitespace-nowrap shrink-0 cursor-pointer font-black"
+              >
+                {isEn ? 'Our Story' : 'من نحن'}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenLogin}
@@ -381,6 +394,7 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
           onOpenLogin={onOpenLogin}
           onOpenMarketplace={flags.artisanMarketplaceEnabled ? onOpenMarketplace : undefined}
           onOpenSuppliersMarket={flags.suppliersMarketplaceEnabled ? onOpenSuppliersMarket : undefined}
+          onOpenAbout={onOpenAbout}
           onOpenPackages={() => {
             setInternalDrawerOpen(false);
             if (onGoHome) onGoHome();

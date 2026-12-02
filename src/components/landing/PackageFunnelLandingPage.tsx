@@ -23,9 +23,12 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  buildFunnelInvitationCopy,
   buildPackageFunnelUrl,
+  buildPersonalizedShareMessage,
   buildStandaloneFunnelUrl,
   captureReferralCodeFromCurrentUrl,
+  captureReferrerNameFromCurrentUrl,
   PACKAGE_FUNNELS_CATALOG,
   PackageFunnelDefinition,
   resolveFunnelWithAdminOverride,
@@ -46,6 +49,7 @@ interface PackageFunnelLandingPageProps {
   onOpenFreeCalculator: () => void;
   onOpenMarket: () => void;
   onOpenSuppliersMarket: () => void;
+  onOpenAbout?: () => void;
   onOpenFunnelPath: (path: string) => void;
   onGoHome: () => void;
 }
@@ -154,6 +158,7 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
   onOpenFreeCalculator,
   onOpenMarket,
   onOpenSuppliersMarket,
+  onOpenAbout,
   onOpenFunnelPath,
   onGoHome,
 }) => {
@@ -205,13 +210,31 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
     });
   }, [funnel.ogTitleAr, funnel.key, funnel.titleAr]);
 
+  const activeRefCode = useMemo(() => captureReferralCodeFromCurrentUrl(), []);
+  const activeReferrerName = useMemo(() => captureReferrerNameFromCurrentUrl(), []);
+  const inviteBanner = useMemo(
+    () =>
+      buildFunnelInvitationCopy({
+        packageTitle: funnel.shortLabelAr || funnel.titleAr,
+        refCode: activeRefCode,
+        referrerName: activeReferrerName,
+      }),
+    [funnel.shortLabelAr, funnel.titleAr, activeRefCode, activeReferrerName]
+  );
+
   const shareUrl = useMemo(() => {
     if (funnel.kind === 'package' && funnel.packageId) {
-      return buildPackageFunnelUrl(funnel.role, funnel.packageId);
+      return buildPackageFunnelUrl(
+        funnel.role,
+        funnel.packageId,
+        activeRefCode,
+        undefined,
+        activeReferrerName
+      );
     }
     const standaloneKey = funnel.key.replace(/^standalone:/, '') as StandaloneFunnelKey;
-    return buildStandaloneFunnelUrl(standaloneKey);
-  }, [funnel]);
+    return buildStandaloneFunnelUrl(standaloneKey, activeRefCode, undefined, activeReferrerName);
+  }, [funnel, activeRefCode, activeReferrerName]);
 
   const handleCopy = async () => {
     try {
@@ -228,7 +251,12 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
   };
 
   const handleShare = async () => {
-    const text = `${funnel.titleAr}\n${funnel.subheadlineAr}\n${shareUrl}`;
+    const text = buildPersonalizedShareMessage({
+      packageTitle: funnel.shortLabelAr || funnel.titleAr,
+      url: shareUrl,
+      refCode: activeRefCode,
+      referrerName: activeReferrerName,
+    });
     trackAnalyticsEvent({
       targetType: 'funnel',
       targetKey: funnel.key,
@@ -1292,9 +1320,28 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
         onOpenRegisterSupplier={() => handleStartSignup('supplier')}
         onOpenMarketplace={onOpenMarket}
         onOpenSuppliersMarket={onOpenSuppliersMarket}
+        onOpenAbout={onOpenAbout}
         onOpenFreeCalculator={onOpenFreeCalculator}
         onToggleTheme={onToggleTheme}
       />
+
+      {/* Personalized Member Referral or Official Package Invitation Ribbon */}
+      <div className="bg-[#0B152B] text-[#FAF6EE] border-b border-[#EA580C]/40">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-[#EA580C] shrink-0 animate-pulse" />
+            <p className="text-xs sm:text-sm font-black leading-snug">
+              {inviteBanner.headlineText}{' '}
+              <span className="font-semibold text-[#F3EBD9] hidden md:inline">
+                — {inviteBanner.subText}
+              </span>
+            </p>
+          </div>
+          <span className="text-[11px] font-bold text-[#FBBF24] shrink-0">
+            {inviteBanner.badgeText}
+          </span>
+        </div>
+      </div>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-12 pb-28">
         {/* 2. Bespoke Package Hero */}
@@ -1316,13 +1363,13 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
             </div>
 
             <h1
-              style={{ fontFamily: headingFont, fontWeight: headingWeight }}
+              style={{ fontFamily: headingFont, fontWeight: headingWeight, color: theme.inkColor }}
               className="text-3xl sm:text-5xl leading-[1.18] tracking-tight"
             >
               {funnel.headlineAr}
             </h1>
 
-            <p className="text-sm sm:text-lg leading-relaxed" style={{ color: theme.mutedColor }}>
+            <p className="text-sm sm:text-lg font-semibold leading-relaxed" style={{ color: theme.mutedColor }}>
               {funnel.subheadlineAr}
             </p>
 

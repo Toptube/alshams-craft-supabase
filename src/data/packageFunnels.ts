@@ -13,6 +13,7 @@ export type StandaloneFunnelKey =
   | 'free_calculator'
   | 'falcon'
   | 'shamousa'
+  | 'about'
   | 'main'
   | 'market'
   | 'suppliers_market';
@@ -639,6 +640,30 @@ export const STANDALONE_FUNNELS_CATALOG: Record<StandaloneFunnelKey, PackageFunn
     accentHex: '#EA580C',
     interactiveDemoType: 'storefront',
   },
+  about: {
+    key: 'standalone:about',
+    kind: 'standalone',
+    role: 'artisan',
+    slug: 'about',
+    path: '/about',
+    shortLabelAr: 'صفحة من نحن — حكاية عيلة الشمساوية',
+    titleAr: 'من نحن — حكاية عيلة الشمساوية',
+    headlineAr: 'مش لازم تكون كبير علشان تبدأ كبير... المهم تلاقي اللي يقف في ضهرك.',
+    subheadlineAr:
+      'إحنا مش بنبني منصة... إحنا بنبني عيلة. عيلة كلنا في ضهر بعض.',
+    storyAr:
+      'قصة الشمس كرافت وتايجوس ورؤية المهندس حسام بسيوني لبناء مجتمع حقيقي يجمع الفنانين وأصحاب الورش والموردين.',
+    problemPointsAr: [],
+    highlightsAr: [],
+    ctaLabelAr: 'يشرفنا تكون عضو في عيلة الشمساوية',
+    secondaryNoteAr: '',
+    ogTitleAr: 'من نحن | حكاية عيلة الشمساوية — كلنا في ضهر بعض',
+    ogDescriptionAr:
+      'إحنا مش بنبني منصة... إحنا بنبني عيلة. عيلة كلنا في ضهر بعض. تعرّف على قصة الشمس كرافت وتايجوس ورؤية المهندس حسام بسيوني.',
+    defaultImageUrl: '/assets/about/family-group-og.png',
+    accentHex: '#EA580C',
+    interactiveDemoType: 'profile',
+  },
   suppliers_market: {
     key: 'standalone:suppliers_market',
     kind: 'standalone',
@@ -727,7 +752,8 @@ export function buildPackageFunnelUrl(
   role: FunnelAudienceRole,
   packageId: SubscriptionPackageId,
   refCode?: string | null,
-  origin?: string
+  origin?: string,
+  referrerName?: string | null
 ): string {
   const base = (origin && origin.trim() ? origin.trim() : getPublicAppOrigin()).replace(/\/+$/, '');
   const slug =
@@ -735,21 +761,113 @@ export function buildPackageFunnelUrl(
       ? SUPPLIER_PACKAGE_SLUGS[packageId] || packageId
       : ARTISAN_PACKAGE_SLUGS[packageId] || packageId;
   const cleanRef = (refCode || '').trim();
-  const qs = cleanRef ? `?ref=${encodeURIComponent(cleanRef)}` : '';
-  return `${base}/go/${role}/${slug}${qs}`;
+  const cleanBy = (referrerName || '').trim().slice(0, 48);
+  const params = new URLSearchParams();
+  if (cleanRef) params.set('ref', cleanRef);
+  if (cleanBy && cleanRef) params.set('by', cleanBy);
+  const qs = params.toString();
+  return `${base}/go/${role}/${slug}${qs ? `?${qs}` : ''}`;
 }
 
 export function buildStandaloneFunnelUrl(
   key: StandaloneFunnelKey,
   refCode?: string | null,
-  origin?: string
+  origin?: string,
+  referrerName?: string | null
 ): string {
   const base = (origin && origin.trim() ? origin.trim() : getPublicAppOrigin()).replace(/\/+$/, '');
   const def = STANDALONE_FUNNELS_CATALOG[key];
   const path = def?.path || '/';
   const cleanRef = (refCode || '').trim();
-  const qs = cleanRef ? `?ref=${encodeURIComponent(cleanRef)}` : '';
-  return `${base}${path}${qs}`;
+  const cleanBy = (referrerName || '').trim().slice(0, 48);
+  const params = new URLSearchParams();
+  if (cleanRef) params.set('ref', cleanRef);
+  if (cleanBy && cleanRef) params.set('by', cleanBy);
+  const qs = params.toString();
+  return `${base}${path}${qs ? `?${qs}` : ''}`;
+}
+
+const PENDING_REF_BY_KEY = 'alshams_pending_ref_by_name';
+
+export function captureReferrerNameFromCurrentUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const by = (params.get('by') || params.get('from') || params.get('inviter') || '').trim();
+    if (by && by.length >= 2 && by.length <= 60) {
+      localStorage.setItem(PENDING_REF_BY_KEY, by);
+      return by;
+    }
+    // Only return persisted name if URL actually has ?ref= or ?by=
+    if (params.get('ref') || params.get('invite') || params.get('code')) {
+      return localStorage.getItem(PENDING_REF_BY_KEY);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface FunnelInvitationCopy {
+  isMemberReferral: boolean;
+  badgeText: string;
+  headlineText: string;
+  subText: string;
+}
+
+export function buildFunnelInvitationCopy(input: {
+  packageTitle: string;
+  isAbout?: boolean;
+  refCode?: string | null;
+  referrerName?: string | null;
+}): FunnelInvitationCopy {
+  const cleanPkg = (input.packageTitle || 'منظومة الشمساوية').trim();
+  const cleanRef = (input.refCode || '').trim();
+  const cleanBy = (input.referrerName || '').trim();
+
+  if (cleanBy) {
+    return {
+      isMemberReferral: true,
+      badgeText: `دعوة خاصة من عيلة الشمساوية · كود ${cleanRef || 'العيلة'}`,
+      headlineText: `يشرفني أنا «${cleanBy}» من عيلة الشمساوية إنك تنضم معانا ☀️`,
+      subText: input.isAbout
+        ? `أنا في انتظارك تتعرف على حكاية عيلتنا وتنضم معانا — عيلة كلنا في ضهر بعض.`
+        : `أنا في انتظارك تنضم معانا وتستفيد من ${cleanPkg} — عيلة كلنا في ضهر بعض.`,
+    };
+  }
+
+  if (cleanRef) {
+    return {
+      isMemberReferral: true,
+      badgeText: `دعوة خاصة من عضو في عيلة الشمساوية · كود ${cleanRef}`,
+      headlineText: `يشرفني كعضو في عيلة الشمساوية إنك تنضم معانا ☀️`,
+      subText: input.isAbout
+        ? `عيلتك في انتظارك — تعرّف على حكايتنا وانضم لبيت الحرفيين والموردين.`
+        : `في انتظارك تنضم معانا وتستفيد من ${cleanPkg} — عيلة كلنا في ضهر بعض.`,
+    };
+  }
+
+  return {
+    isMemberReferral: false,
+    badgeText: 'دعوة رسمية من منظومة الشمساوية',
+    headlineText: input.isAbout
+      ? 'يشرفنا تكون عضو في عيلة الشمساوية ☀️'
+      : `يشرفنا انضمامك لـ ${cleanPkg} — منظومة الشمساوية ☀️`,
+    subText: input.isAbout
+      ? 'إحنا مش بنبني منصة... إحنا بنبني عيلة كلنا في ضهر بعض.'
+      : 'عيلتك في انتظارك — ابدأ مجاناً وفصّل أدواتك على قد شغلك.',
+  };
+}
+
+export function buildPersonalizedShareMessage(input: {
+  packageTitle: string;
+  url: string;
+  isAbout?: boolean;
+  refCode?: string | null;
+  referrerName?: string | null;
+}): string {
+  const copy = buildFunnelInvitationCopy(input);
+  return `${copy.headlineText}\n${copy.subText}\n${input.url}`;
 }
 
 // ── Pending Funnel Signup Intent (للتفعيل السلس التلقائي بدون شاشة بيع مزعجة بعد التسجيل) ──

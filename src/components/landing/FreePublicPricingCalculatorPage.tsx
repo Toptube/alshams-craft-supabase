@@ -11,8 +11,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  buildFunnelInvitationCopy,
+  buildPersonalizedShareMessage,
   buildStandaloneFunnelUrl,
   captureReferralCodeFromCurrentUrl,
+  captureReferrerNameFromCurrentUrl,
   resolveFunnelWithAdminOverride,
   SavedFreeCalcDraft,
   savePendingFunnelSignupIntent,
@@ -36,6 +39,7 @@ interface FreePublicPricingCalculatorPageProps {
   onGoHome: () => void;
   onOpenMarket: () => void;
   onOpenSuppliersMarket: () => void;
+  onOpenAbout?: () => void;
   onOpenFunnelPath: (path: string) => void;
 }
 
@@ -115,6 +119,7 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
   onGoHome,
   onOpenMarket,
   onOpenSuppliersMarket,
+  onOpenAbout,
   onOpenFunnelPath,
 }) => {
   const funnel = useMemo(
@@ -257,7 +262,22 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
     onStartSignupWithIntent('artisan');
   };
 
-  const shareUrl = useMemo(() => buildStandaloneFunnelUrl('free_calculator'), []);
+  const activeRefCode = useMemo(() => captureReferralCodeFromCurrentUrl(), []);
+  const activeReferrerName = useMemo(() => captureReferrerNameFromCurrentUrl(), []);
+  const inviteBanner = useMemo(
+    () =>
+      buildFunnelInvitationCopy({
+        packageTitle: 'حاسبة التسعير المجانية',
+        refCode: activeRefCode,
+        referrerName: activeReferrerName,
+      }),
+    [activeRefCode, activeReferrerName]
+  );
+
+  const shareUrl = useMemo(
+    () => buildStandaloneFunnelUrl('free_calculator', activeRefCode, undefined, activeReferrerName),
+    [activeRefCode, activeReferrerName]
+  );
 
   const handleCopyShareLink = async () => {
     try {
@@ -274,7 +294,12 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
   };
 
   const handleNativeShare = async () => {
-    const text = `احسب تكلفة شغلك الهاند ميد وسعّر صح مجاناً بدون تسجيل على حاسبة منظومة الشمساوية:\n${shareUrl}`;
+    const text = buildPersonalizedShareMessage({
+      packageTitle: 'حاسبة التسعير المجانية',
+      url: shareUrl,
+      refCode: activeRefCode,
+      referrerName: activeReferrerName,
+    });
     trackAnalyticsEvent({
       targetType: 'funnel',
       targetKey: funnel.key,
@@ -316,14 +341,33 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
         onOpenRegisterSupplier={() => onStartSignupWithIntent('supplier')}
         onOpenMarketplace={onOpenMarket}
         onOpenSuppliersMarket={onOpenSuppliersMarket}
+        onOpenAbout={onOpenAbout}
         onToggleTheme={onToggleTheme}
       />
+
+      {/* Personalized Member Referral / Official Invitation Ribbon */}
+      <div className="bg-[#0B152B] text-[#FAF6EE] border-b border-[#EA580C]/40">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-[#EA580C] shrink-0 animate-pulse" />
+            <p className="text-xs sm:text-sm font-black leading-snug">
+              {inviteBanner.headlineText}{' '}
+              <span className="font-semibold text-[#F3EBD9] hidden md:inline">
+                — {inviteBanner.subText}
+              </span>
+            </p>
+          </div>
+          <span className="text-[11px] font-bold text-[#FBBF24] shrink-0">
+            {inviteBanner.badgeText}
+          </span>
+        </div>
+      </div>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8 pb-24">
         {/* Editorial Hero Header */}
         <section className="space-y-4 max-w-3xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#C2410C] dark:text-[#FBBF24]">
+            <div className="flex items-center gap-2 text-xs font-black text-[#C2410C] dark:text-[#FBBF24]">
               <Calculator className="w-4 h-4" />
               <span>أداة مجانية 100% بدون تسجيل دخول · من منظومة الشمساوية</span>
             </div>
@@ -334,7 +378,7 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
                 className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
                   copiedLink
                     ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C]'
+                    : 'bg-white dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#0B152B] dark:text-[#F7F3EA] hover:border-[#EA580C]'
                 }`}
               >
                 {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -343,7 +387,7 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
               <button
                 type="button"
                 onClick={handleNativeShare}
-                className="p-1.5 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C] transition cursor-pointer"
+                className="p-1.5 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-[#0B152B] dark:text-[#F7F3EA] hover:border-[#EA580C] transition cursor-pointer"
                 title="مشاركة الحاسبة"
                 aria-label="مشاركة الحاسبة"
               >
@@ -351,16 +395,16 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
               </button>
             </div>
           </div>
-          <h1 className="text-2xl sm:text-4xl font-black leading-tight text-[#0C1427] dark:text-[#F7F3EA]">
+          <h1 className="text-2xl sm:text-4xl font-black leading-tight text-[#0B152B] dark:text-[#F7F3EA]">
             {funnel.headlineAr}
           </h1>
-          <p className="text-sm sm:text-base text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
+          <p className="text-sm sm:text-base font-semibold text-[#111827] dark:text-[#F1F5F9] leading-relaxed">
             {funnel.subheadlineAr}
           </p>
 
           {/* Quick Craft Preset Strip */}
           <div className="pt-2 flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">
+            <span className="text-xs font-black text-[#0B152B] dark:text-[#E2E8F0]">
               جرّب مثال سريع لحرفتك:
             </span>
             {CRAFT_PRESETS.map((preset) => (

@@ -2182,6 +2182,102 @@ async function resolveDynamicOgForPath(
   };
 
   const cleanPathname = (url.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
+  const rawRefParam = (
+    url.searchParams.get('ref') ||
+    url.searchParams.get('invite') ||
+    url.searchParams.get('code') ||
+    ''
+  ).trim();
+  const rawByParam = (
+    url.searchParams.get('by') ||
+    url.searchParams.get('from') ||
+    url.searchParams.get('inviter') ||
+    ''
+  )
+    .trim()
+    .slice(0, 60);
+
+  // Resolve inviter display name for WhatsApp/Social OG cards when ?ref= is shared without ?by=
+  const resolveInviterName = async (): Promise<string> => {
+    if (rawByParam) return rawByParam;
+    if (!rawRefParam) return '';
+    try {
+      const refClean = rawRefParam.toUpperCase();
+      // Check stored referral profiles in platform_settings if available
+      const refRes = await supabaseRestFetch(
+        env,
+        `platform_settings?select=value&key=eq.referral_profiles_v1&limit=1`
+      );
+      if (refRes && refRes.ok) {
+        const rows: any = await refRes.json().catch(() => []);
+        const mapObj = Array.isArray(rows) ? rows[0]?.value : null;
+        if (mapObj && typeof mapObj === 'object') {
+          const allProfiles = Array.isArray(mapObj) ? mapObj : Object.values(mapObj);
+          const hit = (allProfiles as any[]).find(
+            (p) => String(p?.code || '').trim().toUpperCase() === refClean
+          );
+          if (hit?.displayName) return String(hit.displayName).trim().slice(0, 60);
+        }
+      }
+    } catch {
+      // graceful fallback
+    }
+    return '';
+  };
+
+  if (
+    cleanPathname === '/about' ||
+    cleanPathname === '/about-us' ||
+    cleanPathname === '/our-story' ||
+    cleanPathname === '/story'
+  ) {
+    let aboutTitle = 'من نحن | حكاية عيلة الشمساوية — كلنا في ضهر بعض';
+    let aboutDesc =
+      'إحنا مش بنبني منصة... إحنا بنبني عيلة. عيلة كلنا في ضهر بعض. تعرّف على قصة الشمس كرافت وتايجوس ورؤية المهندس حسام بسيوني.';
+    let aboutImage = `${url.origin}/assets/about/family-group-og.png`;
+
+    try {
+      const settingsRes = await supabaseRestFetch(
+        env,
+        'platform_settings?select=value&key=eq.global_platform_config&limit=1'
+      );
+      if (settingsRes && settingsRes.ok) {
+        const rows: any = await settingsRes.json().catch(() => []);
+        const aboutOg = Array.isArray(rows) ? rows[0]?.value?.landingCms?.aboutPageConfig?.og : null;
+        if (aboutOg?.title) aboutTitle = String(aboutOg.title).trim().slice(0, 95);
+        if (aboutOg?.description) aboutDesc = String(aboutOg.description).trim().slice(0, 175);
+        const customImg = String(aboutOg?.imageUrl || '').trim();
+        if (/^https?:\/\//i.test(customImg)) {
+          aboutImage = customImg;
+        } else if (customImg.startsWith('/') && !customImg.startsWith('//')) {
+          aboutImage = `${url.origin}${customImg}`;
+        }
+      }
+    } catch {
+      // graceful fallback
+    }
+
+    const inviterName = await resolveInviterName();
+    if (inviterName) {
+      aboutTitle = `يشرفني أنا ${inviterName} من عيلة الشمساوية | حكاية عيلتنا`;
+      aboutDesc = `أنا في انتظارك تتعرف على حكاية عيلة الشمساوية وتنضم معانا — كلنا في ضهر بعض. ${aboutDesc}`.slice(
+        0,
+        180
+      );
+    } else if (rawRefParam) {
+      aboutTitle = `يشرفنا انضمامك لعيلة الشمساوية (دعوة خاصة) | من نحن`;
+    } else {
+      aboutTitle = `يشرفنا تكون عضو في عيلة الشمساوية | ${aboutTitle}`.slice(0, 110);
+    }
+
+    return {
+      title: aboutTitle,
+      description: aboutDesc,
+      image: aboutImage,
+      pageUrl: `${url.origin}/about${url.search || ''}`,
+    };
+  }
+
   const matchedFunnel = EDGE_FUNNEL_META[cleanPathname];
   if (matchedFunnel) {
     let finalTitle = matchedFunnel.title;
@@ -2219,11 +2315,24 @@ async function resolveDynamicOgForPath(
     } catch {
       // graceful fallback
     }
+
+    const shortPkgName = finalTitle.split('|')[0].trim();
+    const inviterName = await resolveInviterName();
+    if (inviterName) {
+      finalTitle = `يشرفني أنا ${inviterName} من عيلة الشمساوية | ${shortPkgName}`.slice(0, 110);
+      finalDesc = `أنا في انتظارك تنضم معانا وتستفيد من ${shortPkgName} — ${finalDesc}`.slice(0, 180);
+    } else if (rawRefParam) {
+      finalTitle = `يشرفني كعضو في عيلة الشمساوية انضمامك | ${shortPkgName}`.slice(0, 110);
+      finalDesc = `في انتظارك تنضم معانا في عيلة الشمساوية — ${finalDesc}`.slice(0, 180);
+    } else {
+      finalTitle = `يشرفنا انضمامك لـ ${shortPkgName} | منظومة الشمساوية`.slice(0, 110);
+    }
+
     return {
       title: finalTitle,
       description: finalDesc,
       image: finalImage,
-      pageUrl: `${url.origin}${cleanPathname}`,
+      pageUrl: `${url.origin}${cleanPathname}${url.search || ''}`,
     };
   }
 

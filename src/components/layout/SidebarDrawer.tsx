@@ -402,7 +402,8 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                   track: role,
                 });
                 const pkgId = userSub.activePackageIds.find((id) => id !== 'core_free') || 'core_free';
-                const link = buildPackageFunnelUrl(role, pkgId, ref.code);
+                const inviterName = profile.brandName || profile.artistName || 'عضو الشمساوية';
+                const link = buildPackageFunnelUrl(role, pkgId, ref.code, undefined, inviterName);
                 try {
                   await navigator.clipboard.writeText(link);
                   setCopiedSidebarLink(true);

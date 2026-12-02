@@ -197,9 +197,13 @@ export const AdminPackagesManagerPage: React.FC<AdminPackagesManagerPageProps> =
 
   const handleShareAdminUrl = async (key: string, title: string, url: string) => {
     playButtonClickSound();
+    const isAbout = key.includes('about');
+    const inviteText = isAbout
+      ? `يشرفنا تكون عضو في عيلة الشمساوية ☀️\nإحنا مش بنبني منصة... إحنا بنبني عيلة كلنا في ضهر بعض.\n${url}`
+      : `يشرفنا انضمامك لـ ${title} — منظومة الشمساوية ☀️\nعيلتك في انتظارك — ابدأ مجاناً وفصّل أدواتك على قد شغلك.\n${url}`;
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
-        await navigator.share({ title, text: `${title}\n${url}`, url });
+        await navigator.share({ title, text: inviteText, url });
         return;
       } catch {}
     }
@@ -1151,6 +1155,7 @@ export const AdminPackagesManagerPage: React.FC<AdminPackagesManagerPageProps> =
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {(
             [
+              'about',
               'free_calculator',
               'falcon',
               'shamousa',

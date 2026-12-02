@@ -190,7 +190,8 @@ export const SmartOnboardingChecklist: React.FC<SmartOnboardingChecklistProps> =
         });
         const primaryPkg =
           userSub.activePackageIds.find((id) => id !== 'core_free') || 'core_free';
-        url = buildPackageFunnelUrl(role, primaryPkg, refProf.code);
+        const inviterName = profile.brandName || profile.artistName || 'عضو الشمساوية';
+        url = buildPackageFunnelUrl(role, primaryPkg, refProf.code, undefined, inviterName);
       }
       try {
         await navigator.clipboard.writeText(url);
