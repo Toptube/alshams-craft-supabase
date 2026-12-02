@@ -2258,7 +2258,7 @@ export function resolveShamousaLocalChatbot(
         label: canCosting ? '3) مشكلة في التسعير أو الربح 🧮' : '3) مراجعة صفحتي الشخصية 👤',
         queryText: canCosting ? 'ليه بخسر' : 'راجع صفحتي الشخصية',
       },
-      { id: 'emp_4', label: '4) تواصل مع الدعم الفني 💬', queryText: 'ورشتي فاضيه' },
+      { id: 'emp_4', label: '4) تواصل مع الدعم الفني 💬', queryText: 'عايز أتواصل مع الدعم الفني' },
     ];
     return {
       handled: true,

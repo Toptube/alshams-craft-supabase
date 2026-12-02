@@ -234,7 +234,7 @@ export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
     title: 'حكاية الشمساوية — عيلة كلنا في ضهر بعض',
     description:
       'إحنا مش بنبني منصة... إحنا بنبني عيلة. عيلة كلنا في ضهر بعض. تعرّف على قصة الشمس كرافت وتايجوس ورؤية المهندس حسام بسيوني.',
-    imageUrl: '/assets/about/family-group-og.png',
+    imageUrl: '/assets/about/family-group-og.jpg',
   },
   hero: {
     eyebrow: 'حكاية الشمساوية',
@@ -1323,6 +1323,12 @@ export function normalizeLandingCmsConfig(raw?: Partial<LandingCmsConfig> | null
       og: {
         ...DEFAULT_ABOUT_PAGE_CMS.og,
         ...(r.aboutPageConfig?.og || {}),
+        imageUrl:
+          !r.aboutPageConfig?.og?.imageUrl ||
+          r.aboutPageConfig.og.imageUrl === '/assets/about/family-group-og.png' ||
+          r.aboutPageConfig.og.imageUrl === '/og-image.jpg'
+            ? '/assets/about/family-group-og.jpg'
+            : r.aboutPageConfig.og.imageUrl,
       },
       hero: {
         ...DEFAULT_ABOUT_PAGE_CMS.hero,

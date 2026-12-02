@@ -91,7 +91,20 @@ const SHARED_PLATFORM_ENCYCLOPEDIA = `## 🔗 قناة المعرفة المشت
   • ث2 (الزمن والمصنعية): ساعات (تحضير + تنفيذ + تشطيب) × أجر الساعة × معامل الصعوبة + رسم التصميم (مع استبعاد ساعات التجفيف الهوائي من أجر العامل).
   • ث3/ث4 (الطاقة وإطفاء القوالب): طاقة الماكينات والأفران + تكلفة القالب ÷ مرات الصب المتوقعة.
   • ث5 (العائد الدفعي): توزيع تكلفة الدفعة على القطع السليمة فقط.
-  • ث6 (الهامش Margin vs الزيادة Markup): الهامش من البيع P = TC ÷ (1 − m − c)، والزيادة على التكلفة P = TC × (1 + u) ÷ (1 − c) (زيادة 50% على التكلفة تعادل هامش 33.33% من البيع).`;
+  • ث6 (الهامش Margin vs الزيادة Markup): الهامش من البيع P = TC ÷ (1 − m − c)، والزيادة على التكلفة P = TC × (1 + u) ÷ (1 − c) (زيادة 50% على التكلفة تعادل هامش 33.33% من البيع).
+- ❤️ صفحة «حكاية الشمساوية» (من نحن — /about):
+  • الفكرة الأساسية: «إحنا مش بنبني منصة... إحنا بنبني عيلة — عيلة كلنا في ضهر بعض».
+  • النشأة: بدأت من تجربة حقيقية في «الشمس كرافت» (شغل يدوي وخامات وتسعير ومشاكل الورش)، وتطوّر الفكر التقني مع «تايجوس Tygos» لتبسيط التكنولوجيا لخدمة الحرفي، بقيادة وتأسيس المهندس حسام بسيوني، لتتحول إلى مجتمع وعيلة واحدة تضم الفنانين والورش والموردين والمدربين والعملاء.
+  • الرابط المباشر للحكاية: https://alshamsawya.egcraft.workers.dev/about
+- 🚀 أحدث المزايا والروابط الدعائية في المنظومة:
+  • حاسبة تسعير الهاند ميد المجانية للزوار بدون تسجيل (/free-calculator).
+  • أداة «صمّملي بوست / جهّزلي بوست» بالذكاء الاصطناعي لتصميم بوست إعلاني جاهز بصورة المنتج وQR المتجر.
+  • نظام التحليلات التفاعلية لمتجر وصفحة كل فنان ومورد (الزيارات، النقرات، أكثر المنتجات تفاعلاً، وتقارير السوبر أدمن).
+  • 20 رابطاً دعائياً مخصصاً للباقات (7 للفنانين /go/artisan/* + 7 للموردين /go/supplier/* + صقر + شموسة + السوق + سوق الموردين + الحاسبة + حكاية الشمساوية) مع تفعيل ودمج الباقة تلقائياً على الحساب عند التسجيل أو الدخول.
+- 📞 رقم التواصل المباشر مع المهندس حسام بسيوني (مؤسس وصاحب منظومة الشمساوية و«الشمس كرافت» و«تايجوس Tygos») والدعم الفني الرسمي:
+  • رقم الهاتف (اتصال مباشر): 01000996059
+  • رقم الواتساب (دولي / مباشر): +201000996059 (رابط مباشر: https://wa.me/201000996059)
+  • عند سؤال أي مستخدم عن رقم المهندس حسام أو حسام بسيوني (بأي خطأ إملائي) أو صاحب المنشأة أو صاحب المنظومة أو صاحب الشمس كرافت أو صاحب تايجوس أو الدعم الفني أو التواصل المباشر، أعطه فوراً الرقم 01000996059 وللواتساب +201000996059 بكل ترحاب ووضوح.`;
 
 function normalizeIdentityText(raw: string): string {
   return String(raw || '')
@@ -121,6 +134,64 @@ function getDirectIdentityReply(agent: 'falcon' | 'shamousa', rawMessage: string
   if (creatorPatterns.some((re) => re.test(norm))) {
     return OFFICIAL_IDENTITY_REPLY[agent];
   }
+  return null;
+}
+
+function edgeLevenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const dp: number[] = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const temp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = temp;
+    }
+  }
+  return dp[b.length];
+}
+
+const FOUNDER_DIRECT_CONTACT_REPLY =
+  'تحت أمرك يا فندم بكل سرور! ☀️\n' +
+  'للتواصل المباشر مع **المهندس حسام بسيوني** (مؤسس وصاحب **منظومة الشمساوية** وشركة **الشمس كرافت** و**تايجوس Tygos**) أو **الدعم الفني الرسمي**:\n' +
+  '• 📞 **رقم الموبايل (اتصال مباشر):** `01000996059`\n' +
+  '• 💬 **رقم الواتساب:** `+201000996059`\n' +
+  '• 🔗 **محادثة واتساب فورية:** https://wa.me/201000996059\n\n' +
+  'يشرفنا تواصلك في أي وقت — إحنا في الشمساوية عيلة واحدة وكلنا في ضهر بعض! 💛';
+
+function getDirectFounderContactReply(rawMessage: string): string | null {
+  const norm = normalizeIdentityText(rawMessage).replace(/(.)\1{2,}/g, '$1');
+  if (!norm || norm.length > 260) return null;
+
+  const hasContactCue =
+    /(رقم|ارقام|تليفون|تلفون|تلفيون|موبايل|موبيل|موبال|فون|هاتف|واتس|وتس|واتساب|وتساب|whatsapp|whats|phone|number|tel|call|contact|اكلم|اتواصل|تواصل|اوصل|ابعتل|اتصل|مكالمه|الدعم\s*الفني|دعم\s*فني|خدمه\s*العملا)/.test(
+      norm
+    );
+  if (!hasContactCue) return null;
+
+  const directTargetHit =
+    /(حسام|حسم|حوصام|حوسام|هسام|حسان|hossam|hosam|husam|hussam|بسيون|بصيون|بسيوي|بيسون|بيسيون|بسون|بصون|بسين|bassiouny|basiouny|basyouni|basyony|basiony|صاحب\s*(المنش|المنظوم|المنص|الشرك|البرنامج|الموقع|الفكر|التطبيق|الشغل|الشمس|تايج|تيج|المكان)|مؤسس|المؤسس|باشمهندس|بشمهندس|المهندس|مهندس|الشمس\s*كرا?فت|شمس\s*كرا?فت|الشمساوي|شمساوي|تايجوس|تيجوس|تاجوس|تايجس|تيجس|طايجوس|تيكوس|تيغوس|tygos|taygos|tigos|السوبر\s*ادمن|الادمن|الاداره|المدير|المالك|كبير\s*العيل|الدعم\s*الفني|دعم\s*فني|خدمه\s*العملا|رقمك|رقمكم|تليفونك|تليفونكم|واتسك|واتسكم|واتسابكم)/.test(
+      norm
+    );
+  if (directTargetHit) return FOUNDER_DIRECT_CONTACT_REPLY;
+
+  // Fuzzy token match for heavy spelling mistakes (e.g., حوصم، بصينى، تيجوص، المنشئه)
+  const fuzzyTargets = ['حسام', 'بسيوني', 'بسيون', 'تايجوس', 'كرافت', 'المنشاه', 'المنظومه', 'المؤسس', 'باشمهندس', 'الشمساويه'];
+  const tokens = norm.split(/\s+/).filter((t) => t.length >= 3);
+  for (const tk of tokens) {
+    const cleanTk = tk.replace(/^(ال|و|ب|ل|ك|ف)/, '');
+    for (const target of fuzzyTargets) {
+      const maxDist = target.length <= 4 ? 1 : 2;
+      if (edgeLevenshtein(tk, target) <= maxDist || (cleanTk.length >= 3 && edgeLevenshtein(cleanTk, target) <= maxDist)) {
+        return FOUNDER_DIRECT_CONTACT_REPLY;
+      }
+    }
+  }
+
   return null;
 }
 
@@ -1409,6 +1480,29 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     return Response.redirect(`${url.origin}/og-image.jpg`, 302);
   }
 
+  // 5c-about. Binary OG Image Endpoint for About Us page (/api/og-image/about)
+  if (path === '/api/og-image/about' && (method === 'GET' || method === 'HEAD')) {
+    try {
+      const settingsRes = await supabaseRestFetch(
+        env,
+        'platform_settings?select=value&key=eq.global_platform_config&limit=1'
+      );
+      if (settingsRes && settingsRes.ok) {
+        const rows: any = await settingsRes.json().catch(() => []);
+        const customImg = String(
+          Array.isArray(rows) ? rows[0]?.value?.landingCms?.aboutPageConfig?.og?.imageUrl || '' : ''
+        ).trim();
+        if (customImg.startsWith('data:image/')) {
+          const binaryRes = decodeDataImageUriToResponse(customImg);
+          if (binaryRes) return binaryRes;
+        }
+      }
+    } catch {
+      // fall through to optimized static JPEG
+    }
+    return env.ASSETS.fetch(new Request(`${url.origin}/assets/about/family-group-og.jpg`, { method }));
+  }
+
   // 5d. Unified Platform Analytics Endpoints (/api/analytics/event & /api/analytics/summary)
   if (path === '/api/analytics/event' && method === 'POST') {
     const body: any = await request.json().catch(() => null);
@@ -1700,8 +1794,19 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     const isSuper = Boolean(user && SUPER_ADMIN_EMAILS.has(user.email));
     const images = Array.isArray(body?.images) ? body.images : undefined;
 
-    // Instant deterministic identity guard (never leaks OpenAI/vendor)
+    // Instant deterministic founder contact & identity guards (never misses number or leaks vendor)
     if (!images?.length) {
+      const directContact = getDirectFounderContactReply(message);
+      if (directContact) {
+        return jsonResponse({
+          reply: directContact,
+          provider: 'shamousa',
+          handoffToFalcon: false,
+          sources: [],
+          searchUsed: false,
+          remaining: isSuper ? 9999 : 49,
+        });
+      }
       const directId = getDirectIdentityReply('shamousa', message);
       if (directId) {
         return jsonResponse({
@@ -1750,8 +1855,18 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
 
     const isSuper = SUPER_ADMIN_EMAILS.has(user.email);
 
-    // Instant deterministic identity guard (never leaks OpenAI/vendor)
+    // Instant deterministic founder contact & identity guards (never misses number or leaks vendor)
     if (message && !images?.length) {
+      const directContact = getDirectFounderContactReply(message);
+      if (directContact) {
+        return jsonResponse({
+          reply: directContact,
+          provider: 'falcon',
+          sources: [],
+          searchUsed: false,
+          remaining: isSuper ? 9999 : 19,
+        });
+      }
       const directId = getDirectIdentityReply('falcon', message);
       if (directId) {
         return jsonResponse({
@@ -2234,7 +2349,8 @@ async function resolveDynamicOgForPath(
     let aboutTitle = 'حكاية الشمساوية — عيلة كلنا في ضهر بعض';
     let aboutDesc =
       'إحنا مش بنبني منصة... إحنا بنبني عيلة. عيلة كلنا في ضهر بعض. تعرّف على قصة الشمس كرافت وتايجوس ورؤية المهندس حسام بسيوني.';
-    let aboutImage = `${url.origin}/assets/about/family-group-og.png`;
+    // WhatsApp & Facebook optimized 1200x630 JPEG (<175KB) — guaranteed instant rich preview!
+    let aboutImage = `${url.origin}/assets/about/family-group-og.jpg`;
 
     try {
       const settingsRes = await supabaseRestFetch(
@@ -2247,7 +2363,17 @@ async function resolveDynamicOgForPath(
         if (aboutOg?.title) aboutTitle = String(aboutOg.title).trim().slice(0, 95);
         if (aboutOg?.description) aboutDesc = String(aboutOg.description).trim().slice(0, 175);
         const customImg = String(aboutOg?.imageUrl || '').trim();
-        if (/^https?:\/\//i.test(customImg)) {
+        if (customImg.startsWith('data:image/')) {
+          aboutImage = `${url.origin}/api/og-image/about`;
+        } else if (
+          customImg === '/assets/about/family-group-og.png' ||
+          customImg.endsWith('/assets/about/family-group-og.png') ||
+          customImg === '/og-image.jpg' ||
+          customImg.endsWith('/og-image.jpg')
+        ) {
+          // Auto-upgrade oversized 2.5MB PNG or generic fallback to the WhatsApp-optimized 170KB JPEG!
+          aboutImage = `${url.origin}/assets/about/family-group-og.jpg`;
+        } else if (/^https?:\/\//i.test(customImg)) {
           aboutImage = customImg;
         } else if (customImg.startsWith('/') && !customImg.startsWith('//')) {
           aboutImage = `${url.origin}${customImg}`;
@@ -2397,13 +2523,20 @@ async function serveEdgeAssetWithFreshnessAndOg(
     return Response.redirect(`${url.origin}/market`, 302);
   }
 
-  let assetRes = await env.ASSETS.fetch(request);
   const pathname = url.pathname.toLowerCase();
+  const looksLikeStaticAsset = /\.[a-z0-9]{2,8}$/i.test(pathname) && !pathname.endsWith('.html');
+
+  // Direct zero-redirect SPA HTML fetch for all extensionless app routes (/about, /go/*, /market, /product/*, etc.)
+  // Guarantees HTTP 200 OK with ZERO 301/307/308 redirects from Cloudflare Assets!
+  let assetRes: Response;
+  if (!looksLikeStaticAsset) {
+    assetRes = await env.ASSETS.fetch(new Request(`${url.origin}/index.html`, { method: 'GET' }));
+  } else {
+    assetRes = await env.ASSETS.fetch(request);
+  }
   let contentType = (assetRes.headers.get('Content-Type') || '').toLowerCase();
 
-  // Belt-and-suspenders SPA fallback: if an extensionless route (/go/*, /free-calculator, /market, /store/*, etc.)
-  // ever returned 404 or non-HTML, explicitly serve /index.html so client-side routing + dynamic OG always work.
-  const looksLikeStaticAsset = /\.[a-z0-9]{2,8}$/i.test(pathname) && !pathname.endsWith('.html');
+  // Belt-and-suspenders SPA fallback
   if (!looksLikeStaticAsset && (assetRes.status === 404 || !contentType.includes('text/html'))) {
     const indexReq = new Request(`${url.origin}/index.html`, { method: 'GET' });
     const indexRes = await env.ASSETS.fetch(indexReq);
@@ -2436,11 +2569,18 @@ async function serveEdgeAssetWithFreshnessAndOg(
   if (contentType.includes('text/html')) {
     const html = await assetRes.text();
     const og = await resolveDynamicOgForPath(url, env);
+    const defaultImage = `${url.origin}/og-image.jpg`;
+    const isCustomOgImage = og.image !== defaultImage;
     const safeTitle = escapeHtmlAttr(og.title);
     const safeDesc = escapeHtmlAttr(og.description);
     const safeImg = escapeHtmlAttr(og.image);
     const safeUrl = escapeHtmlAttr(og.pageUrl);
     const safeType = escapeHtmlAttr(og.ogType || 'website');
+    const inferredMime = /\.png(?:\?|$)/i.test(og.image)
+      ? 'image/png'
+      : /\.webp(?:\?|$)/i.test(og.image)
+      ? 'image/webp'
+      : 'image/jpeg';
 
     let updatedHtml = html
       .replace(/https:\/\/alshamsawya\.egcraft\.workers\.dev/gi, url.origin)
@@ -2458,19 +2598,33 @@ async function serveEdgeAssetWithFreshnessAndOg(
       .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`)
       .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImg}" />`);
 
-    if (og.ogType === 'product') {
-      // Remove extra secondary default og:image tags so WhatsApp/Facebook always pick the exact product photo first!
-      const ogImgMatches = updatedHtml.match(/<meta\s+property="og:image"[^>]*>/gi);
-      if (ogImgMatches && ogImgMatches.length > 1) {
-        let seenFirst = false;
-        updatedHtml = updatedHtml.replace(/<meta\s+property="og:image(?::(?:secure_url|width|height|type))?"[^>]*>\s*/gi, (tag) => {
-          if (/property="og:image"/i.test(tag) && !seenFirst) {
-            seenFirst = true;
-            return `<meta property="og:image" content="${safeImg}" />\n    <meta property="og:image:secure_url" content="${safeImg}" />\n    `;
+    if (isCustomOgImage || og.ogType === 'product') {
+      // Strip ALL secondary default og:image tags (og-image-square.jpg & og-image-vertical.jpg)
+      // so WhatsApp, Facebook, Telegram, and X ALWAYS display ONLY this page's dedicated OG photo!
+      let emittedPrimary = false;
+      updatedHtml = updatedHtml.replace(
+        /<meta\s+property="og:image(?::(?:secure_url|width|height|type|alt))?"[^>]*>\s*/gi,
+        (tag) => {
+          if (/property="og:image"/i.test(tag) && !emittedPrimary) {
+            emittedPrimary = true;
+            return (
+              `<meta property="og:image" content="${safeImg}" />\n` +
+              `    <meta property="og:image:secure_url" content="${safeImg}" />\n` +
+              `    <meta property="og:image:type" content="${inferredMime}" />\n` +
+              `    <meta property="og:image:width" content="1200" />\n` +
+              `    <meta property="og:image:height" content="630" />\n` +
+              `    <meta property="og:image:alt" content="${safeTitle}" />\n    `
+            );
           }
           return '';
-        });
-      }
+        }
+      );
+
+      // Keep JSON-LD WebApplication image aligned with this route's dedicated OG photo too
+      updatedHtml = updatedHtml.replace(
+        /"image"\s*:\s*"[^"]*\/og-image\.jpg"/i,
+        `"image": "${og.image.replace(/"/g, '\\"')}"`
+      );
     }
 
     if (og.extraHeadHtml) {
@@ -2486,8 +2640,8 @@ async function serveEdgeAssetWithFreshnessAndOg(
 
     return applySecurityHeaders(
       new Response(updatedHtml, {
-        status: assetRes.status,
-        statusText: assetRes.statusText,
+        status: 200,
+        statusText: 'OK',
         headers,
       })
     );

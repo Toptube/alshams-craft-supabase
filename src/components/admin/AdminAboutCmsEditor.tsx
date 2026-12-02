@@ -29,7 +29,7 @@ interface AdminAboutCmsEditorProps {
 }
 
 const IMAGE_PRESETS = [
-  { label: 'صورة العيلة واللافتة (OG + القسم ٥)', url: '/assets/about/family-group-og.png' },
+  { label: 'صورة العيلة واللافتة (OG واتساب + القسم ٥)', url: '/assets/about/family-group-og.jpg' },
   { label: 'صورة المهندس حسام الفردية (القسم ٣)', url: '/assets/about/founder-hossam-portrait.jpg' },
   { label: 'غلاف الهيرو — فنانين مصريين', url: '/assets/about/hero-family.jpg' },
   { label: 'بداية الشمس كرافت — الورشة', url: '/assets/about/shams-craft-origin.jpg' },
@@ -794,7 +794,7 @@ export const AdminAboutCmsEditor: React.FC<AdminAboutCmsEditorProps> = ({
               </div>
             </div>
             {renderSectionImageField(
-              'صورة الرابط (الصورة الجماعية /assets/about/family-group-og.png)',
+              'صورة الرابط للواتساب والسوشيال (/assets/about/family-group-og.jpg — مضغوطة 170KB)',
               config.og.imageUrl,
               (url) => onChange((prev) => ({ ...prev, og: { ...prev.og, imageUrl: url } }))
             )}
