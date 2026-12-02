@@ -18,9 +18,31 @@ import {
  * مزامنة أرشيف المنتجات مع جدول products في Supabase
  * (عشان صقر الشمساوية يقدر يبحث فيه من السيرفر، وعشان البيانات ما تضيعش لو المتصفح اتمسح)
  */
+const MAX_CLOUD_DATA_IMAGE_CHARS = 360_000;
+
+function sanitizeCloudImageUrl(url?: string | null): string | null {
+  if (typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('data:image/')) {
+    return trimmed.length <= MAX_CLOUD_DATA_IMAGE_CHARS ? trimmed : null;
+  }
+  if (/^(https?:\/\/|\/)/i.test(trimmed)) return trimmed;
+  return null;
+}
+
 function toLocalRecordSnapshot(record: SavedProductRecord): any {
   const copy: any = JSON.parse(JSON.stringify(record));
-  if (typeof copy.imageUrl === 'string' && copy.imageUrl.startsWith('data:')) delete copy.imageUrl;
+  if (typeof copy.imageUrl === 'string' && copy.imageUrl.startsWith('data:')) {
+    if (copy.imageUrl.length > MAX_CLOUD_DATA_IMAGE_CHARS) {
+      delete copy.imageUrl;
+    }
+  }
+  if (Array.isArray(copy.galleryUrls)) {
+    copy.galleryUrls = copy.galleryUrls
+      .filter((u: any) => typeof u === 'string' && (!u.startsWith('data:') || u.length <= MAX_CLOUD_DATA_IMAGE_CHARS))
+      .slice(0, 5);
+  }
   return copy;
 }
 
@@ -71,7 +93,7 @@ export function productToCloudRow(record: SavedProductRecord, workshopId: string
       careInstructions: (record as any).careInstructions || '',
       tags: Array.isArray((record as any).tags) ? (record as any).tags : [],
     },
-    image_url: record.imageUrl && !record.imageUrl.startsWith('data:') ? record.imageUrl : null,
+    image_url: sanitizeCloudImageUrl(record.imageUrl),
     is_active: record.isActive !== false,
     local_record: toLocalRecordSnapshot(record),
     created_at: new Date(record.createdAt || Date.now()).toISOString(),

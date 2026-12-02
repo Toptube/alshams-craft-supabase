@@ -488,6 +488,14 @@ export function buildStoreUrl(slug: string, origin?: string): string {
   return `${resolveOrigin(origin)}/store/${encodeURIComponent(slug)}`;
 }
 
+export function buildCatalogUrl(slug: string, origin?: string): string {
+  return `${resolveOrigin(origin)}/catalog/${encodeURIComponent(slug)}`;
+}
+
+export function buildMemberProfileUrl(slug: string, origin?: string): string {
+  return `${resolveOrigin(origin)}/u/${encodeURIComponent(slug)}`;
+}
+
 export function buildArtisanSubUrl(slug: string, origin?: string): string {
   return `${resolveOrigin(origin)}/w/${encodeURIComponent(slug)}`;
 }

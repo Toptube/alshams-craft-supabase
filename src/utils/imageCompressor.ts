@@ -84,14 +84,14 @@ export async function compressImageFile(
         })();
 
         const primaryMime = supportsWebp ? 'image/webp' : preserveTransparency ? 'image/png' : 'image/jpeg';
-        const qualitySteps = [initialQuality, 0.72, 0.62, 0.52, 0.42].filter(
+        const qualitySteps = [initialQuality, 0.72, 0.62, 0.52, 0.42, 0.34].filter(
           (q, idx, arr) => q <= initialQuality && arr.indexOf(q) === idx
         );
+        const resizeFactors = [1, 0.78, 0.58, 0.42, 0.3];
 
         let bestResult = rawDataUrl;
 
-        for (let pass = 0; pass < 2; pass++) {
-          const factor = pass === 0 ? 1 : 0.78;
+        for (const factor of resizeFactors) {
           const passW = Math.max(120, Math.round(width * factor));
           const passH = Math.max(120, Math.round(height * factor));
 
@@ -109,11 +109,19 @@ export async function compressImageFile(
           }
         }
 
-        // Fallback to JPEG if PNG with preserveTransparency exceeded budget and WebP wasn't available
+        // Fallback to JPEG if PNG/WebP still exceeded budget
         if (bestResult.length > targetBase64Len && !preserveTransparency && primaryMime !== 'image/jpeg') {
-          const jpegFallback = encodeAt(Math.max(120, Math.round(width * 0.78)), Math.max(120, Math.round(height * 0.78)), 'image/jpeg', 0.58);
-          if (jpegFallback.startsWith('data:image/jpeg') && jpegFallback.length < bestResult.length) {
-            bestResult = jpegFallback;
+          for (const factor of [0.78, 0.55, 0.38]) {
+            const jpegFallback = encodeAt(
+              Math.max(120, Math.round(width * factor)),
+              Math.max(120, Math.round(height * factor)),
+              'image/jpeg',
+              0.52
+            );
+            if (jpegFallback.startsWith('data:image/jpeg') && jpegFallback.length < bestResult.length) {
+              bestResult = jpegFallback;
+              if (bestResult.length <= targetBase64Len) break;
+            }
           }
         }
 

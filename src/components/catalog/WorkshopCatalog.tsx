@@ -6,7 +6,7 @@ import {
 } from '../../registry/craftsRegistry';
 import { tenantStorage } from '../../db/dexieDB';
 import { useTranslation } from '../../lib/i18n';
-import { buildProductLandingUrl, buildStoreUrl } from '../../lib/appRoutes';
+import { buildCatalogUrl, buildMarketUrl, buildProductLandingUrl, buildStoreUrl } from '../../lib/appRoutes';
 import {
   dispatchDesignPostWithFalcon,
   normalizeLocalProductToPostPayload,
@@ -2932,11 +2932,11 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
             </div>
           )}
 
-          {/* تذييل متجري الموحد في سطر واحد: زران + علامتي نسخ الرابط */}
+          {/* تذييل متجري الموحد: روابط المتجر والكتالوج وسوق الشمساوية */}
           <footer className="mt-4 p-2.5 sm:p-3 rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] shadow-xs w-full">
-            <div className="flex items-center justify-between gap-1.5 sm:gap-3 flex-nowrap w-full">
-              {/* الزر الأول + أيقونة نسخ رابط متجري */}
-              <div className="flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2.5 w-full">
+              {/* الزر الأول + نسخ رابط متجري + نسخ رابط الكتالوج */}
+              <div className="flex items-center gap-1 sm:gap-1.5 flex-1 min-w-[200px]">
                 <button
                   type="button"
                   onClick={() => setIsCustomerPreviewOpen(true)}
@@ -2949,7 +2949,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const url = getWorkshopStoreUrl(profile);
+                    const url = buildStoreUrl(getWorkshopCleanSlug(profile));
                     if (navigator?.clipboard?.writeText) {
                       navigator.clipboard.writeText(url).catch(() => {});
                     }
@@ -2963,23 +2963,46 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                   }}
                   aria-label="نسخ رابط متجري"
                   title="نسخ رابط المتجر"
-                  className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-xl bg-[#E9E2D4] hover:bg-[#DFD7C6] dark:bg-[#132040] dark:hover:bg-[#1A2B54] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-center cursor-pointer transition active:scale-95"
+                  className="h-8 sm:h-9 px-2 sm:px-2.5 shrink-0 rounded-xl bg-[#E9E2D4] hover:bg-[#DFD7C6] dark:bg-[#132040] dark:hover:bg-[#1A2B54] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition active:scale-95 whitespace-nowrap"
                 >
                   {copiedFooterTarget === 'store' ? (
                     <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                   ) : (
                     <Copy className="w-3.5 h-3.5 text-[#C2410C] dark:text-[#FBBF24]" />
                   )}
+                  <span className="hidden xs:inline">رابط المتجر</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const catUrl = buildCatalogUrl(getWorkshopCleanSlug(profile));
+                    if (navigator?.clipboard?.writeText) {
+                      navigator.clipboard.writeText(catUrl).catch(() => {});
+                    }
+                    setCopiedFooterTarget('store');
+                    playSuccessSound();
+                    setNotice('تم نسخ رابط الكتالوج باسم براندك بنجاح ✨');
+                    setTimeout(() => {
+                      setCopiedFooterTarget((prev) => (prev === 'store' ? null : prev));
+                      setNotice('');
+                    }, 2500);
+                  }}
+                  aria-label="نسخ رابط الكتالوج"
+                  title="نسخ رابط الكتالوج باسم البراند"
+                  className="h-8 sm:h-9 px-2 sm:px-2.5 shrink-0 rounded-xl bg-[#EFE9DC] hover:bg-[#DFD7C6] dark:bg-[#132040] dark:hover:bg-[#1A2B54] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] text-[10px] sm:text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition active:scale-95 whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#C2410C] dark:text-[#FBBF24]" />
+                  <span>رابط الكتالوج</span>
                 </button>
               </div>
 
               {/* الزر الثاني + أيقونة نسخ رابط سوق الشمساوية */}
-              <div className="flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 flex-1 min-w-[160px]">
                 <button
                   type="button"
                   onClick={() => {
                     if (onOpenMarketplace) onOpenMarketplace();
-                    else window.location.hash = '#/market';
+                    else window.location.href = buildMarketUrl();
                   }}
                   className="flex-1 min-w-0 py-2 sm:py-2.5 px-2 sm:px-3.5 rounded-xl bg-[#0C1427] hover:bg-[#132040] dark:bg-[#1A2B54] dark:hover:bg-[#22355E] text-[#F7F3EA] border border-[#22355E] font-black text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 shadow-sm active:scale-95 transition cursor-pointer whitespace-nowrap"
                   title="الانتقال إلى سوق الشمساوية العام كما يراه العملاء"
@@ -2990,10 +3013,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const mktUrl =
-                      typeof window !== 'undefined'
-                        ? `${window.location.origin}/#/market`
-                        : 'https://alshamsawiyah.ai.studio/#/market';
+                    const mktUrl = buildMarketUrl();
                     if (navigator?.clipboard?.writeText) {
                       navigator.clipboard.writeText(mktUrl).catch(() => {});
                     }
@@ -3299,7 +3319,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
               {/* Image URL & Direct Compressed Upload */}
               <div>
                 <label className="block text-stone-700 dark:text-stone-300 font-bold mb-1.5">
-                  صورة المنتج (رفع مضغوط تلقائياً أو رابط URL)
+                  صورة المنتج (رفع من الجهاز أو رابط مباشر)
                 </label>
                 <div className="flex flex-wrap items-center gap-2.5">
                   <input
@@ -3311,7 +3331,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                   />
                   <label className="px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>رفع وضغط صورة</span>
+                    <span>رفع صورة</span>
                     <input
                       type="file"
                       accept="image/*"

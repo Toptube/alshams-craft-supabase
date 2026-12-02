@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Edit3,
   Eye,
   EyeOff,
@@ -88,6 +89,8 @@ import { PersonalProfileThemeStudio } from './PersonalProfileThemeStudio';
 import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
 import { PersonalProfileAnalyticsCard } from '../analytics/PersonalProfileAnalyticsCard';
 import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
+import { buildMemberProfileUrl } from '../../lib/appRoutes';
+import { generateCleanStoreSlug } from '../../utils/slugify';
 
 interface MemberPersonalProfileViewProps {
   targetMemberId: string;
@@ -379,7 +382,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
       playButtonClickSound();
     } catch {
       playErrorSound();
-      setSaveFeedback({ text: 'تعذر ضغط الصورة الشخصية، يرجى اختيار صورة أخرى', isError: true });
+      setSaveFeedback({ text: 'تعذر تجهيز الصورة الشخصية، يرجى اختيار صورة أخرى', isError: true });
     }
     e.target.value = '';
   };
@@ -480,7 +483,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
       playButtonClickSound();
     } catch {
       playErrorSound();
-      setPostError('تعذر ضغط الصورة المختارة، تأكد من صلاحية الملف.');
+      setPostError('تعذر تجهيز الصورة المختارة، تأكد من صلاحية الملف.');
     }
     e.target.value = '';
   };
@@ -1295,9 +1298,81 @@ ${
                 </div>
               </div>
 
-              {/* Action Buttons (Open Storefront) */}
-              {effectiveProfile.storeSlug && onOpenStore && effectiveProfile.accountRole !== 'superadmin' && (
-                <div className="shrink-0">
+              {/* Action Buttons (Copy Personal Profile Link + Share + Open Storefront) */}
+              <div className="shrink-0 flex flex-wrap items-center gap-2">
+                {(() => {
+                  const rawSlugSource =
+                    (effectiveProfile.storeSlug && effectiveProfile.storeSlug.trim()) ||
+                    generateCleanStoreSlug(
+                      effectiveProfile.displayName || effectiveProfile.brandName || effectiveProfile.memberId
+                    ) ||
+                    effectiveProfile.memberId;
+                  const profilePublicUrl = buildMemberProfileUrl(rawSlugSource);
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playButtonClickSound();
+                          if (navigator?.clipboard?.writeText) {
+                            navigator.clipboard.writeText(profilePublicUrl).catch(() => {});
+                          }
+                          setSaveFeedback({
+                            text: isEnView
+                              ? 'Personal profile link copied!'
+                              : 'تم نسخ رابط صفحتك الشخصية بنجاح — يظهر بصورتك عند مشاركته ✨',
+                          });
+                          setTimeout(() => setSaveFeedback(null), 3200);
+                        }}
+                        title={profilePublicUrl}
+                        className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#0C1427] dark:text-[#F7F3EA] text-xs font-black flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                      >
+                        <Copy className="w-4 h-4 text-[#EA580C]" />
+                        <span>
+                          {isEnView
+                            ? 'Copy Profile Link'
+                            : isOwner
+                            ? 'نسخ رابط صفحتي'
+                            : 'نسخ رابط الصفحة'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playButtonClickSound();
+                          const shareTitle = `${displayProfileName}${displayProfileBrand ? ` — ${displayProfileBrand}` : ''} | عيلة الشمساوية`;
+                          if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                            navigator
+                              .share({
+                                title: shareTitle,
+                                text: displayProfileHeadline || shareTitle,
+                                url: profilePublicUrl,
+                              })
+                              .catch(() => {});
+                          } else {
+                            if (navigator?.clipboard?.writeText) {
+                              navigator.clipboard.writeText(profilePublicUrl).catch(() => {});
+                            }
+                            setSaveFeedback({
+                              text: isEnView
+                                ? 'Profile link copied for sharing!'
+                                : 'تم نسخ رابط الصفحة للمشاركة ✨',
+                            });
+                            setTimeout(() => setSaveFeedback(null), 3000);
+                          }
+                        }}
+                        aria-label={isEnView ? 'Share Profile' : 'مشاركة الصفحة الشخصية'}
+                        title={isEnView ? 'Share Profile' : 'مشاركة الصفحة الشخصية'}
+                        className="min-h-[44px] px-3 py-2.5 rounded-xl bg-[#0C1427] dark:bg-[#1A2B54] hover:bg-[#1A2B54] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                      >
+                        <Share2 className="w-4 h-4 text-[#FBBF24]" />
+                        <span>{isEnView ? 'Share' : 'مشاركة'}</span>
+                      </button>
+                    </>
+                  );
+                })()}
+
+                {effectiveProfile.storeSlug && onOpenStore && effectiveProfile.accountRole !== 'superadmin' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1323,8 +1398,8 @@ ${
                         : t('visit_store')}
                     </span>
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             {/* Owner Photo Upload & Bio Editor */}
@@ -1334,7 +1409,7 @@ ${
                   <label className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black flex items-center gap-1.5 cursor-pointer transition">
                     <Camera className="w-4 h-4 text-[#EA580C]" />
                     <span>
-                      {personalAvatarDraft ? 'تغيير صورتي الشخصية (ضغط تلقائي)' : 'رفع صورتي الشخصية'}
+                      {personalAvatarDraft ? 'تغيير صورتي الشخصية' : 'رفع صورتي الشخصية'}
                     </span>
                     <input
                       type="file"
@@ -2120,7 +2195,7 @@ ${
                 <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
                   {isEnView
                     ? 'Curated handmade portfolio highlights synced directly with the public storefront'
-                    : 'صور وقصص أعمال مميزة مضغوطة تلقائياً ومتزامنة مع واجهة المتجر العام'}
+                    : 'صور وقصص أعمال مميزة متزامنة مع واجهة المتجر العام'}
                 </p>
               </div>
 

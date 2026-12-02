@@ -2336,7 +2336,8 @@ export const App: React.FC = () => {
       | 'client_portal'
       | 'free_calculator'
       | 'package_funnel'
-      | 'about';
+      | 'about'
+      | 'member_profile';
     slug?: string;
     productId?: string;
     funnelRole?: 'artisan' | 'supplier';
@@ -2474,8 +2475,26 @@ export const App: React.FC = () => {
       return { type: 'market' };
     }
 
-    // 2. Individual Artisan Store via Path (/store/:slug, /w/:slug, /artist/:slug, /s/:slug)
-    const pathMatch = pathname.match(/^\/(?:store|w|artist|s)\/([^/?#]+)/i);
+    // 1b. Public Member Personal Profile (/u/:slug, /profile/:slug, /member/:slug)
+    const memberPathMatch = pathname.match(/^\/(?:u|profile|member)\/([^/?#]+)/i);
+    if (memberPathMatch) {
+      try {
+        return { type: 'member_profile', slug: decodeURIComponent(memberPathMatch[1]) };
+      } catch {
+        return { type: 'member_profile', slug: memberPathMatch[1] };
+      }
+    }
+    const memberHashMatch = hash.match(/^#\/?(?:u|profile|member)\/([^/?#]+)/i);
+    if (memberHashMatch) {
+      try {
+        return { type: 'member_profile', slug: decodeURIComponent(memberHashMatch[1]) };
+      } catch {
+        return { type: 'member_profile', slug: memberHashMatch[1] };
+      }
+    }
+
+    // 2. Individual Artisan Store & Catalog via Path (/store/:slug, /catalog/:slug, /w/:slug, /artist/:slug, /s/:slug)
+    const pathMatch = pathname.match(/^\/(?:store|catalog|w|artist|s)\/([^/?#]+)/i);
     if (pathMatch) {
       try {
         return { type: 'store', slug: decodeURIComponent(pathMatch[1]) };
@@ -2484,8 +2503,8 @@ export const App: React.FC = () => {
       }
     }
 
-    // 3. Individual Artisan Store via Hash (/#/store/:slug, #/w/:slug or #store/:slug)
-    const hashMatch = hash.match(/^#\/?(?:store|w|artist|s)\/([^/?#]+)/i);
+    // 3. Individual Artisan Store & Catalog via Hash (/#/store/:slug, #/catalog/:slug, #/w/:slug or #store/:slug)
+    const hashMatch = hash.match(/^#\/?(?:store|catalog|w|artist|s)\/([^/?#]+)/i);
     if (hashMatch) {
       try {
         return { type: 'store', slug: decodeURIComponent(hashMatch[1]) };
@@ -2989,7 +3008,39 @@ export const App: React.FC = () => {
     );
   }
 
-  // Render Public Artisan Store if requested via /store/:slug, /w/:slug, /artist/:slug
+  // Render Public Member Personal Profile if requested via /u/:slug, /profile/:slug, /member/:slug
+  if (activeRoute.type === 'member_profile' && activeRoute.slug) {
+    return (
+      <Suspense fallback={<AppScreenFallback />}>
+        <div className="min-h-screen bg-[#F2ECE1] dark:bg-[#060B18] text-[#0C1427] dark:text-[#F7F3EA]" dir="rtl">
+          <MemberPersonalProfileView
+            targetMemberId={activeRoute.slug}
+            currentUserProfile={profile}
+            mode="modal"
+            onGoBack={() => {
+              navigateCleanPath('/market');
+              setActiveRoute({ type: 'market' });
+            }}
+            onGoHome={() => {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+            }}
+            onOpenStore={(slug, role) => {
+              if (role === 'supplier') {
+                navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
+                setActiveRoute({ type: 'supplier_store', slug });
+              } else {
+                navigateCleanPath(`/store/${encodeURIComponent(slug)}`);
+                setActiveRoute({ type: 'store', slug });
+              }
+            }}
+          />
+        </div>
+      </Suspense>
+    );
+  }
+
+  // Render Public Artisan Store & Catalog if requested via /store/:slug, /catalog/:slug, /w/:slug, /artist/:slug
   if (activeRoute.type === 'store' && activeRoute.slug) {
     return (
       <Suspense fallback={<AppScreenFallback />}>

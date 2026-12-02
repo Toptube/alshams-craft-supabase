@@ -8781,6 +8781,93 @@ app.get('/api/og-image/product/:id', async (req: Request, res: Response) => {
   }
 });
 
+// Binary OG image endpoint for Storefront / Catalog / Supplier logos
+app.get('/api/og-image/store/:slug', async (req: Request, res: Response) => {
+  try {
+    const slug = decodeURIComponent(req.params.slug || '')
+      .toLowerCase()
+      .trim()
+      .replace(/^@/, '')
+      .replace(/[^a-z0-9\u0600-\u06FF_-]/gi, '');
+    if (!slug) return res.redirect(302, '/og-image.jpg');
+    const kind = String(req.query.kind || '').toLowerCase();
+    let rawImg = '';
+    if (kind === 'supplier') {
+      const { data } = await supabaseAdminClient
+        .from('platform_suppliers')
+        .select('logo_url')
+        .or(`store_slug.ilike.${slug},id.eq.${slug}`)
+        .limit(1)
+        .maybeSingle();
+      rawImg = String(data?.logo_url || '').trim();
+    } else {
+      const { data: ws } = await supabaseAdminClient
+        .from('workshops')
+        .select('id,logo_data,logo_url')
+        .or(`store_slug.ilike.${slug},id.eq.${slug}`)
+        .limit(1)
+        .maybeSingle();
+      rawImg = String(ws?.logo_data || ws?.logo_url || '').trim();
+    }
+    if (rawImg.startsWith('data:image/')) {
+      const match = rawImg.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (match) {
+        const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+        const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Cache-Control', 'public, max-age=1800');
+        return res.status(200).send(buf);
+      }
+    }
+    if (/^https?:\/\//i.test(rawImg)) return res.redirect(302, rawImg);
+    if (rawImg.startsWith('/') && !rawImg.startsWith('//')) return res.redirect(302, rawImg);
+    return res.redirect(302, '/og-image.jpg');
+  } catch {
+    return res.redirect(302, '/og-image.jpg');
+  }
+});
+
+// Binary OG image endpoint for Member Personal Profiles (/u/:slug)
+app.get('/api/og-image/member/:slug', async (req: Request, res: Response) => {
+  try {
+    const slug = decodeURIComponent(req.params.slug || '')
+      .trim()
+      .replace(/^@/, '')
+      .replace(/[^a-z0-9\u0600-\u06FF_-]/gi, '');
+    if (!slug) return res.redirect(302, '/og-image.jpg');
+    let rawImg = '';
+    const { data: ws } = await supabaseAdminClient
+      .from('workshops')
+      .select('id,email,logo_data,logo_url')
+      .or(`store_slug.ilike.${slug},id.eq.${slug}`)
+      .limit(1)
+      .maybeSingle();
+    const safeWsId = String(ws?.id || slug).replace(/[^a-z0-9\u0600-\u06FF_-]/gi, '');
+    const { data: mp } = await supabaseAdminClient
+      .from('member_profiles')
+      .select('personal_avatar')
+      .or(`member_id.eq.${safeWsId},owner_uid.eq.${slug}`)
+      .limit(1)
+      .maybeSingle();
+    rawImg = String(mp?.personal_avatar || ws?.logo_data || ws?.logo_url || '').trim();
+    if (rawImg.startsWith('data:image/')) {
+      const match = rawImg.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (match) {
+        const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+        const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Cache-Control', 'public, max-age=1800');
+        return res.status(200).send(buf);
+      }
+    }
+    if (/^https?:\/\//i.test(rawImg)) return res.redirect(302, rawImg);
+    if (rawImg.startsWith('/') && !rawImg.startsWith('//')) return res.redirect(302, rawImg);
+    return res.redirect(302, '/og-image.jpg');
+  } catch {
+    return res.redirect(302, '/og-image.jpg');
+  }
+});
+
 // Public API for dedicated shareable Product Landing Page
 app.get('/api/public/product/:id', async (req: Request, res: Response) => {
   try {

@@ -1223,7 +1223,7 @@ export const SupplierCatalogView: React.FC<SupplierCatalogViewProps> = ({
                   <div>
                     <span className="font-black">صور الخامة ({images.length} / {maxAllowedImages} صور بحد أقصى)</span>
                     <p className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8]">
-                      ضغط تلقائي ذكي لتقليل حجم الصور في قاعدة البيانات
+                      ارفع صور الخامة من جهازك للعرض الواضح في سوق الموردين
                     </p>
                   </div>
                   {images.length < maxAllowedImages ? (

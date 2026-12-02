@@ -344,7 +344,7 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
               تعديل بيانات وعرض المنتج: {product.productName}
             </h3>
             <p className="text-[11px] font-bold text-[#475569] dark:text-[#CBD5E1] truncate">
-              تحكم كامل بالسعر، المقاسات المتعددة، الخصم، الصور (حتى {maxAllowedImages} صور مضغوطة)، والظهور في متجرك وسوق الشمساوية
+              تحكم كامل بالسعر، المقاسات المتعددة، الخصم، الصور (حتى {maxAllowedImages} صور)، والظهور في متجرك وسوق الشمساوية
             </p>
           </div>
           <button
@@ -614,13 +614,13 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
                   <span>صور المنتج والمعرض ({totalImagesCount} / {maxAllowedImages} صور بحد أقصى)</span>
                 </h4>
                 <p className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8] mt-0.5">
-                  يتم ضغط الصور تلقائياً بصيغة ذكية لتقليل مساحة التخزين والحفاظ على سرعة التحميل
+                  يمكنك رفع صور المنتج بسهولة من هاتفك أو جهازك للعرض الفوري في المتجر
                 </p>
               </div>
               {remainingImageSlots > 0 ? (
                 <label className="px-3 py-1.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white font-black text-[11px] flex items-center gap-1.5 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{uploadingImg ? 'جاري الضغط والرفع...' : `رفع صور (${remainingImageSlots} متاح)`}</span>
+                  <span>{uploadingImg ? 'جاري رفع الصور...' : `رفع صور (${remainingImageSlots} متاح)`}</span>
                   <input
                     type="file"
                     accept="image/*"

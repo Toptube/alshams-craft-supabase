@@ -183,7 +183,7 @@ export const InteractiveTourModal: React.FC<InteractiveTourModalProps> = ({
           <div className="p-3 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 space-y-1">
             <strong className="text-stone-900 dark:text-stone-100 block">2. متجرك الخاص + سوق الشمساوية:</strong>
             <p className="text-[11px] text-stone-500 dark:text-stone-400">
-              صدّر منتجاتك بضغطة زر (بحد أقصى 3 صور مضغوطة تلقائياً) مع تعدد المقاسات والعملات وأكواد الخصم ورمز QR ومزامنة المخزون عند قبول الطلبات.
+              صدّر منتجاتك بضغطة زر (بحد أقصى 3 صور لكل منتج) مع تعدد المقاسات والعملات وأكواد الخصم ورمز QR ومزامنة المخزون عند قبول الطلبات.
             </p>
           </div>
         </div>
@@ -334,9 +334,9 @@ export const InteractiveTourModal: React.FC<InteractiveTourModalProps> = ({
       content: (
         <div className="space-y-2.5 text-right text-xs">
           <div className="p-3 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 space-y-1">
-            <strong className="text-stone-900 dark:text-stone-100 block">1. ضغط تلقائي لحتى 3 صور + شرائح الكميات المتدرجة:</strong>
+            <strong className="text-stone-900 dark:text-stone-100 block">1. حتى 3 صور لكل خامة + شرائح الكميات المتدرجة:</strong>
             <p className="text-[11px] text-stone-500 dark:text-stone-400">
-              أضف كل خامة بـ 3 صور مضغوطة تلقائياً، وأنشئ شرائح خصم للكميات (مثلاً: من 10 وحدات سعر خاص، ومن 25 سعر أكبر) وتسمّع تلقائياً في السلة والفاتورة!
+              أضف كل خامة بـ 3 صور واضحة، وأنشئ شرائح خصم للكميات (مثلاً: من 10 وحدات سعر خاص، ومن 25 سعر أكبر) وتسمّع تلقائياً في السلة والفاتورة!
             </p>
           </div>
           <div className="p-3 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 space-y-1">

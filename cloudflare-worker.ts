@@ -1304,7 +1304,7 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     return jsonResponse({ text });
   }
 
-  // 4. Platform settings (Public read from Supabase)
+  // 4. Platform settings (Public read + Super Admin write to Supabase)
   if (path === '/api/platform-settings' && method === 'GET') {
     const res = await supabaseRestFetch(
       env,
@@ -1317,6 +1317,34 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       return jsonResponse({ ok: true, settings });
     }
     return jsonResponse({ ok: true, settings: null });
+  }
+
+  if (path === '/api/platform-settings' && (method === 'PUT' || method === 'POST')) {
+    const caller = await verifySupabaseUser(request, env);
+    if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+      return jsonResponse({ ok: false, error: 'صلاحيات غير كافية لتعديل إعدادات المنصة' }, 403);
+    }
+    const body: any = await request.json().catch(() => null);
+    const settingsPayload = body?.settings ?? body;
+    if (!settingsPayload || typeof settingsPayload !== 'object') {
+      return jsonResponse({ ok: false, error: 'بيانات الإعدادات غير صالحة' }, 400);
+    }
+    const upRes = await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=representation',
+      },
+      body: JSON.stringify({
+        key: 'global_platform_config',
+        value: settingsPayload,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+    if (!upRes || !upRes.ok) {
+      return jsonResponse({ ok: false, error: 'تعذر حفظ إعدادات المنصة سحابياً' }, 502);
+    }
+    return jsonResponse({ ok: true, success: true, cloudSynced: true });
   }
 
   // 5. Public Marketplace & Suppliers Showcase
@@ -1513,6 +1541,86 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       // fall through to optimized static JPEG
     }
     return env.ASSETS.fetch(new Request(`${url.origin}/assets/about/family-group-og.jpg`, { method }));
+  }
+
+  // 5c-store. Binary OG Image Endpoint for Workshop / Catalog / Supplier Storefronts (/api/og-image/store/:slug)
+  if (path.startsWith('/api/og-image/store/') && (method === 'GET' || method === 'HEAD')) {
+    const rawSlug = path.slice('/api/og-image/store/'.length);
+    let decodedSlug = rawSlug;
+    try {
+      decodedSlug = decodeURIComponent(rawSlug);
+    } catch {}
+    const kind = (url.searchParams.get('kind') || '').toLowerCase();
+    try {
+      let rawImg = '';
+      if (kind === 'supplier') {
+        const sup = await findEdgeSupplierBySlug(env, decodedSlug);
+        rawImg = String(sup?.logo_url || '').trim();
+      } else {
+        const ws = await findEdgeWorkshopBySlug(env, decodedSlug);
+        rawImg = String(ws?.logo_data || ws?.logo_url || '').trim();
+        if (!rawImg && ws?.id) {
+          // Fall back to the workshop's first approved product image before generic platform emblem
+          const pRes = await supabaseRestFetch(
+            env,
+            `public_marketplace_products?select=image_url&workshop_id=eq.${encodeURIComponent(String(ws.id))}&limit=1`
+          );
+          if (pRes && pRes.ok) {
+            const pRows: any = await pRes.json().catch(() => []);
+            const firstImg = String(Array.isArray(pRows) ? pRows[0]?.image_url || '' : '').trim();
+            if (firstImg && !firstImg.includes('alshams_falcon_emblem')) {
+              rawImg = firstImg;
+            }
+          }
+        }
+        if (!rawImg) {
+          const sup = await findEdgeSupplierBySlug(env, decodedSlug);
+          rawImg = String(sup?.logo_url || '').trim();
+        }
+      }
+
+      if (rawImg.startsWith('data:image/')) {
+        const binaryRes = decodeDataImageUriToResponse(rawImg);
+        if (binaryRes) return binaryRes;
+      }
+      if (/^https?:\/\//i.test(rawImg)) {
+        return Response.redirect(rawImg, 302);
+      }
+      if (rawImg.startsWith('/') && !rawImg.startsWith('//')) {
+        return Response.redirect(`${url.origin}${rawImg}`, 302);
+      }
+    } catch {}
+    return Response.redirect(`${url.origin}/og-image.jpg`, 302);
+  }
+
+  // 5c-member. Binary OG Image Endpoint for Member Personal Profiles (/api/og-image/member/:slug)
+  // Prioritizes personalAvatar FIRST, then brandLogo, never generic platform image if member has their own photo!
+  if (path.startsWith('/api/og-image/member/') && (method === 'GET' || method === 'HEAD')) {
+    const rawSlug = path.slice('/api/og-image/member/'.length);
+    let decodedSlug = rawSlug;
+    try {
+      decodedSlug = decodeURIComponent(rawSlug);
+    } catch {}
+    try {
+      const resolved = await buildEdgeResolvedMemberProfile(env, decodedSlug, null);
+      if (resolved) {
+        const publicView = applyEdgeVisibilityFilter(resolved, 'customers');
+        const rawImg = String(
+          publicView.personalAvatar || resolved.brandLogo || ''
+        ).trim();
+        if (rawImg.startsWith('data:image/')) {
+          const binaryRes = decodeDataImageUriToResponse(rawImg);
+          if (binaryRes) return binaryRes;
+        }
+        if (/^https?:\/\//i.test(rawImg)) {
+          return Response.redirect(rawImg, 302);
+        }
+        if (rawImg.startsWith('/') && !rawImg.startsWith('//')) {
+          return Response.redirect(`${url.origin}${rawImg}`, 302);
+        }
+      }
+    } catch {}
+    return Response.redirect(`${url.origin}/og-image.jpg`, 302);
   }
 
   // 5d. Unified Platform Analytics Endpoints (/api/analytics/event & /api/analytics/summary)
@@ -2233,6 +2341,45 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     }
   }
 
+  // Native Edge Storefront, Catalog & Marketplace Routes (replaces Express fallback on Cloudflare Workers)
+  if (path === '/api/marketplace/products' && method === 'GET') {
+    return handleEdgeListApprovedMarketplaceProducts(env);
+  }
+
+  if (path === '/api/marketplace/publish' && method === 'POST') {
+    return handleEdgePublishMarketplaceProduct(request, env);
+  }
+
+  if (path === '/api/store/layout' && method === 'POST') {
+    return handleEdgeSaveStoreLayout(request, env);
+  }
+
+  if (path.startsWith('/api/store/') && method === 'GET') {
+    const rawSlug = path.slice('/api/store/'.length);
+    if (rawSlug && !rawSlug.includes('/') && rawSlug !== 'layout' && rawSlug !== 'config' && rawSlug !== 'coupons') {
+      return handleEdgeGetPublicStore(env, rawSlug);
+    }
+  }
+
+  if (path === '/api/admin/marketplace/products' && method === 'GET') {
+    return handleEdgeAdminMarketplaceProducts(request, url, env);
+  }
+
+  if (path === '/api/admin/marketplace/review' && method === 'POST') {
+    return handleEdgeAdminMarketplaceReview(request, env);
+  }
+
+  if (path === '/api/admin/marketplace/orders' && method === 'GET') {
+    return handleEdgeAdminMarketplaceOrders(request, env);
+  }
+
+  if (path.startsWith('/api/admin/marketplace/orders/') && (method === 'PATCH' || method === 'PUT')) {
+    const orderId = decodeURIComponent(path.slice('/api/admin/marketplace/orders/'.length)).trim();
+    if (orderId) {
+      return handleEdgeAdminUpdateMarketplaceOrder(request, env, orderId);
+    }
+  }
+
   // Default fallback for unmapped advanced Express-only routes
   return jsonResponse(
     {
@@ -2467,7 +2614,529 @@ async function resolveEdgeCanonicalMember(env: CloudflareEnv, lookupRaw: string)
     };
   }
 
+  // 3) Fallback normalized slug matching across workshops & suppliers (handles Arabic/transliterated clean slugs)
+  const matchedWs = await findEdgeWorkshopBySlug(env, cleanKey);
+  if (matchedWs) {
+    const wid = String(matchedWs.id || cleanKey);
+    const sc = matchedWs.store_config || {};
+    return {
+      memberId: wid,
+      ownerUid: String(matchedWs.owner_uid || matchedWs.owner_id || ''),
+      email: String(matchedWs.email || '').toLowerCase(),
+      accountRole: 'artisan' as const,
+      displayName: String(matchedWs.artist_name || 'فنان الشمساوية'),
+      brandName: String(matchedWs.brand_name || 'ورشة الشمساوية'),
+      familyNickname: String(matchedWs.family_name || ''),
+      gender: (matchedWs.gender === 'male' ? 'male' : 'female') as 'male' | 'female',
+      brandLogo: matchedWs.logo_url || matchedWs.logo_data || null,
+      phone: String(matchedWs.phone_number || matchedWs.phone || ''),
+      country: String(matchedWs.country || 'مصر'),
+      governorate: String(matchedWs.governorate || matchedWs.city || ''),
+      storeSlug: String(matchedWs.store_slug || wid),
+      craftsLabels: Array.isArray(matchedWs.selected_crafts) ? matchedWs.selected_crafts : [],
+      medal: matchedWs.medal || null,
+      ratingStars: Number(matchedWs.rating_stars ?? 5) || 5,
+      legacyStory: String(sc.artistStory || ''),
+      legacyShowcase: [],
+    };
+  }
+
+  const matchedSup = await findEdgeSupplierBySlug(env, cleanKey);
+  if (matchedSup) {
+    const supCfg = matchedSup.store_config || {};
+    return {
+      memberId: String(matchedSup.id),
+      ownerUid: String(matchedSup.owner_uid || ''),
+      email: String(matchedSup.email || '').toLowerCase(),
+      accountRole: 'supplier' as const,
+      displayName: String(matchedSup.owner_name || 'مورد معتمد'),
+      brandName: String(matchedSup.brand_name || 'متجر مورد خامات'),
+      familyNickname: String(matchedSup.owner_name || ''),
+      gender: (matchedSup.gender === 'female' ? 'female' : 'male') as 'male' | 'female',
+      brandLogo: matchedSup.logo_url || '/alshams_falcon_emblem.png',
+      phone: String(matchedSup.phone || matchedSup.phone_number || ''),
+      country: String(matchedSup.country || 'مصر'),
+      governorate: String(matchedSup.governorate || ''),
+      storeSlug: String(matchedSup.store_slug || matchedSup.id || ''),
+      craftsLabels: Array.isArray(matchedSup.supply_sections) ? matchedSup.supply_sections : [],
+      medal: matchedSup.medal || null,
+      ratingStars: Number(matchedSup.rating_stars ?? 5) || 5,
+      legacyStory: String(supCfg.description || supCfg.tagline || ''),
+      legacyShowcase: [],
+    };
+  }
+
   return null;
+}
+
+// ============================================================================
+// Native Edge Storefront, Catalog & Marketplace Handlers (Supabase-backed)
+// ============================================================================
+
+function normalizeEdgeSlugCompare(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+async function findEdgeWorkshopBySlug(env: CloudflareEnv, rawSlug: string): Promise<any | null> {
+  let clean = '';
+  try {
+    clean = decodeURIComponent(String(rawSlug || '')).trim().replace(/^@/, '');
+  } catch {
+    clean = String(rawSlug || '').trim().replace(/^@/, '');
+  }
+  if (!clean || clean.length > 200) return null;
+
+  // Fast direct lookups first
+  const direct =
+    (await querySingleSupabaseRow(env, 'workshops', 'store_slug', clean, true)) ||
+    (await querySingleSupabaseRow(env, 'workshops', 'id', clean, false));
+  if (direct) return direct;
+
+  // Directory fallback for brand_name / artist_name slug matches
+  const target = normalizeEdgeSlugCompare(clean);
+  const res = await supabaseRestFetch(
+    env,
+    'workshops?select=id,owner_uid,brand_name,artist_name,email,phone_number,phone,country,governorate,city,store_slug,logo_url,logo_data,status,is_frozen,hide_storefront,hide_from_market,suspension_reason,rating_stars,medal,store_config,store_layout_cols,store_product_order,selected_crafts,family_name,gender&limit=300'
+  );
+  if (!res || !res.ok) return null;
+  const rows: any = await res.json().catch(() => []);
+  if (!Array.isArray(rows)) return null;
+  return (
+    rows.find((w: any) => {
+      const candidates = [
+        w.store_slug,
+        w.id,
+        w.brand_name,
+        w.artist_name,
+        w.family_name,
+      ];
+      return candidates.some((c) => c && normalizeEdgeSlugCompare(String(c)) === target);
+    }) || null
+  );
+}
+
+async function findEdgeSupplierBySlug(env: CloudflareEnv, rawSlug: string): Promise<any | null> {
+  let clean = '';
+  try {
+    clean = decodeURIComponent(String(rawSlug || '')).trim().replace(/^@/, '');
+  } catch {
+    clean = String(rawSlug || '').trim().replace(/^@/, '');
+  }
+  if (!clean || clean.length > 200) return null;
+
+  const direct =
+    (await querySingleSupabaseRow(env, 'platform_suppliers', 'store_slug', clean, true)) ||
+    (await querySingleSupabaseRow(env, 'platform_suppliers', 'id', clean, false));
+  if (direct) return direct;
+
+  const target = normalizeEdgeSlugCompare(clean);
+  const res = await supabaseRestFetch(
+    env,
+    'platform_suppliers?select=id,owner_uid,brand_name,owner_name,email,phone,phone_number,country,governorate,store_slug,logo_url,status,rating_stars,medal,store_config,supply_sections,gender&limit=200'
+  );
+  if (!res || !res.ok) return null;
+  const rows: any = await res.json().catch(() => []);
+  if (!Array.isArray(rows)) return null;
+  return (
+    rows.find((s: any) => {
+      const candidates = [s.store_slug, s.id, s.brand_name, s.owner_name];
+      return candidates.some((c) => c && normalizeEdgeSlugCompare(String(c)) === target);
+    }) || null
+  );
+}
+
+async function handleEdgeGetPublicStore(env: CloudflareEnv, rawSlug: string): Promise<Response> {
+  const ws = await findEdgeWorkshopBySlug(env, rawSlug);
+  if (!ws) {
+    return jsonResponse({ error: 'الورشة المطلوبة غير مسجلة' }, 404);
+  }
+  const wid = String(ws.id);
+  const brandName = String(ws.brand_name || 'ورشة فنية');
+  const artistName = String(ws.artist_name || 'فنان الشمساوية');
+  const logoUrl = ws.logo_data || ws.logo_url || null;
+  const phone = String(ws.phone_number || ws.phone || '');
+  const storeSlug = String(ws.store_slug || wid);
+  const st = String(ws.status || (ws.is_frozen ? 'suspended' : 'active')).toLowerCase();
+  const blocked = Boolean(ws.is_frozen) || st === 'banned' || st === 'suspended';
+  const hiddenStorefront = Boolean(ws.hide_storefront);
+
+  if (blocked || hiddenStorefront) {
+    const reasonMsg = hiddenStorefront
+      ? 'هذا المتجر مخفي مؤقتاً للمراجعة وتحديث المعروضات بناءً على تعليمات إدارة المنصة.'
+      : String(ws.suspension_reason || 'المتجر موقوف مؤقتاً للمراجعة الإدارية.');
+    return jsonResponse({
+      success: true,
+      hiddenStorefront,
+      suspended: true,
+      suspensionReason: reasonMsg,
+      workshop: {
+        id: wid,
+        brandName,
+        artistName,
+        status: ws.status || 'suspended',
+        hideStorefront: hiddenStorefront,
+        suspended: true,
+        suspensionReason: reasonMsg,
+        logoUrl,
+        storeSlug,
+        ratingStars: Number(ws.rating_stars ?? 5) || 5,
+        medal: ws.medal || null,
+      },
+      products: [],
+    });
+  }
+
+  const [prodsRes, mpRow] = await Promise.all([
+    supabaseRestFetch(
+      env,
+      `public_marketplace_products?select=*&workshop_id=eq.${encodeURIComponent(wid)}&order=created_at.desc&limit=200`
+    ),
+    fetchEdgeMemberProfileRow(env, [wid, String(ws.email || '')]),
+  ]);
+
+  const rawProds: any = prodsRes && prodsRes.ok ? await prodsRes.json().catch(() => []) : [];
+  const products = Array.isArray(rawProds)
+    ? rawProds
+        .filter((p: any) => p && p.status !== 'rejected')
+        .map((p: any) => ({
+          ...p,
+          cost_price: 0,
+          brand_name: brandName,
+          artist_name: artistName,
+          phone_number: phone,
+          logo_url: logoUrl,
+          store_slug: storeSlug,
+        }))
+    : [];
+
+  let memberProfile: any = null;
+  if (mpRow) {
+    const rawVis = mpRow.profile_visibility && typeof mpRow.profile_visibility === 'object' ? mpRow.profile_visibility : {};
+    const vis = normalizeEdgeMemberVisibility(rawVis);
+    memberProfile = {
+      memberId: wid,
+      displayName: mpRow.display_name || artistName,
+      brandName: mpRow.brand_name || brandName,
+      personalAvatar: vis.personalAvatar.customers ? mpRow.personal_avatar || null : null,
+      bioHeadline: vis.story.customers ? mpRow.bio_headline || '' : '',
+      storyText: vis.story.customers ? mpRow.story_text || '' : '',
+      showcasePosts: vis.showcase.customers && Array.isArray(mpRow.showcase_posts) ? mpRow.showcase_posts : [],
+    };
+  }
+
+  return jsonResponse({
+    success: true,
+    workshop: {
+      id: wid,
+      brandName,
+      artistName,
+      phone,
+      governorate: ws.governorate || ws.city || '',
+      country: ws.country || 'مصر',
+      status: ws.status || 'active',
+      logoUrl,
+      storeSlug,
+      ratingStars: Number(ws.rating_stars ?? 5) || 5,
+      medal: ws.medal || null,
+      storeConfig: ws.store_config || undefined,
+      storeLayoutCols: ws.store_layout_cols || 2,
+      storeProductOrder: Array.isArray(ws.store_product_order) ? ws.store_product_order : [],
+      memberProfile,
+    },
+    products,
+  });
+}
+
+async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Promise<Response> {
+  const [prodsRes, wsRes] = await Promise.all([
+    supabaseRestFetch(env, 'public_marketplace_products?select=*&order=created_at.desc&limit=300'),
+    supabaseRestFetch(env, 'public_workshops_directory?select=*&limit=400'),
+  ]);
+  const prods: any = prodsRes && prodsRes.ok ? await prodsRes.json().catch(() => []) : [];
+  const wsRows: any = wsRes && wsRes.ok ? await wsRes.json().catch(() => []) : [];
+  const wsMap = new Map<string, any>();
+  if (Array.isArray(wsRows)) {
+    for (const w of wsRows) {
+      if (w?.id) wsMap.set(String(w.id), w);
+      if (w?.workshop_id) wsMap.set(String(w.workshop_id), w);
+    }
+  }
+  const list = Array.isArray(prods)
+    ? prods
+        .filter((row: any) => {
+          const ws = wsMap.get(String(row.workshop_id || ''));
+          if (!ws) return true;
+          const st = String(ws.status || (ws.is_frozen ? 'suspended' : 'active')).toLowerCase();
+          return !ws.hide_from_market && !ws.is_frozen && st !== 'banned' && st !== 'suspended';
+        })
+        .map((row: any) => {
+          const ws = wsMap.get(String(row.workshop_id || ''));
+          return {
+            ...row,
+            cost_price: 0,
+            brand_name: ws?.brand_name || row.brand_name || 'ورشة الشمساوية',
+            artist_name: ws?.artist_name || row.artist_name || 'فنان الشمساوية',
+            phone_number: ws?.phone_number || ws?.phone || row.phone_number || '',
+            logo_url: ws?.logo_data || ws?.logo_url || null,
+            store_slug: ws?.store_slug || ws?.id || row.workshop_id,
+            workshop_rating_stars: ws?.rating_stars ?? 5,
+            workshop_medal: ws?.medal ?? null,
+          };
+        })
+    : [];
+  return jsonResponse({ success: true, products: list });
+}
+
+async function resolveCallerWorkshopId(
+  env: CloudflareEnv,
+  caller: { id: string; email: string }
+): Promise<string> {
+  const wsByUid = await querySingleSupabaseRow(env, 'workshops', 'owner_uid', caller.id, false);
+  if (wsByUid?.id) return String(wsByUid.id);
+  const wsById = await querySingleSupabaseRow(env, 'workshops', 'id', caller.id, false);
+  if (wsById?.id) return String(wsById.id);
+  const wsByEmail = await querySingleSupabaseRow(env, 'workshops', 'email', caller.email, true);
+  if (wsByEmail?.id) return String(wsByEmail.id);
+  return caller.id;
+}
+
+async function handleEdgePublishMarketplaceProduct(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller) {
+    return jsonResponse({ error: 'يجب تسجيل الدخول لنشر المنتجات في المتجر والسوق' }, 401);
+  }
+  const product: any = await request.json().catch(() => null);
+  if (!product || !product.id || (!product.product_name && !product.productName)) {
+    return jsonResponse({ error: 'بيانات المنتج غير مكتملة' }, 400);
+  }
+
+  const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
+  const callerWid = await resolveCallerWorkshopId(env, caller);
+  const wid = isSuper
+    ? String(product.workshop_id || product.workshopId || callerWid)
+    : callerWid;
+  if (!wid || wid === 'ALL_WORKSHOPS') {
+    return jsonResponse({ error: 'تعذر تحديد معرف الورشة المصرح به' }, 400);
+  }
+
+  const existing = await querySingleSupabaseRow(env, 'marketplace_products', 'id', String(product.id), false);
+  if (existing && !isSuper && existing.workshop_id && String(existing.workshop_id) !== wid) {
+    return jsonResponse({ error: 'غير مصرح بتعديل منتج يتبع ورشة أخرى' }, 403);
+  }
+
+  const forceReReview = Boolean(product.reSubmitForApproval || product.re_submit_for_approval);
+  const alreadyApproved = existing?.status === 'approved';
+  const initialStatus = isSuper
+    ? String(product.status || (alreadyApproved ? 'approved' : 'pending_approval'))
+    : forceReReview
+    ? 'pending_approval'
+    : alreadyApproved && product.status !== 'rejected'
+    ? 'approved'
+    : 'pending_approval';
+
+  const nowIso = new Date().toISOString();
+  const supaRow = {
+    id: String(product.id),
+    workshop_id: wid,
+    brand_name: String(product.brand_name || product.brandName || 'ورشة الشمساوية').slice(0, 140),
+    artist_name: String(product.artist_name || product.artistName || 'فنان الشمساوية').slice(0, 140),
+    phone_number: String(product.phone_number || product.phoneNumber || '').slice(0, 40),
+    product_name: String(product.product_name || product.productName).slice(0, 200),
+    category: String(product.category || 'macrame').slice(0, 80),
+    craft_name: String(product.craft_name || product.craftName || 'المكرمية').slice(0, 100),
+    decor_category: String(product.decor_category || product.decorCategory || 'all').slice(0, 80),
+    store_price: Number(product.store_price ?? product.storePrice ?? product.retail_price ?? product.retailPrice ?? 0) || 0,
+    retail_price: Number(product.retail_price ?? product.retailPrice ?? product.store_price ?? 0) || 0,
+    wholesale_price: Number(product.wholesale_price ?? product.wholesalePrice ?? 0) || 0,
+    cost_price: 0,
+    current_stock: Number(product.current_stock ?? product.currentStock ?? 1) || 0,
+    image_url: String(product.image_url || product.imageUrl || '/alshams_falcon_emblem.png'),
+    store_description: String(product.store_description || product.storeDescription || '').slice(0, 4000),
+    available_colors: Array.isArray(product.available_colors || product.availableColors)
+      ? (product.available_colors || product.availableColors).slice(0, 30)
+      : [],
+    available_sizes: Array.isArray(product.available_sizes || product.availableSizes)
+      ? (product.available_sizes || product.availableSizes).slice(0, 30)
+      : [],
+    dimensions: product.dimensions && typeof product.dimensions === 'object' ? product.dimensions : {},
+    materials_summary: String(product.materials_summary || product.materialsSummary || '').slice(0, 500),
+    status: initialStatus,
+    rejection_reason: initialStatus === 'pending_approval' ? null : product.rejection_reason || null,
+    created_at: existing?.created_at || product.created_at || nowIso,
+    updated_at: nowIso,
+  };
+
+  const upRes = await supabaseRestFetch(env, 'marketplace_products?on_conflict=id', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=representation',
+    },
+    body: JSON.stringify(supaRow),
+  });
+
+  if (!upRes || !upRes.ok) {
+    const errText = upRes ? await upRes.text().catch(() => '') : '';
+    return jsonResponse({ success: false, cloudSynced: false, cloudError: errText || 'تعذر المزامنة السحابية' }, 502);
+  }
+
+  return jsonResponse({ success: true, cloudSynced: true, product: supaRow });
+}
+
+async function handleEdgeSaveStoreLayout(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller) {
+    return jsonResponse({ error: 'يجب تسجيل الدخول لحفظ تنسيق المتجر' }, 401);
+  }
+  const body: any = await request.json().catch(() => null);
+  const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
+  const callerWid = await resolveCallerWorkshopId(env, caller);
+  const requestedWid = typeof body?.workshopId === 'string' ? body.workshopId.trim() : '';
+  const targetWid = isSuper && requestedWid ? requestedWid : callerWid;
+
+  if (!targetWid) {
+    return jsonResponse({ error: 'تعذر تحديد الورشة المطلوبة' }, 400);
+  }
+  if (!isSuper && requestedWid && requestedWid !== callerWid && requestedWid !== caller.id) {
+    return jsonResponse({ error: 'صلاحيات غير كافية لتعديل تنسيق هذا المتجر' }, 403);
+  }
+
+  const rawCols = Number(body?.layoutCols);
+  const layoutCols: 1 | 2 | 3 = rawCols === 1 ? 1 : rawCols === 3 ? 3 : 2;
+  const productOrder: string[] = Array.isArray(body?.productOrder)
+    ? Array.from(
+        new Set<string>(
+          body.productOrder
+            .filter((id: any): id is string => typeof id === 'string' && id.trim().length > 0)
+            .map((id: string) => id.trim())
+        )
+      ).slice(0, 500)
+    : [];
+
+  const upRes = await supabaseRestFetch(
+    env,
+    `workshops?id=eq.${encodeURIComponent(targetWid)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        store_layout_cols: layoutCols,
+        store_product_order: productOrder,
+        updated_at: new Date().toISOString(),
+      }),
+    }
+  );
+
+  return jsonResponse({
+    success: true,
+    cloudSynced: Boolean(upRes && upRes.ok),
+    workshopId: targetWid,
+    layoutCols,
+    productOrder,
+  });
+}
+
+async function handleEdgeAdminMarketplaceProducts(
+  request: Request,
+  url: URL,
+  env: CloudflareEnv
+): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+  const statusFilter = (url.searchParams.get('status') || '').trim();
+  const allowedStatuses = new Set(['pending_approval', 'approved', 'rejected']);
+  const filterQuery = allowedStatuses.has(statusFilter)
+    ? `&status=eq.${encodeURIComponent(statusFilter)}`
+    : '';
+  const res = await supabaseRestFetch(
+    env,
+    `marketplace_products?select=*${filterQuery}&order=created_at.desc&limit=300`
+  );
+  const rows: any = res && res.ok ? await res.json().catch(() => []) : [];
+  return jsonResponse({ success: true, products: Array.isArray(rows) ? rows : [] });
+}
+
+async function handleEdgeAdminMarketplaceReview(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+  const body: any = await request.json().catch(() => null);
+  const productId = String(body?.productId || '').trim();
+  const status = String(body?.status || '').trim();
+  if (!productId || !['approved', 'rejected', 'pending_approval'].includes(status)) {
+    return jsonResponse({ error: 'بيانات المراجعة غير صالحة' }, 400);
+  }
+  const upRes = await supabaseRestFetch(
+    env,
+    `marketplace_products?id=eq.${encodeURIComponent(productId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        status,
+        rejection_reason:
+          status === 'rejected'
+            ? String(body?.rejectionReason || 'لم يستوفِ شروط العرض').slice(0, 400)
+            : null,
+        updated_at: new Date().toISOString(),
+      }),
+    }
+  );
+  if (!upRes || !upRes.ok) {
+    return jsonResponse({ success: false, error: 'تعذر تحديث حالة المنتج سحابياً' }, 502);
+  }
+  return jsonResponse({ success: true, cloudSynced: true, message: 'تم تحديث حالة المنتج بنجاح' });
+}
+
+async function handleEdgeAdminMarketplaceOrders(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+  const res = await supabaseRestFetch(env, 'marketplace_orders?select=*&order=created_at.desc&limit=300');
+  const rows: any = res && res.ok ? await res.json().catch(() => []) : [];
+  return jsonResponse({ success: true, orders: Array.isArray(rows) ? rows : [] });
+}
+
+async function handleEdgeAdminUpdateMarketplaceOrder(
+  request: Request,
+  env: CloudflareEnv,
+  orderId: string
+): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+  const body: any = await request.json().catch(() => null);
+  const patchPayload: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (typeof body?.status === 'string' && body.status.trim()) {
+    patchPayload.status = body.status.trim().slice(0, 60);
+  }
+  if (typeof body?.admin_notes === 'string') {
+    patchPayload.admin_notes = body.admin_notes.slice(0, 1000);
+  }
+  const upRes = await supabaseRestFetch(
+    env,
+    `marketplace_orders?id=eq.${encodeURIComponent(orderId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify(patchPayload),
+    }
+  );
+  if (!upRes || !upRes.ok) {
+    return jsonResponse({ success: false, error: 'تعذر تحديث الطلب' }, 502);
+  }
+  return jsonResponse({ success: true, cloudSynced: true });
 }
 
 async function fetchEdgeMemberProfileRow(env: CloudflareEnv, candidates: string[]): Promise<any | null> {
@@ -3878,50 +4547,103 @@ async function resolveDynamicOgForPath(
     };
   }
 
-  // 2) Detect workshop / supplier public store links: /s/:slug, /w/:slug, /store/:slug, /supplier/:slug
-  const storeMatch = url.pathname.match(/^\/(s|w|store|supplier)\/([^/]+)/i);
+  // 2) Detect Member Personal Profile links: /u/:slug, /profile/:slug, /member/:slug
+  const memberMatch = url.pathname.match(/^\/(u|profile|member)\/([^/]+)/i);
+  if (memberMatch) {
+    let rawMemberSlug = memberMatch[2];
+    try {
+      rawMemberSlug = decodeURIComponent(rawMemberSlug);
+    } catch {}
+    const memberSlug = rawMemberSlug.trim();
+    if (memberSlug) {
+      try {
+        const resolved = await buildEdgeResolvedMemberProfile(env, memberSlug, null);
+        if (resolved) {
+          const publicView = applyEdgeVisibilityFilter(resolved, 'customers');
+          const displayName = String(publicView.displayName || resolved.displayName || '').trim();
+          const brandName = String(publicView.brandName || resolved.brandName || '').trim();
+          const titleName =
+            displayName && brandName && displayName !== brandName
+              ? `${displayName} — ${brandName}`
+              : displayName || brandName || 'عضو عيلة الشمساوية';
+          const rawDesc = String(publicView.bioHeadline || publicView.storyText || '').trim();
+          const finalDesc = rawDesc
+            ? rawDesc.slice(0, 165)
+            : `الصفحة الشخصية ومعرض أعمال ${titleName} في عيلة الشمساوية للحرفيين والمبدعين.`;
+          const hasMemberPhoto = Boolean(publicView.personalAvatar || resolved.brandLogo);
+          const memberOgImg = hasMemberPhoto
+            ? `${url.origin}/api/og-image/member/${encodeURIComponent(memberSlug)}`
+            : defaultImage;
+          return {
+            title: `${titleName} | عيلة الشمساوية`,
+            description: finalDesc,
+            image: memberOgImg,
+            pageUrl,
+          };
+        }
+      } catch {}
+    }
+    return { title: defaultTitle, description: defaultDesc, image: defaultImage, pageUrl };
+  }
+
+  // 3) Detect workshop / catalog / supplier public store links: /s/:slug, /w/:slug, /store/:slug, /catalog/:slug, /artist/:slug, /supplier/:slug
+  const storeMatch = url.pathname.match(/^\/(s|w|store|catalog|artist|supplier)\/([^/]+)/i);
   if (!storeMatch) {
     return { title: defaultTitle, description: defaultDesc, image: defaultImage, pageUrl };
   }
 
   const prefix = storeMatch[1].toLowerCase();
-  const slug = sanitizeSlug(decodeURIComponent(storeMatch[2]));
+  let rawSlug = storeMatch[2];
+  try {
+    rawSlug = decodeURIComponent(rawSlug);
+  } catch {}
+  const slug = sanitizeSlug(rawSlug) || rawSlug.trim();
   if (!slug) {
     return { title: defaultTitle, description: defaultDesc, image: defaultImage, pageUrl };
   }
 
   try {
     const isSupplier = prefix === 'supplier';
-    const table = isSupplier ? 'platform_suppliers' : 'workshops';
-    const cols = isSupplier
-      ? 'brand_name,owner_name,logo_url,status'
-      : 'brand_name,artist_name,logo_url,status';
-    const res = await supabaseRestFetch(
-      env,
-      `${table}?select=${cols}&store_slug=ilike.${encodeURIComponent(slug)}&limit=1`
-    );
-    if (res && res.ok) {
-      const rows: any = await res.json().catch(() => []);
-      const row = Array.isArray(rows) ? rows[0] : null;
-      if (row && row.status !== 'banned') {
-        const name = String(row.brand_name || row.artist_name || row.owner_name || '').trim();
-        const rawLogo = String(row.logo_url || '').trim();
-        const safeLogo =
-          rawLogo.startsWith('https://') || rawLogo.startsWith('http://')
-            ? rawLogo
-            : rawLogo.startsWith('/') && !rawLogo.startsWith('//')
-            ? `${url.origin}${rawLogo}`
-            : defaultImage;
-        if (name) {
-          return {
-            title: `${name} | منظومة الشمساوية`,
-            description: isSupplier
-              ? `تصفح خامات وأسعار ${name} على منظومة الشمساوية للموردين والورش.`
-              : `تصفح أحدث المشغولات اليدوية من متجر ${name} على منظومة الشمساوية.`,
-            image: safeLogo,
-            pageUrl,
-          };
-        }
+    const isCatalog = prefix === 'catalog';
+    const row = isSupplier
+      ? await findEdgeSupplierBySlug(env, slug)
+      : await findEdgeWorkshopBySlug(env, slug);
+
+    if (row && row.status !== 'banned') {
+      const name = String(row.brand_name || row.artist_name || row.owner_name || '').trim();
+      const rawLogo = String(row.logo_data || row.logo_url || '').trim();
+      const hasCustomLogo = Boolean(
+        rawLogo &&
+          (rawLogo.startsWith('data:image/') ||
+            /^https?:\/\//i.test(rawLogo) ||
+            (rawLogo.startsWith('/') && !rawLogo.startsWith('//')))
+      );
+      // Always serve via our Edge binary OG image endpoint so base64 data:image logos work on WhatsApp & Facebook!
+      const ogImageUrl = hasCustomLogo
+        ? `${url.origin}/api/og-image/store/${encodeURIComponent(slug)}${isSupplier ? '?kind=supplier' : ''}`
+        : `${url.origin}/api/og-image/store/${encodeURIComponent(slug)}${isSupplier ? '?kind=supplier' : ''}`;
+
+      const sc = row.store_config || {};
+      const customDesc = String(sc.tagline || sc.description || sc.artistStory || '').trim();
+      if (name) {
+        const title = isSupplier
+          ? `${name} | مورد معتمد في منظومة الشمساوية`
+          : isCatalog
+          ? `كتالوج ${name} | منظومة الشمساوية`
+          : `متجر ${name} | منظومة الشمساوية`;
+        const description = customDesc
+          ? customDesc.slice(0, 165)
+          : isSupplier
+          ? `تصفح خامات وأسعار ${name} على منظومة الشمساوية للموردين والورش.`
+          : isCatalog
+          ? `تصفح كتالوج ومشغولات ${name} اليدوية مباشرة من الورشة.`
+          : `تصفح أحدث المشغولات اليدوية من متجر ${name} على منظومة الشمساوية.`;
+        return {
+          title,
+          description,
+          image: ogImageUrl,
+          pageUrl,
+        };
       }
     }
   } catch {
