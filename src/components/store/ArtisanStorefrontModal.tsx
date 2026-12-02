@@ -53,6 +53,7 @@ import {
   Layers,
   Save,
   Sliders,
+  BarChart3,
 } from 'lucide-react';
 import {
   addToCart,
@@ -95,6 +96,7 @@ import { getStoreProductStatus } from '../../lib/catalogStatus';
 import { MultilingualContentStudio } from '../common/MultilingualContentStudio';
 import { StoreVisualStudioCanvas } from './StoreVisualStudioCanvas';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
+import { StoreAnalyticsPanel } from '../analytics/StoreAnalyticsPanel';
 
 interface TreasuryAccountOption {
   id: string;
@@ -102,7 +104,7 @@ interface TreasuryAccountOption {
   balance: number;
 }
 
-export type BuilderTabId = 'studio' | 'products' | 'appearance' | 'promotions' | 'languages' | 'orders' | 'qr';
+export type BuilderTabId = 'studio' | 'products' | 'appearance' | 'promotions' | 'languages' | 'orders' | 'qr' | 'analytics';
 
 interface ArtisanStorefrontModalProps {
   isOpen: boolean;
@@ -1041,6 +1043,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
     { id: 'appearance', label: 'المظهر', icon: Palette },
     { id: 'products', label: 'الأصناف', icon: ShoppingBag },
     { id: 'promotions', label: 'العروض', icon: Megaphone },
+    { id: 'analytics', label: 'التحليلات', icon: BarChart3 },
     { id: 'languages', label: 'الهوية', icon: Globe },
     { id: 'qr', label: 'المشاركة', icon: QrCode },
   ];
@@ -1171,6 +1174,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
                       {[
                         { id: 'studio' as BuilderTabId, label: 'الواجهة والترتيب المباشر', icon: Layers, meta: 'سحب وإفلات' },
                         { id: 'products' as BuilderTabId, label: 'المنتجات والأسعار', icon: ShoppingBag, meta: `${products.length}` },
+                        { id: 'analytics' as BuilderTabId, label: 'تحليلات المتجر والنقرات', icon: BarChart3, meta: 'مباشر' },
                         { id: 'appearance' as BuilderTabId, label: 'المظهر والغلاف والتواصل', icon: Palette, meta: activeTheme.nameAr },
                         { id: 'promotions' as BuilderTabId, label: 'البانر وأكواد الخصم', icon: Megaphone, meta: `${storeConfig.coupons.length}` },
                         { id: 'languages' as BuilderTabId, label: 'اللغات والشعار', icon: Globe, meta: `${(storeConfig.enabledLanguages || ['ar', 'en']).length}` },
@@ -2349,6 +2353,23 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
           </div>
         )}
 
+        {/* TAB 6: Store Smart Analytics */}
+        {activeTab === 'analytics' && !isOrdersOnlyPage && (
+          <div className="p-3 sm:p-5 pb-24 flex-1 overflow-y-auto overscroll-x-none touch-pan-y">
+            <StoreAnalyticsPanel
+              role="artisan"
+              storeSlug={artisanSlug || tenantId}
+              storeTitle={profile.brandName || profile.artistName || 'متجر الورشة'}
+              catalogItems={products.map((p) => ({
+                id: String(p.id || ''),
+                name: p.productName || 'منتج يدوي',
+                price: Number(p.storePrice ?? p.retailPrice ?? 0),
+              }))}
+              onCopyStoreUrl={handleCopyStoreLink}
+            />
+          </div>
+        )}
+
         {/* TAB 5: Store URL, QR Code & Marketing Poster */}
         {activeTab === 'qr' && (
           <div className="p-4 sm:p-6 pb-24 flex-1 overflow-y-auto overscroll-x-none touch-pan-y flex flex-col items-center justify-center text-center space-y-5">
@@ -2684,7 +2705,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
             aria-label="أدوات استوديو المتجر"
             className="fixed bottom-0 inset-x-0 z-40 bg-[#FFFDF8]/95 dark:bg-[#0B1326]/95 backdrop-blur-md border-t border-[#D4CCBC] dark:border-[#1E2E52] px-1.5 pt-1.5 pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
           >
-            <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1">
+            <div className="max-w-3xl mx-auto grid grid-cols-7 gap-1">
               {studioDockItems.map((dock) => {
                 const DockIcon = dock.icon;
                 const isActive = activeTab === dock.id;

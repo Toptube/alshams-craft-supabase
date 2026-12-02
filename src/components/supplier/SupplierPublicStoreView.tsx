@@ -37,6 +37,7 @@ import {
   MarketShamousaActiveFilter,
   sanitizePublicMarketItem,
 } from '../../services/shamousaMarketEngine';
+import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
 import {
   PublicCompareModal,
   PublicFavoritesDrawer,
@@ -537,6 +538,16 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
         .join('\n');
       const msg = `مرحباً "${supplier.brandName}"، أرغب في طلب الخامات التالية:\n${lines}${couponNote}\nالإجمالي النهائي: ${cartTotal} ${supplier.currencySymbol}\nالاسم: ${buyerName}\nالهاتف: ${buyerPhone}\n${notes}`;
       if (waPhone) {
+        if (!isOwnerPreview && (supplier.storeSlug || slug)) {
+          trackAnalyticsEvent({
+            targetType: 'supplier_store',
+            targetKey: supplier.storeSlug || slug,
+            targetLabel: supplier.brandName,
+            eventType: 'whatsapp_click',
+            itemId: cart[0]?.item?.id,
+            itemTitle: cart[0]?.item?.name,
+          });
+        }
         window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
       }
       setToast('تم تجهيز تفاصيل الطلب عبر الواتساب!');
@@ -576,6 +587,16 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
       });
       if (res.success) {
         playSuccessSound();
+        if (!isOwnerPreview && (supplier.storeSlug || slug)) {
+          trackAnalyticsEvent({
+            targetType: 'supplier_store',
+            targetKey: supplier.storeSlug || slug,
+            targetLabel: supplier.brandName,
+            eventType: 'order_submit',
+            itemId: cart[0]?.item?.id,
+            itemTitle: cart[0]?.item?.name,
+          });
+        }
         setCart([]);
         setAppliedCoupon(null);
         setCouponInput('');
@@ -590,6 +611,18 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
       setSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    if (isOwnerPreview || !supplier) return;
+    const key = supplier.storeSlug || slug || supplier.id;
+    if (!key) return;
+    trackAnalyticsEvent({
+      targetType: 'supplier_store',
+      targetKey: key,
+      targetLabel: supplier.brandName || 'متجر مورد',
+      eventType: 'store_view',
+    });
+  }, [isOwnerPreview, supplier?.id, supplier?.storeSlug, slug]);
 
   const effectiveSupplier: SupplierProfile | null = useMemo(() => {
     if (!supplier && !localSupplierOverride) return null;
@@ -795,6 +828,14 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
         whatsappPhone={supplier?.phone || ''}
         onOfferAction={(action, url) => {
           if (action === 'whatsapp') {
+            if (!isOwnerPreview && (supplier?.storeSlug || slug)) {
+              trackAnalyticsEvent({
+                targetType: 'supplier_store',
+                targetKey: supplier?.storeSlug || slug,
+                targetLabel: supplier?.brandName || 'متجر مورد',
+                eventType: 'whatsapp_click',
+              });
+            }
             const wa = String(supplier?.phone || '').replace(/\D+/g, '');
             if (wa) window.location.href = `https://wa.me/${wa}`;
           } else if (action === 'url' && url) {

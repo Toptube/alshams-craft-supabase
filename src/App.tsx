@@ -304,6 +304,7 @@ import {
   getPackageFunnelBySlug,
   STANDALONE_FUNNELS_CATALOG,
 } from './data/packageFunnels';
+import { trackAnalyticsEvent } from './services/analyticsTrackingService';
 const SupplierHomeScreen = lazy(() =>
   import('./components/supplier/SupplierHomeScreen').then((m) => ({
     default: m.SupplierHomeScreen,
@@ -664,9 +665,29 @@ export const App: React.FC = () => {
   const [globalThemeStoreToast, setGlobalThemeStoreToast] = useState<string | null>(null);
   const [dismissedPackageOnboarding, setDismissedPackageOnboarding] = useState(false);
 
-  // التقاط كود الإحالة من الرابط تلقائياً عند زيارة أي رابط باقة أو حاسبة
+  // التقاط كود الإحالة من الرابط تلقائياً عند زيارة أي رابط باقة أو حاسبة + تتبع دخول الأسواق العامة
   useEffect(() => {
-    captureReferralCodeFromCurrentUrl();
+    const refCode = captureReferralCodeFromCurrentUrl() || undefined;
+    if (typeof window !== 'undefined') {
+      const p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase();
+      if (p === '/market') {
+        trackAnalyticsEvent({
+          targetType: 'funnel',
+          targetKey: 'standalone:market',
+          targetLabel: 'سوق الشمساوية المركزي',
+          eventType: 'funnel_view',
+          refCode,
+        });
+      } else if (p === '/suppliers-market') {
+        trackAnalyticsEvent({
+          targetType: 'funnel',
+          targetKey: 'standalone:suppliers_market',
+          targetLabel: 'سوق الموردين B2B',
+          eventType: 'funnel_view',
+          refCode,
+        });
+      }
+    }
   }, []);
 
   // التفعيل السلس التلقائي للباقة القادمة من رابط تسويقي (/go/... أو /free-calculator) بدون شاشة بيع مزعجة
@@ -676,6 +697,14 @@ export const App: React.FC = () => {
     if (!intent) return;
     const uid = profile.workshopId || profile.id || profile.email || '';
     if (!uid) return;
+    if (intent.sourceFunnelKey) {
+      trackAnalyticsEvent({
+        targetType: 'funnel',
+        targetKey: intent.sourceFunnelKey,
+        eventType: 'funnel_signup',
+        refCode: intent.refCode,
+      });
+    }
     const targetIds: SubscriptionPackageId[] = Array.from(
       new Set<SubscriptionPackageId>(['core_free', intent.packageId])
     );

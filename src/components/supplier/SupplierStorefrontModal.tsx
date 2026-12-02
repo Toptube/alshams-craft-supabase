@@ -43,6 +43,7 @@ import {
   Layers,
   Save,
   Sliders,
+  BarChart3,
 } from 'lucide-react';
 
 import { ThemePreviewDecisionBar } from '../store/StorefrontThemeStudio';
@@ -62,6 +63,7 @@ import { PublicLocaleCode } from '../../lib/publicLocale';
 import { StoreVisualStudioCanvas } from '../store/StoreVisualStudioCanvas';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
+import { StoreAnalyticsPanel } from '../analytics/StoreAnalyticsPanel';
 
 interface SupplierStorefrontModalProps {
   isOpen: boolean;
@@ -118,7 +120,7 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
   const currencySymbol = profile.currencySymbol || 'ج.م';
   const currencyCode = profile.currency || 'EGP';
 
-  const [tab, setTab] = useState<'studio' | 'appearance' | 'promotions' | 'languages' | 'order' | 'qr'>('studio');
+  const [tab, setTab] = useState<'studio' | 'appearance' | 'promotions' | 'languages' | 'order' | 'analytics' | 'qr'>('studio');
   const [brandName, setBrandName] = useState(profile.brandName || '');
   const [storeSlug, setStoreSlug] = useState(profile.storeSlug || profile.store_slug || '');
   const [phone, setPhone] = useState(profile.phoneNumber || '');
@@ -485,7 +487,7 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
 
   const activeTheme = resolveStorefrontTheme(themePreset, customThemeOverrides);
   const supplierDockItems: Array<{
-    id: 'studio' | 'appearance' | 'order' | 'promotions' | 'languages' | 'qr';
+    id: 'studio' | 'appearance' | 'order' | 'promotions' | 'analytics' | 'languages' | 'qr';
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
@@ -493,6 +495,7 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     { id: 'appearance', label: 'المظهر', icon: Palette },
     { id: 'order', label: 'الخامات', icon: GripVertical },
     { id: 'promotions', label: 'العروض', icon: Megaphone },
+    { id: 'analytics', label: 'التحليلات', icon: BarChart3 },
     { id: 'languages', label: 'الهوية', icon: Globe },
     { id: 'qr', label: 'المشاركة', icon: QrCode },
   ];
@@ -606,6 +609,7 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
 
                   {[
                     { id: 'studio' as const, label: 'الواجهة والترتيب المباشر', icon: Layers, meta: 'سحب وإفلات' },
+                    { id: 'analytics' as const, label: 'تحليلات المتجر والنقرات', icon: BarChart3, meta: 'مباشر' },
                     { id: 'appearance' as const, label: 'المظهر والبيانات والتواصل', icon: Palette, meta: activeTheme.nameAr },
                     { id: 'order' as const, label: 'ترتيب الخامات', icon: GripVertical, meta: `${catalogItems.length}` },
                     { id: 'promotions' as const, label: 'البانر وأكواد الخصم', icon: Megaphone, meta: `${richCoupons.length}` },
@@ -1470,6 +1474,26 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
               </button>
             </div>
           )}
+
+          {tab === 'analytics' && (
+            <StoreAnalyticsPanel
+              role="supplier"
+              storeSlug={effectiveSlug}
+              storeTitle={brandName || profile.brandName || 'متجر المورد'}
+              catalogItems={catalogItems.map((it) => ({
+                id: String(it.id || ''),
+                name: it.name || 'خامة توريد',
+                price: Number(it.retailPrice || it.wholesalePrice || 0),
+              }))}
+              onCopyStoreUrl={async () => {
+                try {
+                  await navigator.clipboard.writeText(storeUrl);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1800);
+                } catch {}
+              }}
+            />
+          )}
         </div>
       )}
 
@@ -1478,7 +1502,7 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
         aria-label="أدوات استوديو متجر المورد"
         className="fixed bottom-0 inset-x-0 z-40 bg-[#FFFDF8]/95 dark:bg-[#0B1326]/95 backdrop-blur-md border-t border-[#D4CCBC] dark:border-[#1E2E52] px-1.5 pt-1.5 pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
       >
-        <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1">
+        <div className="max-w-3xl mx-auto grid grid-cols-7 gap-1">
           {supplierDockItems.map((dock) => {
             const DockIcon = dock.icon;
             const isActive = tab === dock.id;

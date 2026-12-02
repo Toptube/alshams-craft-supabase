@@ -38,6 +38,7 @@ import {
   Tag,
   Palette,
 } from 'lucide-react';
+import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
 import {
   PublicCompareItem,
   clearCompareScope,
@@ -959,16 +960,46 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
     return digits.startsWith('0') ? '2' + digits : digits;
   }, [phone]);
 
+  const effectiveStoreAnalyticsKey = workshop?.storeSlug || slug || workshop?.id || '';
+
+  useEffect(() => {
+    if (isOwnerPreview || !effectiveStoreAnalyticsKey || !workshop) return;
+    trackAnalyticsEvent({
+      targetType: 'store',
+      targetKey: effectiveStoreAnalyticsKey,
+      targetLabel: brandName || workshop.brandName || 'متجر ورشة',
+      eventType: 'store_view',
+    });
+  }, [isOwnerPreview, effectiveStoreAnalyticsKey, workshop?.id]);
+
   const handleShareStore = () => {
     if (typeof window !== 'undefined') {
       navigator.clipboard.writeText(window.location.href);
       setCopiedLink(true);
       playSuccessSound();
+      if (!isOwnerPreview && effectiveStoreAnalyticsKey) {
+        trackAnalyticsEvent({
+          targetType: 'store',
+          targetKey: effectiveStoreAnalyticsKey,
+          targetLabel: brandName,
+          eventType: 'share_click',
+        });
+      }
       setTimeout(() => setCopiedLink(false), 3000);
     }
   };
 
   const handleOpenProduct = (p: CloudMarketplaceProduct) => {
+    if (!isOwnerPreview && effectiveStoreAnalyticsKey) {
+      trackAnalyticsEvent({
+        targetType: 'store',
+        targetKey: effectiveStoreAnalyticsKey,
+        targetLabel: brandName,
+        eventType: 'product_view',
+        itemId: p.id,
+        itemTitle: p.product_name,
+      });
+    }
     setSelectedProduct(p);
     setModalActiveImage(p.image_url || '/alshams_falcon_emblem.png');
     setSelectedQuantity(1);
@@ -1001,6 +1032,17 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       customNotes: (selectedProduct?.id === p.id ? customNotes : '') || undefined,
       isFreeShipping: pricing.isFreeShipping || undefined,
     });
+
+    if (!isOwnerPreview && effectiveStoreAnalyticsKey) {
+      trackAnalyticsEvent({
+        targetType: 'store',
+        targetKey: effectiveStoreAnalyticsKey,
+        targetLabel: brandName,
+        eventType: 'cart_add',
+        itemId: p.id,
+        itemTitle: p.product_name,
+      });
+    }
 
     setAddedToast(`تم إضافة "${p.product_name}" إلى السلة`);
     setTimeout(() => setAddedToast(null), 3000);
@@ -1079,6 +1121,14 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
           if (action === 'scroll_products') {
             document.getElementById('store-products-grid')?.scrollIntoView({ behavior: 'smooth' });
           } else if (action === 'whatsapp') {
+            if (!isOwnerPreview && effectiveStoreAnalyticsKey) {
+              trackAnalyticsEvent({
+                targetType: 'store',
+                targetKey: effectiveStoreAnalyticsKey,
+                targetLabel: brandName,
+                eventType: 'whatsapp_click',
+              });
+            }
             const wa = (whatsappNumber || phone || '').replace(/\D+/g, '');
             if (wa) window.location.href = `https://wa.me/${wa}`;
           } else if (action === 'url' && url) {
@@ -1424,6 +1474,16 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                       href={`https://wa.me/${whatsappNumber}`}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={() => {
+                        if (!isOwnerPreview && effectiveStoreAnalyticsKey) {
+                          trackAnalyticsEvent({
+                            targetType: 'store',
+                            targetKey: effectiveStoreAnalyticsKey,
+                            targetLabel: brandName,
+                            eventType: 'whatsapp_click',
+                          });
+                        }
+                      }}
                       className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />

@@ -86,6 +86,8 @@ import { PublicLocaleCurrencyBar } from '../common/PublicLocaleCurrencyBar';
 import { MemberProfileThemeConfig, MemberProfileTranslationFields } from '../../types/memberProfile';
 import { PersonalProfileThemeStudio } from './PersonalProfileThemeStudio';
 import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
+import { PersonalProfileAnalyticsCard } from '../analytics/PersonalProfileAnalyticsCard';
+import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
 
 interface MemberPersonalProfileViewProps {
   targetMemberId: string;
@@ -284,6 +286,14 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
         }
       } else {
         applyLoadedProfile(res.profile, Boolean(res.isOwner));
+        if (!res.isOwner && targetMemberId) {
+          trackAnalyticsEvent({
+            targetType: 'profile',
+            targetKey: targetMemberId,
+            targetLabel: res.profile.brandName || res.profile.displayName || 'صفحة عضو',
+            eventType: 'profile_view',
+          });
+        }
       }
       setLoading(false);
     });
@@ -1050,6 +1060,11 @@ ${
             </section>
           )}
 
+          {/* بطاقة تحليلات الصفحة الشخصية الحية — لصاحب الصفحة فقط */}
+          {isOwner && previewAs === 'owner' && targetMemberId && (
+            <PersonalProfileAnalyticsCard memberId={targetMemberId} />
+          )}
+
           {/* بطاقة شموسة الاستباقية للصفحة الشخصية — تظهر فقط لو شموسة مفعّلة في باقات الحساب */}
           {isOwner && previewAs === 'owner' && canOwnerShamousa && proactiveProfileAudit && !hideProactiveCard && (
             <section className="rounded-2xl bg-[#FBF7F0] dark:bg-[#0F1E42] border border-[#D5C7B0] dark:border-[#243C78] p-4 space-y-3 shadow-xs">
@@ -1259,6 +1274,17 @@ ${
                     <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-mono tabular-nums font-bold text-[#0C1427] dark:text-[#F7F3EA]">
                       <a
                         href={`tel:${effectiveProfile.phone}`}
+                        onClick={() => {
+                          if (!isOwner && targetMemberId) {
+                            trackAnalyticsEvent({
+                              targetType: 'profile',
+                              targetKey: targetMemberId,
+                              targetLabel: effectiveProfile.brandName || effectiveProfile.displayName,
+                              eventType: 'profile_contact_click',
+                              itemTitle: 'الاتصال بالهاتف',
+                            });
+                          }
+                        }}
                         className="inline-flex items-center gap-1.5 hover:text-[#EA580C]"
                       >
                         <Phone className="w-3.5 h-3.5 text-[#EA580C]" />
@@ -1274,9 +1300,18 @@ ${
                 <div className="shrink-0">
                   <button
                     type="button"
-                    onClick={() =>
-                      onOpenStore(effectiveProfile.storeSlug!, effectiveProfile.accountRole)
-                    }
+                    onClick={() => {
+                      if (!isOwner && targetMemberId) {
+                        trackAnalyticsEvent({
+                          targetType: 'profile',
+                          targetKey: targetMemberId,
+                          targetLabel: effectiveProfile.brandName || effectiveProfile.displayName,
+                          eventType: 'profile_contact_click',
+                          itemTitle: 'زيارة المتجر الإلكتروني',
+                        });
+                      }
+                      onOpenStore(effectiveProfile.storeSlug!, effectiveProfile.accountRole);
+                    }}
                     className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black flex items-center gap-2 cursor-pointer transition shadow-sm whitespace-nowrap"
                   >
                     <Store className="w-4 h-4" />
@@ -2354,7 +2389,19 @@ ${
                     >
                       <button
                         type="button"
-                        onClick={() => setLightboxPost(post)}
+                        onClick={() => {
+                          if (!isOwner && targetMemberId) {
+                            trackAnalyticsEvent({
+                              targetType: 'profile',
+                              targetKey: targetMemberId,
+                              targetLabel: effectiveProfile.brandName || effectiveProfile.displayName,
+                              eventType: 'profile_showcase_click',
+                              itemId: post.id,
+                              itemTitle: (localizedCaption || 'عمل في المعرض').slice(0, 80),
+                            });
+                          }
+                          setLightboxPost(post);
+                        }}
                         className={`relative w-full aspect-[4/3] overflow-hidden bg-[#EFE9DC] dark:bg-[#132040] cursor-pointer block ${
                           dir === 'rtl' ? 'text-right' : 'text-left'
                         }`}

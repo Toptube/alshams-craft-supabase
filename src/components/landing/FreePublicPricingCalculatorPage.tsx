@@ -20,6 +20,7 @@ import {
   savePendingFunnelSignupIntent,
   STANDALONE_FUNNELS_CATALOG,
 } from '../../data/packageFunnels';
+import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
 
 interface MaterialRow {
   id: string;
@@ -131,9 +132,16 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
   const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
-    captureReferralCodeFromCurrentUrl();
+    const refCode = captureReferralCodeFromCurrentUrl() || undefined;
     document.title = funnel.ogTitleAr;
-  }, [funnel.ogTitleAr]);
+    trackAnalyticsEvent({
+      targetType: 'funnel',
+      targetKey: funnel.key,
+      targetLabel: funnel.titleAr,
+      eventType: 'funnel_view',
+      refCode,
+    });
+  }, [funnel.ogTitleAr, funnel.key, funnel.titleAr]);
 
   const calc = useMemo(() => {
     const rawMaterials = materials.reduce((sum, m) => sum + (Number(m.cost) || 0), 0);
@@ -195,6 +203,13 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
 
   const handleSaveAndSignup = () => {
     const refCode = captureReferralCodeFromCurrentUrl() || undefined;
+    trackAnalyticsEvent({
+      targetType: 'funnel',
+      targetKey: funnel.key,
+      targetLabel: funnel.titleAr,
+      eventType: 'funnel_cta_click',
+      refCode,
+    });
     const draft: SavedFreeCalcDraft = {
       productName: productName.trim() || 'منتج يدوي جديد',
       craftType,
@@ -226,12 +241,24 @@ export const FreePublicPricingCalculatorPage: React.FC<FreePublicPricingCalculat
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedLink(true);
+      trackAnalyticsEvent({
+        targetType: 'funnel',
+        targetKey: funnel.key,
+        targetLabel: funnel.titleAr,
+        eventType: 'share_click',
+      });
       window.setTimeout(() => setCopiedLink(false), 2400);
     } catch {}
   };
 
   const handleNativeShare = async () => {
     const text = `احسب تكلفة شغلك الهاند ميد وسعّر صح مجاناً بدون تسجيل على حاسبة منظومة الشمساوية:\n${shareUrl}`;
+    trackAnalyticsEvent({
+      targetType: 'funnel',
+      targetKey: funnel.key,
+      targetLabel: funnel.titleAr,
+      eventType: 'share_click',
+    });
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({

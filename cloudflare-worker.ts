@@ -1373,11 +1373,11 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     try {
       const settingsRes = await supabaseRestFetch(
         env,
-        'platform_settings?select=settings_json&limit=1'
+        'platform_settings?select=value&key=eq.global_platform_config&limit=1'
       );
       if (settingsRes && settingsRes.ok) {
         const rows: any = await settingsRes.json().catch(() => []);
-        const root = Array.isArray(rows) ? rows[0]?.settings_json : null;
+        const root = Array.isArray(rows) ? rows[0]?.value : null;
         const pkgCfg = root?.subscriptionPackagesConfig;
         let customImg = '';
         if (pkgCfg && rawKey) {
@@ -1407,6 +1407,129 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       // fallback to default platform share graphic
     }
     return Response.redirect(`${url.origin}/og-image.jpg`, 302);
+  }
+
+  // 5d. Unified Platform Analytics Endpoints (/api/analytics/event & /api/analytics/summary)
+  if (path === '/api/analytics/event' && method === 'POST') {
+    const body: any = await request.json().catch(() => null);
+    const ALLOWED_TARGETS = new Set(['store', 'supplier_store', 'profile', 'funnel', 'product']);
+    const ALLOWED_EVENTS = new Set([
+      'store_view',
+      'product_view',
+      'whatsapp_click',
+      'cart_add',
+      'order_submit',
+      'share_click',
+      'profile_view',
+      'profile_contact_click',
+      'profile_showcase_click',
+      'funnel_view',
+      'funnel_cta_click',
+      'funnel_signup',
+    ]);
+    const targetType = String(body?.targetType || '').trim();
+    const targetKey = String(body?.targetKey || '').trim().toLowerCase().slice(0, 120);
+    const eventType = String(body?.eventType || '').trim();
+    if (!ALLOWED_TARGETS.has(targetType) || !ALLOWED_EVENTS.has(eventType) || !targetKey) {
+      return jsonResponse({ ok: false, error: 'Invalid analytics event' }, 400);
+    }
+
+    const sanitizedEvent = {
+      id: String(body?.id || `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`).slice(0, 80),
+      ts: typeof body?.ts === 'number' && Number.isFinite(body.ts) ? body.ts : Date.now(),
+      targetType,
+      targetKey,
+      targetLabel: body?.targetLabel ? String(body.targetLabel).trim().slice(0, 80) : undefined,
+      eventType,
+      itemId: body?.itemId ? String(body.itemId).trim().slice(0, 80) : undefined,
+      itemTitle: body?.itemTitle ? String(body.itemTitle).trim().slice(0, 100) : undefined,
+      visitorName: body?.visitorName ? String(body.visitorName).trim().slice(0, 60) : 'زائر مباشر',
+      visitorRole: body?.visitorRole ? String(body.visitorRole).trim().slice(0, 30) : 'زائر',
+      source: body?.source ? String(body.source).trim().slice(0, 40) : 'مباشر',
+      device: body?.device === 'mobile' ? 'mobile' : 'desktop',
+      refCode: body?.refCode ? String(body.refCode).trim().slice(0, 40) : undefined,
+    };
+
+    try {
+      const existingRes = await supabaseRestFetch(
+        env,
+        'platform_settings?select=value&key=eq.platform_analytics_ledger_v1&limit=1',
+        { method: 'GET' }
+      );
+      let currentEvents: any[] = [];
+      if (existingRes && existingRes.ok) {
+        const rows: any = await existingRes.json().catch(() => []);
+        if (Array.isArray(rows) && Array.isArray(rows[0]?.value?.events)) {
+          currentEvents = rows[0].value.events;
+        }
+      }
+      if (!currentEvents.some((e: any) => e?.id === sanitizedEvent.id)) {
+        currentEvents.push(sanitizedEvent);
+      }
+      if (currentEvents.length > 1800) {
+        currentEvents = currentEvents.slice(currentEvents.length - 1800);
+      }
+
+      await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
+        method: 'POST',
+        headers: {
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify({
+          key: 'platform_analytics_ledger_v1',
+          value: {
+            events: currentEvents,
+            updatedAt: new Date().toISOString(),
+          },
+        }),
+      });
+    } catch {
+      // Non-fatal: client already keeps local buffer
+    }
+
+    return jsonResponse({ ok: true });
+  }
+
+  if (path === '/api/analytics/summary' && method === 'GET') {
+    const scope = String(url.searchParams.get('scope') || 'admin').trim();
+    const targetKey = String(url.searchParams.get('targetKey') || '').trim().toLowerCase();
+    const days = Math.min(Math.max(Number(url.searchParams.get('days') || 30), 1), 365);
+    const cutoffTs = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    try {
+      const res = await supabaseRestFetch(
+        env,
+        'platform_settings?select=value&key=eq.platform_analytics_ledger_v1&limit=1',
+        { method: 'GET' }
+      );
+      let allEvents: any[] = [];
+      if (res && res.ok) {
+        const rows: any = await res.json().catch(() => []);
+        if (Array.isArray(rows) && Array.isArray(rows[0]?.value?.events)) {
+          allEvents = rows[0].value.events;
+        }
+      }
+      const filtered = allEvents.filter((ev: any) => {
+        if (!ev || typeof ev.ts !== 'number' || ev.ts < cutoffTs) return false;
+        if (scope === 'admin') return true;
+        if (scope === 'store') {
+          return (ev.targetType === 'store' || ev.targetType === 'product') && ev.targetKey === targetKey;
+        }
+        if (scope === 'supplier_store') {
+          return (
+            (ev.targetType === 'supplier_store' || ev.targetType === 'product') &&
+            ev.targetKey === targetKey
+          );
+        }
+        if (scope === 'profile') {
+          return ev.targetType === 'profile' && ev.targetKey === targetKey;
+        }
+        return true;
+      });
+      return jsonResponse({ ok: true, events: filtered });
+    } catch {
+      return jsonResponse({ ok: true, events: [] });
+    }
   }
 
   if (path === '/api/public/feedback' && method === 'POST') {
@@ -2067,11 +2190,11 @@ async function resolveDynamicOgForPath(
     try {
       const settingsRes = await supabaseRestFetch(
         env,
-        'platform_settings?select=settings_json&limit=1'
+        'platform_settings?select=value&key=eq.global_platform_config&limit=1'
       );
       if (settingsRes && settingsRes.ok) {
         const rows: any = await settingsRes.json().catch(() => []);
-        const pkgCfg = Array.isArray(rows) ? rows[0]?.settings_json?.subscriptionPackagesConfig : null;
+        const pkgCfg = Array.isArray(rows) ? rows[0]?.value?.subscriptionPackagesConfig : null;
         if (pkgCfg) {
           let ov: any = null;
           if (matchedFunnel.key.startsWith('standalone:')) {

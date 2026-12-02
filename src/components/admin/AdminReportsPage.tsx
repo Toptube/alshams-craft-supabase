@@ -25,6 +25,7 @@ import {
 } from 'recharts';
 import { EnrichedWorkshopProfile, getWorkshopStatusKey } from './adminTypes';
 import { CloudMarketplaceProduct } from '../../db/marketplaceCloud';
+import { AdminPlatformAnalyticsSection } from '../analytics/AdminPlatformAnalyticsSection';
 
 interface AdminReportsPageProps {
   workshops: EnrichedWorkshopProfile[];
@@ -220,6 +221,9 @@ export const AdminReportsPage: React.FC<AdminReportsPageProps> = ({
           <TrendingUp className="w-6 h-6 text-[#C2410C] dark:text-[#FBBF24]" />
         </div>
       </div>
+
+      {/* Super Admin Live Campaign Links, Package Funnels & Stores/Profiles Radar */}
+      <AdminPlatformAnalyticsSection />
 
       {/* Recharts Visualizations */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

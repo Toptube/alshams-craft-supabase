@@ -1,5 +1,7 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import fs from 'fs';
+import path from 'path';
 
 /**
  * Cloudflare & External Hosting Middleware + Public Role/Client Portal Endpoints
@@ -438,6 +440,164 @@ export function registerPublicPortalRoutes(
     } catch {
       return res.status(500).json({ error: 'تعذر البحث عن الطلبات حالياً' });
     }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Unified Platform Analytics Endpoints (/api/analytics/event & /api/analytics/summary)
+  // ---------------------------------------------------------------------------
+  const ANALYTICS_LOCAL_FILE = path.resolve(process.cwd(), 'data/analytics_events.json');
+  const ALLOWED_ANALYTICS_TARGETS = new Set([
+    'store',
+    'supplier_store',
+    'profile',
+    'funnel',
+    'product',
+  ]);
+  const ALLOWED_ANALYTICS_EVENTS = new Set([
+    'store_view',
+    'product_view',
+    'whatsapp_click',
+    'cart_add',
+    'order_submit',
+    'share_click',
+    'profile_view',
+    'profile_contact_click',
+    'profile_showcase_click',
+    'funnel_view',
+    'funnel_cta_click',
+    'funnel_signup',
+  ]);
+
+  const readLocalAnalyticsEvents = (): any[] => {
+    try {
+      if (fs.existsSync(ANALYTICS_LOCAL_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(ANALYTICS_LOCAL_FILE, 'utf-8'));
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  };
+
+  const writeLocalAnalyticsEvents = (events: any[]): void => {
+    try {
+      const dir = path.dirname(ANALYTICS_LOCAL_FILE);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(ANALYTICS_LOCAL_FILE, JSON.stringify(events.slice(-1800)), 'utf-8');
+    } catch {}
+  };
+
+  app.post('/api/analytics/event', async (req: Request, res: Response) => {
+    const ip = getRealClientIp(req);
+    if (!checkPublicRateLimit(`analytics-ev:${ip}`, 180, 60_000)) {
+      return res.status(429).json({ ok: false, error: 'Too many analytics events' });
+    }
+    const body = req.body || {};
+    const targetType = String(body.targetType || '').trim();
+    const targetKey = String(body.targetKey || '').trim().toLowerCase().slice(0, 120);
+    const eventType = String(body.eventType || '').trim();
+    if (
+      !ALLOWED_ANALYTICS_TARGETS.has(targetType) ||
+      !ALLOWED_ANALYTICS_EVENTS.has(eventType) ||
+      !targetKey
+    ) {
+      return res.status(400).json({ ok: false, error: 'Invalid analytics event payload' });
+    }
+
+    const sanitizedEvent = {
+      id: String(body.id || `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`).slice(0, 80),
+      ts: typeof body.ts === 'number' && Number.isFinite(body.ts) ? body.ts : Date.now(),
+      targetType,
+      targetKey,
+      targetLabel: body.targetLabel ? String(body.targetLabel).trim().slice(0, 80) : undefined,
+      eventType,
+      itemId: body.itemId ? String(body.itemId).trim().slice(0, 80) : undefined,
+      itemTitle: body.itemTitle ? String(body.itemTitle).trim().slice(0, 100) : undefined,
+      visitorName: body.visitorName ? String(body.visitorName).trim().slice(0, 60) : 'زائر مباشر',
+      visitorRole: body.visitorRole ? String(body.visitorRole).trim().slice(0, 30) : 'زائر',
+      source: body.source ? String(body.source).trim().slice(0, 40) : 'مباشر',
+      device: body.device === 'mobile' ? 'mobile' : 'desktop',
+      refCode: body.refCode ? String(body.refCode).trim().slice(0, 40) : undefined,
+    };
+
+    // 1) Local persistent buffer
+    const localList = readLocalAnalyticsEvents();
+    if (!localList.some((e: any) => e?.id === sanitizedEvent.id)) {
+      localList.push(sanitizedEvent);
+      writeLocalAnalyticsEvents(localList);
+    }
+
+    // 2) Supabase cloud ledger (platform_settings row key='platform_analytics_ledger_v1')
+    try {
+      const { data: existingRow } = await supabaseAdminClient
+        .from('platform_settings')
+        .select('value')
+        .eq('key', 'platform_analytics_ledger_v1')
+        .maybeSingle();
+
+      const cloudList: any[] = Array.isArray((existingRow as any)?.value?.events)
+        ? [...(existingRow as any).value.events]
+        : [];
+      if (!cloudList.some((e: any) => e?.id === sanitizedEvent.id)) {
+        cloudList.push(sanitizedEvent);
+      }
+      const trimmed = cloudList.length > 1800 ? cloudList.slice(cloudList.length - 1800) : cloudList;
+      await supabaseAdminClient.from('platform_settings').upsert(
+        {
+          key: 'platform_analytics_ledger_v1',
+          value: { events: trimmed, updatedAt: new Date().toISOString() },
+        },
+        { onConflict: 'key' }
+      );
+    } catch {
+      // Non-fatal in local/offline mode
+    }
+
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/analytics/summary', async (req: Request, res: Response) => {
+    const scope = String(req.query.scope || 'admin').trim();
+    const targetKey = String(req.query.targetKey || '').trim().toLowerCase();
+    const days = Math.min(Math.max(Number(req.query.days || 30), 1), 365);
+    const cutoffTs = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    const mergedMap = new Map<string, any>();
+    for (const ev of readLocalAnalyticsEvents()) {
+      if (ev && ev.id) mergedMap.set(ev.id, ev);
+    }
+    try {
+      const { data: existingRow } = await supabaseAdminClient
+        .from('platform_settings')
+        .select('value')
+        .eq('key', 'platform_analytics_ledger_v1')
+        .maybeSingle();
+      const cloudList = (existingRow as any)?.value?.events;
+      if (Array.isArray(cloudList)) {
+        for (const ev of cloudList) {
+          if (ev && ev.id) mergedMap.set(ev.id, ev);
+        }
+      }
+    } catch {}
+
+    const filtered = Array.from(mergedMap.values()).filter((ev: any) => {
+      if (!ev || typeof ev.ts !== 'number' || ev.ts < cutoffTs) return false;
+      if (scope === 'admin') return true;
+      if (scope === 'store') {
+        return (ev.targetType === 'store' || ev.targetType === 'product') && ev.targetKey === targetKey;
+      }
+      if (scope === 'supplier_store') {
+        return (
+          (ev.targetType === 'supplier_store' || ev.targetType === 'product') &&
+          ev.targetKey === targetKey
+        );
+      }
+      if (scope === 'profile') {
+        return ev.targetType === 'profile' && ev.targetKey === targetKey;
+      }
+      return true;
+    });
+
+    return res.json({ ok: true, events: filtered });
   });
 }
 

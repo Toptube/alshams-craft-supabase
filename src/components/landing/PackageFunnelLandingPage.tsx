@@ -27,6 +27,7 @@ import {
   StandaloneFunnelKey,
 } from '../../data/packageFunnels';
 import { getPublicAppOrigin } from '../../lib/runtimeConfig';
+import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
 
 interface PackageFunnelLandingPageProps {
   funnel: PackageFunnelDefinition;
@@ -92,9 +93,16 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
   const [shamousaInput, setShamousaInput] = useState('');
 
   useEffect(() => {
-    captureReferralCodeFromCurrentUrl();
+    const refCode = captureReferralCodeFromCurrentUrl() || undefined;
     document.title = funnel.ogTitleAr;
-  }, [funnel.ogTitleAr]);
+    trackAnalyticsEvent({
+      targetType: 'funnel',
+      targetKey: funnel.key,
+      targetLabel: funnel.titleAr,
+      eventType: 'funnel_view',
+      refCode,
+    });
+  }, [funnel.ogTitleAr, funnel.key, funnel.titleAr]);
 
   const shareUrl = useMemo(() => {
     if (funnel.kind === 'package' && funnel.packageId) {
@@ -108,12 +116,24 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedLink(true);
+      trackAnalyticsEvent({
+        targetType: 'funnel',
+        targetKey: funnel.key,
+        targetLabel: funnel.titleAr,
+        eventType: 'share_click',
+      });
       window.setTimeout(() => setCopiedLink(false), 2400);
     } catch {}
   };
 
   const handleShare = async () => {
     const text = `${funnel.titleAr}\n${funnel.subheadlineAr}\n${shareUrl}`;
+    trackAnalyticsEvent({
+      targetType: 'funnel',
+      targetKey: funnel.key,
+      targetLabel: funnel.titleAr,
+      eventType: 'share_click',
+    });
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({ title: funnel.ogTitleAr, text, url: shareUrl });
@@ -125,6 +145,13 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
 
   const handlePrimaryStart = () => {
     const refCode = captureReferralCodeFromCurrentUrl() || undefined;
+    trackAnalyticsEvent({
+      targetType: 'funnel',
+      targetKey: funnel.key,
+      targetLabel: funnel.titleAr,
+      eventType: 'funnel_cta_click',
+      refCode,
+    });
     savePendingFunnelSignupIntent({
       role: funnel.role,
       packageId: funnel.packageId || 'core_free',

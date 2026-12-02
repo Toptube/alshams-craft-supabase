@@ -31,6 +31,7 @@ import {
   saveStoredCustomerDisplayCurrency,
 } from '../../lib/currency';
 import { PublicLocaleCurrencyBar } from '../common/PublicLocaleCurrencyBar';
+import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
 
 interface PublicProductData {
   id: string;
@@ -152,6 +153,16 @@ export const PublicProductLandingView: React.FC<PublicProductLandingViewProps> =
         if (data.availableColors?.length) setSelectedColor(data.availableColors[0]);
         if (data.sizeVariants?.length) setSelectedSize(data.sizeVariants[0].label);
         else if (data.availableSizes?.length) setSelectedSize(data.availableSizes[0]);
+
+        const storeTargetKey = data.storeSlug || data.workshopId || productId;
+        trackAnalyticsEvent({
+          targetType: (data as any).isSupplierItem ? 'supplier_store' : 'store',
+          targetKey: storeTargetKey,
+          targetLabel: data.brandName,
+          eventType: 'product_view',
+          itemId: data.id,
+          itemTitle: data.productName,
+        });
       })
       .catch((err: any) => {
         if (!active) return;
@@ -256,6 +267,16 @@ export const PublicProductLandingView: React.FC<PublicProductLandingViewProps> =
     try {
       await navigator.clipboard.writeText(canonicalUrl);
       setCopied(true);
+      if (product) {
+        trackAnalyticsEvent({
+          targetType: (product as any).isSupplierItem ? 'supplier_store' : 'store',
+          targetKey: product.storeSlug || product.workshopId || productId,
+          targetLabel: product.brandName,
+          eventType: 'share_click',
+          itemId: product.id,
+          itemTitle: product.productName,
+        });
+      }
       setTimeout(() => setCopied(false), 2200);
     } catch {}
   };
@@ -650,6 +671,16 @@ export const PublicProductLandingView: React.FC<PublicProductLandingViewProps> =
                 href={whatsappOrderHref}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => {
+                  trackAnalyticsEvent({
+                    targetType: (product as any).isSupplierItem ? 'supplier_store' : 'store',
+                    targetKey: product.storeSlug || product.workshopId || productId,
+                    targetLabel: product.brandName,
+                    eventType: 'whatsapp_click',
+                    itemId: product.id,
+                    itemTitle: product.productName,
+                  });
+                }}
                 className="flex-1 min-w-[200px] py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <MessageCircle className="w-4 h-4" />
@@ -680,6 +711,16 @@ export const PublicProductLandingView: React.FC<PublicProductLandingViewProps> =
                   href={facebookShareHref}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => {
+                    trackAnalyticsEvent({
+                      targetType: (product as any).isSupplierItem ? 'supplier_store' : 'store',
+                      targetKey: product.storeSlug || product.workshopId || productId,
+                      targetLabel: product.brandName,
+                      eventType: 'share_click',
+                      itemId: product.id,
+                      itemTitle: product.productName,
+                    });
+                  }}
                   className="px-3.5 py-2 rounded-xl bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-black inline-flex items-center gap-1.5"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -689,6 +730,16 @@ export const PublicProductLandingView: React.FC<PublicProductLandingViewProps> =
                   href={whatsappShareHref}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => {
+                    trackAnalyticsEvent({
+                      targetType: (product as any).isSupplierItem ? 'supplier_store' : 'store',
+                      targetKey: product.storeSlug || product.workshopId || productId,
+                      targetLabel: product.brandName,
+                      eventType: 'share_click',
+                      itemId: product.id,
+                      itemTitle: product.productName,
+                    });
+                  }}
                   className="px-3.5 py-2 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-800 dark:text-emerald-300 border border-emerald-600/30 text-xs font-black inline-flex items-center gap-1.5"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
