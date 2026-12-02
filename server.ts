@@ -871,10 +871,50 @@ async function getAuthUserEmailMap(): Promise<Map<string, string>> {
   return fresh.size > 0 ? fresh : authUsersCache.map;
 }
 
+let adminWorkshopsCache: { data: any[]; ts: number } = { data: [], ts: 0 };
+const ADMIN_WORKSHOPS_CACHE_TTL_MS = 25_000;
+
+function raceWithTimeout<T>(p: PromiseLike<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const t = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    Promise.resolve(p).then(
+      (v) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(t);
+          resolve(v);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(t);
+          resolve(fallback);
+        }
+      }
+    );
+  });
+}
+
 app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const email = req.userEmail || req.user?.email || '';
   if (!isSuperAdmin(email)) {
     return res.status(403).json({ error: 'صلاحيات غير كافية: هذا الإجراء مخصص حصرياً للمالك والسوبر أدمن' });
+  }
+
+  const forceFresh = String(req.query?.fresh || '') === '1';
+  if (
+    !forceFresh &&
+    adminWorkshopsCache.data.length > 0 &&
+    Date.now() - adminWorkshopsCache.ts < ADMIN_WORKSHOPS_CACHE_TTL_MS
+  ) {
+    return res.json({ workshops: adminWorkshopsCache.data, count: adminWorkshopsCache.data.length, cached: true });
   }
 
   try {
@@ -887,9 +927,17 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
       const workshopLightCols =
         'id, owner_id, owner_uid, brand_name, artist_name, gender, email, phone, phone_number, country, currency, currency_symbol, selected_crafts, default_vat_percent, role, status, is_frozen, frozen_reason, suspended_reason, suspension_reason, suspension_duration, suspended_until, appeal_status, appeal_message, rejection_reason, appeal_submitted_at, rating_stars, medal, medal_note, medal_awarded_at, store_slug, hide_storefront, hide_from_market, logo_url, created_at, updated_at';
       let [wsRes, profRes, emailMap] = await Promise.all([
-        client.from('workshops').select(workshopLightCols).order('created_at', { ascending: false }),
-        client.from('profiles').select('id, email, workshop_id, artist_name, full_name, name, brand_name, phone_number, phone, status, suspended_until, appeal_status, rejection_reason, country, currency, currency_symbol, calling_code, role, account_role, created_at, updated_at'),
-        getAuthUserEmailMap(),
+        raceWithTimeout(
+          client.from('workshops').select(workshopLightCols).order('created_at', { ascending: false }).limit(250),
+          6000,
+          { data: null, error: { message: 'timeout' } } as any
+        ),
+        raceWithTimeout(
+          client.from('profiles').select('id, email, workshop_id, artist_name, full_name, name, brand_name, phone_number, phone, status, suspended_until, appeal_status, rejection_reason, country, currency, currency_symbol, calling_code, role, account_role, created_at, updated_at').limit(300),
+          5000,
+          { data: null, error: { message: 'timeout' } } as any
+        ),
+        raceWithTimeout(getAuthUserEmailMap(), 2500, authUsersCache.map),
       ]);
       authEmailByUid = emailMap;
 
@@ -1100,12 +1148,16 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
     };
 
     try {
-      const [pRows, mpRows, oRows, moRows] = await Promise.all([
-        client.from('products').select('workshop_id, updated_at').limit(2000),
-        client.from('marketplace_products').select('workshop_id, updated_at').limit(2000),
-        client.from('orders').select('workshop_id, updated_at').limit(2000),
-        client.from('marketplace_orders').select('workshop_id, updated_at').limit(2000),
-      ]);
+      const [pRows, mpRows, oRows, moRows] = await raceWithTimeout(
+        Promise.all([
+          client.from('products').select('workshop_id, updated_at').limit(1500),
+          client.from('marketplace_products').select('workshop_id, updated_at').limit(1500),
+          client.from('orders').select('workshop_id, updated_at').limit(1500),
+          client.from('marketplace_orders').select('workshop_id, updated_at').limit(1500),
+        ]),
+        2500,
+        [{ data: [] }, { data: [] }, { data: [] }, { data: [] }] as any
+      );
 
       (pRows.data || []).forEach((r: any) => {
         if (r.workshop_id) {
@@ -1164,6 +1216,7 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
       };
     });
 
+    adminWorkshopsCache = { data: merged, ts: Date.now() };
     res.json({ workshops: merged, count: merged.length });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'تعذر جلب قائمة الورش' });

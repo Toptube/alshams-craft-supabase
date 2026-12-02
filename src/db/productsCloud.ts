@@ -615,13 +615,16 @@ export function startProductSync(workshopId: string): () => void {
     console.warn('[productsCloud] realtime unavailable, using polling:', err);
   }
 
-  pullProductsFromCloud(workshopId)
-    .catch(() => 0)
-    .then(() => enqueueExistingOnce(workshopId))
-    .catch(() => {})
-    .finally(() => pushSoon(300));
+  const initTimer = setTimeout(() => {
+    pullProductsFromCloud(workshopId)
+      .catch(() => 0)
+      .then(() => enqueueExistingOnce(workshopId))
+      .catch(() => {})
+      .finally(() => pushSoon(300));
+  }, 3000);
 
   return () => {
+    clearTimeout(initTimer);
     clearTimeout(pushTimer);
     clearTimeout(fullTimer);
     clearInterval(interval);

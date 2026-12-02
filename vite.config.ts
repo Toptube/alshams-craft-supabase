@@ -193,24 +193,37 @@ export default defineConfig(({ command }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (!id.includes('node_modules')) return;
-            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+            // Keep Vite preload helper out of lazy chunks (e.g., jspdf dynamic imports)
+            if (id.includes('vite/preload-helper')) {
               return 'vendor-react';
             }
-            if (id.includes('/@supabase/')) {
+            if (!id.includes('node_modules')) return;
+            // Core eager runtime libraries only — let Rolldown keep heavy lazy-only libraries
+            // (recharts, jspdf, html2canvas, xlsx, html5-qrcode, jsbarcode) strictly in lazy chunks!
+            if (
+              id.includes('/node_modules/react/') ||
+              id.includes('/node_modules/react-dom/') ||
+              id.includes('/node_modules/scheduler/') ||
+              id.includes('/node_modules/react-is/') ||
+              id.includes('/node_modules/tslib/') ||
+              id.includes('/node_modules/clsx/') ||
+              id.includes('/node_modules/tailwind-merge/')
+            ) {
+              return 'vendor-react';
+            }
+            if (id.includes('/node_modules/@supabase/')) {
               return 'vendor-supabase';
             }
-            if (id.includes('/recharts/') || id.includes('/victory-')) {
-              return 'vendor-charts';
-            }
-            if (id.includes('/motion/') || id.includes('/framer-motion/')) {
+            if (
+              id.includes('/node_modules/motion/') ||
+              id.includes('/node_modules/framer-motion/') ||
+              id.includes('/node_modules/motion-dom/') ||
+              id.includes('/node_modules/motion-utils/')
+            ) {
               return 'vendor-motion';
             }
-            if (id.includes('/lucide-react/')) {
+            if (id.includes('/node_modules/lucide-react/')) {
               return 'vendor-icons';
-            }
-            if (id.includes('/jspdf/') || id.includes('/html2canvas/') || id.includes('/xlsx/') || id.includes('/jsbarcode/') || id.includes('/html5-qrcode/')) {
-              return 'vendor-export';
             }
           },
         },

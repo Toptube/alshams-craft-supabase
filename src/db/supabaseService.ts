@@ -451,36 +451,73 @@ export function mapWorkshopRowToUserProfile(rawRow: any, userEmail?: string): Us
   };
 }
 
+let cachedValidSession: { session: any | null; user: any | null; ts: number } | null = null;
+let inFlightValidSession: Promise<{ session: any | null; user: any | null }> | null = null;
+
+function withFastTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    promise.catch(() => fallback),
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 /**
  * Ensures we have a valid, fresh Supabase session when online.
- * Attempts refreshSession() automatically if token is missing or near expiry.
+ * Deduplicated with a short cache & strict timeout so concurrent mounts never contend on Web Locks or hang.
  */
 export async function ensureValidSupabaseSession(): Promise<{
   session: any | null;
   user: any | null;
 }> {
-  try {
-    const { data } = await supabase.auth.getSession();
-    let session = data?.session || null;
-
-    const expMs = session?.expires_at ? session.expires_at * 1000 : 0;
-    const isNearExpiry = Boolean(session && expMs > 0 && expMs - Date.now() < 90_000);
-
-    if ((!session || isNearExpiry) && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-      try {
-        const { data: refreshed } = await supabase.auth.refreshSession();
-        if (refreshed?.session) {
-          session = refreshed.session;
-        }
-      } catch {
-        // ignore refresh errors when offline or no refresh token
-      }
-    }
-
-    return { session, user: session?.user || null };
-  } catch {
-    return { session: null, user: null };
+  const now = Date.now();
+  if (cachedValidSession && now - cachedValidSession.ts < 2500 && cachedValidSession.session) {
+    return { session: cachedValidSession.session, user: cachedValidSession.user };
   }
+  if (inFlightValidSession) return inFlightValidSession;
+
+  const job = (async () => {
+    try {
+      const sessRes = await withFastTimeout(
+        supabase.auth.getSession(),
+        4000,
+        { data: { session: null }, error: null } as any
+      );
+      let session = sessRes?.data?.session || null;
+
+      const expMs = session?.expires_at ? session.expires_at * 1000 : 0;
+      const isNearExpiry = Boolean(session && expMs > 0 && expMs - Date.now() < 90_000);
+
+      if ((!session || isNearExpiry) && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        try {
+          const refRes = await withFastTimeout(
+            supabase.auth.refreshSession(),
+            4500,
+            { data: { session: null }, error: null } as any
+          );
+          if (refRes?.data?.session) {
+            session = refRes.data.session;
+          }
+        } catch {
+          // ignore refresh errors when offline or no refresh token
+        }
+      }
+
+      const out = { session, user: session?.user || null };
+      if (session) {
+        cachedValidSession = { ...out, ts: Date.now() };
+      } else {
+        cachedValidSession = null;
+      }
+      return out;
+    } catch {
+      return { session: null, user: null };
+    }
+  })().finally(() => {
+    inFlightValidSession = null;
+  });
+
+  inFlightValidSession = job;
+  return job;
 }
 
 /**
@@ -535,148 +572,183 @@ function getValidatedCachedProfileForUser(user: any): UserProfile | null {
   return sameOwner ? cached : null;
 }
 
+let inFlightWorkshopLookup: Promise<{
+  workshop: UserProfile | null;
+  rawRow: RawSupabaseWorkshop | null;
+  error: SupabaseErrorResult | null;
+  isOfflineFallback?: boolean;
+}> | null = null;
+
 /**
  * Fetches current user's owned workshop row directly from Supabase (strictly filtered by owner_id / owner_uid / user metadata).
- * Resilient against network drops and 42501 race conditions with automatic owner-verified offline fallback.
+ * Deduplicated and bounded by strict timeouts so login/boot never stalls.
  */
-export async function getCurrentWorkshopFromSupabase(): Promise<{
+export async function getCurrentWorkshopFromSupabase(knownUser?: any): Promise<{
   workshop: UserProfile | null;
   rawRow: RawSupabaseWorkshop | null;
   error: SupabaseErrorResult | null;
   isOfflineFallback?: boolean;
 }> {
-  try {
-    const { user } = await ensureValidSupabaseSession();
+  if (inFlightWorkshopLookup) return inFlightWorkshopLookup;
 
-    if (!user) {
+  const job = (async () => {
+    try {
+      const user = knownUser || (await ensureValidSupabaseSession()).user;
+
+      if (!user) {
+        const cached = getLocalCachedProfile();
+        if (cached) {
+          return { workshop: cached, rawRow: null, error: null, isOfflineFallback: true };
+        }
+        return { workshop: null, rawRow: null, error: null };
+      }
+
+      const runOwnerQuery = async () => {
+        // 1. Primary strict lookup by owner_id or owner_uid (bounded to 3 rows + 6s timeout)
+        const primary = await withFastTimeout(
+          Promise.resolve(
+            supabase
+              .from('workshops')
+              .select('*')
+              .or(`owner_id.eq.${user.id},owner_uid.eq.${user.id}`)
+              .order('created_at', { ascending: true })
+              .limit(3)
+          ),
+          6000,
+          { data: null, error: { message: 'timeout', code: 'TIMEOUT' } } as any
+        );
+
+        if (primary.error) return { row: null, error: primary.error };
+        const best = selectBestMatchingWorkshop(primary.data || [], user);
+        if (best) return { row: best, error: null };
+
+        // 2. Secondary lookup by email if legacy row lacked owner_id
+        if (user.email) {
+          const byEmail = await withFastTimeout(
+            Promise.resolve(
+              supabase
+                .from('workshops')
+                .select('*')
+                .ilike('email', user.email)
+                .order('created_at', { ascending: true })
+                .limit(2)
+            ),
+            4500,
+            { data: null, error: null } as any
+          );
+          if (!byEmail.error && byEmail.data && byEmail.data.length > 0) {
+            return { row: selectBestMatchingWorkshop(byEmail.data, user), error: null };
+          }
+        }
+
+        // 3. Tertiary lookup by metadata workshop_id ONLY when unowned or matching
+        const metaWid = (user.user_metadata as any)?.workshop_id;
+        if (metaWid && isValidUuid(metaWid)) {
+          const byMeta = await withFastTimeout(
+            Promise.resolve(
+              supabase
+                .from('workshops')
+                .select('*')
+                .eq('id', metaWid)
+                .maybeSingle()
+            ),
+            4000,
+            { data: null, error: null } as any
+          );
+          if (!byMeta.error && byMeta.data) {
+            if (!byMeta.data.owner_id || byMeta.data.owner_id === user.id) {
+              return { row: byMeta.data, error: null };
+            }
+          }
+        }
+
+        return { row: null, error: null };
+      };
+
+      let { row: data, error } = await runOwnerQuery();
+
+      // Retry once on 42501 settling delay
+      if (error && (error.code === '42501' || error.message?.includes('permission denied'))) {
+        await new Promise((res) => setTimeout(res, 250));
+        const retry = await runOwnerQuery();
+        data = retry.row;
+        error = retry.error;
+      }
+
+      if (error) {
+        console.warn('[SupabaseService] Error querying workshops:', error);
+        const cached = getValidatedCachedProfileForUser(user);
+        if (cached) {
+          return { workshop: cached, rawRow: null, error: null, isOfflineFallback: true };
+        }
+        return { workshop: null, rawRow: null, error: getArabicSupabaseError(error) };
+      }
+
+      if (!data) {
+        const cached = getValidatedCachedProfileForUser(user);
+        if (cached) {
+          return { workshop: cached, rawRow: null, error: null, isOfflineFallback: true };
+        }
+        return { workshop: null, rawRow: null, error: null };
+      }
+
+      let enrichedRow = { ...data };
+      const meta = (user.user_metadata || {}) as Record<string, any>;
+      const placeholderArtists = new Set(['', 'فنان', 'فنان الشمساوية', 'صاحب الورشة']);
+      const placeholderBrands = new Set(['', 'ورشة الشمس', 'ورشة الشمساوية', 'الشمساوية هاند ميد']);
+
+      const curArtist = String(enrichedRow.artist_name || '').trim();
+      const curBrand = String(enrichedRow.brand_name || '').trim();
+
+      if (placeholderArtists.has(curArtist) || placeholderBrands.has(curBrand) || !enrichedRow.phone) {
+        try {
+          const profRes = await withFastTimeout(
+            Promise.resolve(
+              supabase
+                .from('profiles')
+                .select('artist_name, full_name, name, brand_name, phone_number, phone')
+                .eq('id', user.id)
+                .maybeSingle()
+            ),
+            3000,
+            { data: null } as any
+          );
+          const prof = profRes?.data;
+
+          const profArtist = String(prof?.artist_name || prof?.full_name || prof?.name || meta.artist_name || meta.full_name || meta.name || '').trim();
+          const profBrand = String(prof?.brand_name || meta.brand_name || '').trim();
+          const profPhone = String(prof?.phone_number || prof?.phone || meta.phone_number || meta.phone || '').trim();
+
+          if (placeholderArtists.has(curArtist) && profArtist && !placeholderArtists.has(profArtist)) {
+            enrichedRow.artist_name = profArtist;
+          }
+          if (placeholderBrands.has(curBrand) && profBrand && !placeholderBrands.has(profBrand)) {
+            enrichedRow.brand_name = profBrand;
+          }
+          if (!enrichedRow.phone && profPhone) {
+            enrichedRow.phone = profPhone;
+          }
+        } catch {
+          // profiles fallback optional
+        }
+      }
+
+      const userProfile = mapWorkshopRowToUserProfile(enrichedRow, enrichedRow.email || user.email);
+      return { workshop: userProfile, rawRow: enrichedRow, error: null };
+    } catch (err: any) {
+      console.warn('[SupabaseService] Exception in getCurrentWorkshopFromSupabase:', err);
       const cached = getLocalCachedProfile();
       if (cached) {
         return { workshop: cached, rawRow: null, error: null, isOfflineFallback: true };
       }
-      return { workshop: null, rawRow: null, error: null };
+      return { workshop: null, rawRow: null, error: getArabicSupabaseError(err) };
     }
+  })().finally(() => {
+    inFlightWorkshopLookup = null;
+  });
 
-    console.log('[SupabaseService] Querying workshops table strictly for owner:', user.id);
-
-    const runOwnerQuery = async () => {
-      // 1. Primary strict lookup by owner_id or owner_uid
-      const primary = await supabase
-        .from('workshops')
-        .select('*')
-        .or(`owner_id.eq.${user.id},owner_uid.eq.${user.id}`)
-        .order('created_at', { ascending: true })
-        .limit(10);
-
-      if (primary.error) return { row: null, error: primary.error };
-      const best = selectBestMatchingWorkshop(primary.data || [], user);
-      if (best) return { row: best, error: null };
-
-      // 2. Secondary lookup by email if legacy row lacked owner_id
-      if (user.email) {
-        const byEmail = await supabase
-          .from('workshops')
-          .select('*')
-          .ilike('email', user.email)
-          .order('created_at', { ascending: true })
-          .limit(5);
-        if (!byEmail.error && byEmail.data && byEmail.data.length > 0) {
-          return { row: selectBestMatchingWorkshop(byEmail.data, user), error: null };
-        }
-      }
-
-      // 3. Tertiary lookup by metadata workshop_id ONLY when unowned or matching
-      const metaWid = (user.user_metadata as any)?.workshop_id;
-      if (metaWid && isValidUuid(metaWid)) {
-        const byMeta = await supabase
-          .from('workshops')
-          .select('*')
-          .eq('id', metaWid)
-          .maybeSingle();
-        if (!byMeta.error && byMeta.data) {
-          if (!byMeta.data.owner_id || byMeta.data.owner_id === user.id) {
-            return { row: byMeta.data, error: null };
-          }
-        }
-      }
-
-      return { row: null, error: null };
-    };
-
-    let { row: data, error } = await runOwnerQuery();
-
-    // Retry once on 42501 settling delay
-    if (error && (error.code === '42501' || error.message?.includes('permission denied'))) {
-      console.warn('[SupabaseService] 42501 permission notice on first try, retrying after session settling...');
-      await new Promise((res) => setTimeout(res, 250));
-      const retry = await runOwnerQuery();
-      data = retry.row;
-      error = retry.error;
-    }
-
-    if (error) {
-      console.warn('[SupabaseService] Error querying workshops:', error);
-      const cached = getValidatedCachedProfileForUser(user);
-      if (cached) {
-        console.log('[SupabaseService] Falling back to owner-verified cached profile');
-        return { workshop: cached, rawRow: null, error: null, isOfflineFallback: true };
-      }
-      return { workshop: null, rawRow: null, error: getArabicSupabaseError(error) };
-    }
-
-    if (!data) {
-      console.log('[SupabaseService] No workshop row found for owner:', user.id);
-      const cached = getValidatedCachedProfileForUser(user);
-      if (cached) {
-        return { workshop: cached, rawRow: null, error: null, isOfflineFallback: true };
-      }
-      return { workshop: null, rawRow: null, error: null };
-    }
-
-    let enrichedRow = { ...data };
-    const meta = (user.user_metadata || {}) as Record<string, any>;
-    const placeholderArtists = new Set(['', 'فنان', 'فنان الشمساوية', 'صاحب الورشة']);
-    const placeholderBrands = new Set(['', 'ورشة الشمس', 'ورشة الشمساوية', 'الشمساوية هاند ميد']);
-
-    const curArtist = String(enrichedRow.artist_name || '').trim();
-    const curBrand = String(enrichedRow.brand_name || '').trim();
-
-    if (placeholderArtists.has(curArtist) || placeholderBrands.has(curBrand) || !enrichedRow.phone) {
-      try {
-        const { data: prof } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', user.id)
-          .maybeSingle();
-
-        const profArtist = String(prof?.artist_name || prof?.full_name || prof?.name || meta.artist_name || meta.full_name || meta.name || '').trim();
-        const profBrand = String(prof?.brand_name || meta.brand_name || '').trim();
-        const profPhone = String(prof?.phone_number || prof?.phone || meta.phone_number || meta.phone || '').trim();
-
-        if (placeholderArtists.has(curArtist) && profArtist && !placeholderArtists.has(profArtist)) {
-          enrichedRow.artist_name = profArtist;
-        }
-        if (placeholderBrands.has(curBrand) && profBrand && !placeholderBrands.has(profBrand)) {
-          enrichedRow.brand_name = profBrand;
-        }
-        if (!enrichedRow.phone && profPhone) {
-          enrichedRow.phone = profPhone;
-        }
-      } catch {
-        // profiles fallback optional
-      }
-    }
-
-    console.log('[SupabaseService] Owned workshop fetched:', enrichedRow.brand_name || enrichedRow.id, 'id:', enrichedRow.id);
-    const userProfile = mapWorkshopRowToUserProfile(enrichedRow, enrichedRow.email || user.email);
-    return { workshop: userProfile, rawRow: enrichedRow, error: null };
-  } catch (err: any) {
-    console.warn('[SupabaseService] Exception in getCurrentWorkshopFromSupabase:', err);
-    const cached = getLocalCachedProfile();
-    if (cached) {
-      return { workshop: cached, rawRow: null, error: null, isOfflineFallback: true };
-    }
-    return { workshop: null, rawRow: null, error: getArabicSupabaseError(err) };
-  }
+  inFlightWorkshopLookup = job;
+  return job;
 }
 
 /**

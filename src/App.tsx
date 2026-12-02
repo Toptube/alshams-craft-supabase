@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   UserProfile,
@@ -298,7 +298,11 @@ const PackageFunnelLandingPage = lazy(() =>
     default: m.PackageFunnelLandingPage,
   }))
 );
-import { PackageSelectionOnboardingModal } from './components/subscriptions/MySubscriptionsPage';
+const PackageSelectionOnboardingModal = lazy(() =>
+  import('./components/subscriptions/MySubscriptionsPage').then((m) => ({
+    default: m.PackageSelectionOnboardingModal,
+  }))
+);
 import {
   SubscriptionPackageId,
   getStoredUserSubscription,
@@ -593,6 +597,8 @@ export const App: React.FC = () => {
     }
     return null;
   });
+  const profileRef = useRef<UserProfile | null>(profile);
+  profileRef.current = profile;
 
   const featureFlags = useFeatureFlags();
   const [authChecking, setAuthChecking] = useState<boolean>(() => {
@@ -972,17 +978,22 @@ export const App: React.FC = () => {
     syncBrandFaviconFromCms(getStoredLandingCmsConfig());
   }, [themeMode]);
 
-  // مزامنة إعدادات المنصة والأيقونات والهوية البصرية من السحابة فور التشغيل وعند التحديث
+  // مزامنة إعدادات المنصة والأيقونات والهوية البصرية من السحابة بعد الرسم الأول لتجنب تزاحم البداية
   useEffect(() => {
     const applyBrandAssets = () => {
       syncBrandFaviconFromCms(getStoredLandingCmsConfig());
     };
     applyBrandAssets();
-    syncPlatformSettingsFromCloud()
-      .then(() => applyBrandAssets())
-      .catch(() => {});
+    const syncTimer = window.setTimeout(() => {
+      syncPlatformSettingsFromCloud()
+        .then(() => applyBrandAssets())
+        .catch(() => {});
+    }, 450);
     window.addEventListener('alshams_landing_cms_updated', applyBrandAssets);
-    return () => window.removeEventListener('alshams_landing_cms_updated', applyBrandAssets);
+    return () => {
+      window.clearTimeout(syncTimer);
+      window.removeEventListener('alshams_landing_cms_updated', applyBrandAssets);
+    };
   }, []);
 
   // Performance Mode / Reduced Motion state (سلاسة الأجهزة الضعيفة)
@@ -1103,11 +1114,14 @@ export const App: React.FC = () => {
     loadSearchCacheAndNotifications,
   ]);
 
-  // آلية المزامنة الدورية الهادئة في الخلفية ومزامنة الكتالوج والمتجر (مؤجلة 1.8 ثانية لتجنب الضغط اللحظي عند الفتح)
+  // آلية المزامنة الدورية الهادئة في الخلفية ومزامنة الكتالوج والمتجر (مؤجلة لتجنب الضغط اللحظي عند الدخول)
   useEffect(() => {
     if (!profile) return;
     const tid = profile.tenantId || profile.workshopId || profile.id;
     let hydrateTimer: ReturnType<typeof setTimeout> | null = null;
+    let productSyncTimer: ReturnType<typeof setTimeout> | null = null;
+    let cleanupProducts: () => void = () => {};
+
     if (
       tid &&
       tid !== 'workshop_demo' &&
@@ -1119,12 +1133,16 @@ export const App: React.FC = () => {
           asSuperAdmin: isUserAdmin(profile) && !switchedWorkshopContext,
           userEmail: profile.email,
         }).catch(() => {});
-      }, 1800);
+      }, 4500);
+
+      productSyncTimer = setTimeout(() => {
+        cleanupProducts = startProductSync(tid);
+      }, 3500);
     }
     const cleanupQuiet = startQuietBackgroundSync(profile);
-    const cleanupProducts = tid ? startProductSync(tid) : () => {};
     return () => {
       if (hydrateTimer) clearTimeout(hydrateTimer);
+      if (productSyncTimer) clearTimeout(productSyncTimer);
       cleanupQuiet();
       cleanupProducts();
     };
@@ -1136,12 +1154,57 @@ export const App: React.FC = () => {
     let isChecking = false;
     let recoveryActive = false;
 
+    const withAuthTimeout = <T,>(promise: PromiseLike<T>, ms: number, fallback: T): Promise<T> =>
+      new Promise<T>((resolve) => {
+        let settled = false;
+        const t = window.setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            resolve(fallback);
+          }
+        }, ms);
+        Promise.resolve(promise)
+          .then((val) => {
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(t);
+              resolve(val);
+            }
+          })
+          .catch(() => {
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(t);
+              resolve(fallback);
+            }
+          });
+      });
+
+    const applyProfileIfChanged = (next: UserProfile) => {
+      setProfile((prev) => {
+        if (
+          prev &&
+          prev.id === next.id &&
+          prev.updatedAt === next.updatedAt &&
+          prev.status === next.status &&
+          prev.brandName === next.brandName &&
+          prev.artistName === next.artistName &&
+          prev.logoUrl === next.logoUrl &&
+          prev.role === next.role &&
+          prev.accountRole === next.accountRole
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+
     // Hard failsafe: never allow the initial auth check to stall on slow mobile connections
     const authBootFailsafeTimer = window.setTimeout(() => {
       if (mounted) {
         setAuthChecking(false);
       }
-    }, 4500);
+    }, 2500);
 
     if (typeof window !== 'undefined') {
       const searchStr = window.location.search || '';
@@ -1258,14 +1321,22 @@ export const App: React.FC = () => {
           }
         } catch {}
 
-        let { data: { session } } = await supabase.auth.getSession();
+        const sessRes = await withAuthTimeout(
+          supabase.auth.getSession(),
+          4000,
+          { data: { session: null }, error: null } as any
+        );
+        let session = sessRes?.data?.session ?? null;
+
         if (!session && (hadCodeInUrl || hasStoredSbSession) && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-          try {
-            const { data: refreshed } = await supabase.auth.refreshSession();
-            if (refreshed?.session) {
-              session = refreshed.session;
-            }
-          } catch {}
+          const refRes = await withAuthTimeout(
+            supabase.auth.refreshSession(),
+            4500,
+            { data: { session: null }, error: null } as any
+          );
+          if (refRes?.data?.session) {
+            session = refRes.data.session;
+          }
         }
 
         if (session && isJwtRecoverySession(session)) {
@@ -1310,32 +1381,43 @@ export const App: React.FC = () => {
         }
 
         if (session?.user && mounted) {
-          // فحص حالة الحساب في profiles و workshops
-          try {
-            const [pCheck, wCheck] = await Promise.all([
-              supabase.from('profiles').select('status, workshop_id').eq('id', session.user.id).maybeSingle(),
-              supabase.from('workshops').select('status, is_frozen').or(`owner_id.eq.${session.user.id},owner_uid.eq.${session.user.id}`).limit(1).maybeSingle(),
-            ]);
-            const profStatus = pCheck.data?.status;
-            const wsStatus = wCheck.data?.status;
-            const isFrozen = wCheck.data?.is_frozen;
+          // Run status check, supplier lookup, and workshop lookup in ONE parallel batch with strict timeouts
+          const [pCheck, supplierProfile, wsRes] = await Promise.all([
+            withAuthTimeout(
+              supabase
+                .from('profiles')
+                .select('status, workshop_id')
+                .eq('id', session.user.id)
+                .maybeSingle(),
+              4000,
+              { data: null, error: null } as any
+            ),
+            withAuthTimeout(getCurrentSupplierFromSupabase(session.user), 4500, null),
+            withAuthTimeout(getCurrentWorkshopFromSupabase(session.user), 5500, { workshop: null } as any),
+          ]);
 
-            if (profStatus === 'suspended' || wsStatus === 'suspended' || isFrozen) {
-              await supabase.auth.signOut().catch(() => {});
-              localStorage.removeItem('alshams_profile');
-              if (mounted) {
-                setProfile(null);
-                setPendingGoogleSessionUser(null);
-                setSuspensionNotice('تم تعليق حساب الورشة مؤقتاً، يرجى مراجعة إدارة عيلة الشمساوية');
-                setAuthChecking(false);
-              }
-              return;
+          if (!mounted) return;
+
+          const profStatus = pCheck?.data?.status;
+          const workshop = wsRes?.workshop || null;
+
+          if (
+            profStatus === 'suspended' ||
+            workshop?.status === 'suspended' ||
+            (workshop as any)?.isFrozen
+          ) {
+            await supabase.auth.signOut().catch(() => {});
+            localStorage.removeItem('alshams_profile');
+            if (mounted) {
+              setProfile(null);
+              setPendingGoogleSessionUser(null);
+              setSuspensionNotice('تم تعليق حساب الورشة مؤقتاً، يرجى مراجعة إدارة عيلة الشمساوية');
+              setAuthChecking(false);
             }
-          } catch {}
+            return;
+          }
 
-          // Check Supplier profile first if registered as supplier, then fallback to workshop
-          const supplierProfile = await getCurrentSupplierFromSupabase();
-          if (supplierProfile && mounted) {
+          if (supplierProfile) {
             if (
               supplierProfile.status === 'suspended' ||
               supplierProfile.status === 'banned' ||
@@ -1352,54 +1434,45 @@ export const App: React.FC = () => {
             }
             setPendingGoogleSessionUser(null);
             setShowAuthGateway(false);
-            setProfile(supplierProfile);
+            applyProfileIfChanged(supplierProfile);
             localStorage.setItem('alshams_profile', JSON.stringify(supplierProfile));
-          } else {
-            // Fetch the real workshop profile strictly owned by current user from Supabase
-            const { workshop } = await getCurrentWorkshopFromSupabase();
-            if (workshop && mounted) {
-              if (workshop.status === 'suspended' || (workshop as any).isFrozen) {
-                await supabase.auth.signOut().catch(() => {});
-                localStorage.removeItem('alshams_profile');
-                setProfile(null);
-                setPendingGoogleSessionUser(null);
-                setSuspensionNotice('تم تعليق حساب الورشة مؤقتاً، يرجى مراجعة إدارة عيلة الشمساوية');
-                setAuthChecking(false);
-                return;
-              }
-              setPendingGoogleSessionUser(null);
-              setShowAuthGateway(false);
-              setProfile(workshop);
-              localStorage.setItem('alshams_profile', JSON.stringify(workshop));
+          } else if (workshop) {
+            setPendingGoogleSessionUser(null);
+            setShowAuthGateway(false);
+            applyProfileIfChanged(workshop);
+            localStorage.setItem('alshams_profile', JSON.stringify(workshop));
+            window.setTimeout(() => {
               flushProductSync(workshop.workshopId || workshop.id).catch(() => {});
-            } else if (mounted) {
-              // New OAuth/Google user with a valid Supabase session but no workshop/supplier yet
-              const userEmail = session.user.email || '';
-              const isAdminEmail = userEmail.trim().toLowerCase() === 'hmb.top.tube@gmail.com';
-              if (!isAdminEmail) {
-                const savedRaw = localStorage.getItem('alshams_profile');
-                let hasMatchingLocal = false;
-                if (savedRaw) {
-                  try {
-                    const p = JSON.parse(savedRaw);
-                    if (p?.email?.toLowerCase() === userEmail.toLowerCase() && p?.id && p.id !== 'workshop_demo') {
-                      hasMatchingLocal = true;
-                    }
-                  } catch {}
-                }
-                if (!hasMatchingLocal) {
-                  const meta = (session.user.user_metadata || {}) as any;
-                  try {
-                    const intended = localStorage.getItem('alshams_oauth_intended_role');
-                    if (intended === 'supplier') setOauthIntendedRole('supplier');
-                    else setOauthIntendedRole('artisan');
-                    localStorage.removeItem('alshams_oauth_intended_role');
-                  } catch {}
-                  setPendingGoogleSessionUser({
-                    email: userEmail,
-                    fullName: meta.full_name || meta.name || meta.artist_name,
-                  });
-                }
+            }, 3000);
+          } else {
+            // New OAuth/Google user with a valid Supabase session but no workshop/supplier yet
+            const userEmail = session.user.email || '';
+            const isAdminEmail =
+              userEmail.trim().toLowerCase() === 'hmb.top.tube@gmail.com' ||
+              userEmail.trim().toLowerCase() === 'hmb.top.tupe@gmail.com';
+            if (!isAdminEmail) {
+              const savedRaw = localStorage.getItem('alshams_profile');
+              let hasMatchingLocal = false;
+              if (savedRaw) {
+                try {
+                  const p = JSON.parse(savedRaw);
+                  if (p?.email?.toLowerCase() === userEmail.toLowerCase() && p?.id && p.id !== 'workshop_demo') {
+                    hasMatchingLocal = true;
+                  }
+                } catch {}
+              }
+              if (!hasMatchingLocal) {
+                const meta = (session.user.user_metadata || {}) as any;
+                try {
+                  const intended = localStorage.getItem('alshams_oauth_intended_role');
+                  if (intended === 'supplier') setOauthIntendedRole('supplier');
+                  else setOauthIntendedRole('artisan');
+                  localStorage.removeItem('alshams_oauth_intended_role');
+                } catch {}
+                setPendingGoogleSessionUser({
+                  email: userEmail,
+                  fullName: meta.full_name || meta.name || meta.artist_name,
+                });
               }
             }
           }
@@ -1422,7 +1495,6 @@ export const App: React.FC = () => {
     checkSession();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      console.log('[Auth State Change]:', event, 'User:', session?.user?.email);
       if (event === 'PASSWORD_RECOVERY' || (session && isJwtRecoverySession(session))) {
         recoveryActive = true;
         try {
@@ -1446,8 +1518,35 @@ export const App: React.FC = () => {
         }
         return;
       }
-      if (session?.user && mounted && !recoveryActive) {
-        checkSession();
+
+      // Skip silent token renewals & initial session replay (checkSession already ran on mount)
+      if (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
+        return;
+      }
+
+      if (event === 'SIGNED_IN' && session?.user && mounted && !recoveryActive) {
+        const w = window as any;
+        const loginInProgressTs = Number(w.__alshamsLoginInProgressTs || 0);
+        const justSignedIn = w.__alshamsJustSignedIn as { uid?: string; ts?: number } | undefined;
+        const now = Date.now();
+
+        // AuthGateway handles direct email/password login cleanly — never run a duplicate parallel waterfall
+        if (loginInProgressTs > 0 && now - loginInProgressTs < 15000) {
+          return;
+        }
+        if (justSignedIn?.uid === session.user.id && now - Number(justSignedIn.ts || 0) < 15000) {
+          return;
+        }
+        if (profileRef.current?.ownerUid === session.user.id) {
+          return;
+        }
+
+        // Always defer out of Supabase's internal auth lock callback to prevent Web Lock deadlocks
+        window.setTimeout(() => {
+          if (mounted && !recoveryActive) {
+            checkSession();
+          }
+        }, 0);
       }
     });
 
@@ -1458,6 +1557,16 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const fetchWithTimeout = useCallback(async (url: string, init: RequestInit = {}, timeoutMs = 7000): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }, []);
+
   // Check workshop suspension/ban status and auto-unfreeze if time expired
   const checkWorkshopStatus = useCallback(async () => {
     if (!profile) return;
@@ -1465,43 +1574,59 @@ export const App: React.FC = () => {
     if (!wid || wid === 'workshop_demo' || wid === '00000000-0000-0000-0000-000000000000') return;
 
     try {
-      const res = await fetch('/api/workshop/my-status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workshopId: wid }),
-      });
-      const data = await res.json();
-      if (data.success && data.workshop) {
+      const res = await fetchWithTimeout(
+        '/api/workshop/my-status',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workshopId: wid }),
+        },
+        7000
+      );
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data?.success && data.workshop) {
         const sw = data.workshop;
         setProfile((prev) => {
           if (!prev) return null;
+          const nextStatus = sw.status || 'active';
+          const nextAppealStatus = sw.appeal_status || 'none';
+          const nextFrozen = nextStatus === 'suspended' || nextStatus === 'banned';
+          if (
+            prev.status === nextStatus &&
+            prev.isFrozen === nextFrozen &&
+            (prev.appeal_status || 'none') === nextAppealStatus &&
+            (prev.suspension_reason || null) === (sw.suspension_reason || null)
+          ) {
+            return prev;
+          }
           const merged: UserProfile = {
             ...prev,
-            status: sw.status || 'active',
+            status: nextStatus,
             suspension_reason: sw.suspension_reason,
             suspensionReason: sw.suspension_reason,
             suspension_duration: sw.suspension_duration,
             suspensionDuration: sw.suspension_duration,
             suspended_until: sw.suspended_until,
             suspendedUntil: sw.suspended_until,
-            appeal_status: sw.appeal_status || 'none',
-            appealStatus: sw.appeal_status || 'none',
+            appeal_status: nextAppealStatus,
+            appealStatus: nextAppealStatus,
             appeal_message: sw.appeal_message,
             appealMessage: sw.appeal_message,
             rejection_reason: sw.rejection_reason,
             rejectionReason: sw.rejection_reason,
             appeal_submitted_at: sw.appeal_submitted_at,
             appealSubmittedAt: sw.appeal_submitted_at,
-            isFrozen: sw.status === 'suspended' || sw.status === 'banned',
+            isFrozen: nextFrozen,
           };
           localStorage.setItem('alshams_profile', JSON.stringify(merged));
           return merged;
         });
       }
-    } catch (err) {
-      console.warn('[Status Check] Notice:', err);
+    } catch {
+      // ignore timeout/network noise
     }
-  }, [profile?.workshopId, profile?.id]);
+  }, [profile?.workshopId, profile?.id, fetchWithTimeout]);
 
   // Load Admin Announcements & Messages
   const loadAnnouncements = useCallback(async () => {
@@ -1510,20 +1635,25 @@ export const App: React.FC = () => {
     if (!wid || wid === 'workshop_demo' || wid === '00000000-0000-0000-0000-000000000000') return;
 
     try {
-      const res = await fetch(`/api/announcements?workshopId=${encodeURIComponent(wid)}`, {
-        headers: {
-          'x-workshop-id': wid,
-          ...(profile.email ? { 'x-user-email': profile.email } : {}),
+      const res = await fetchWithTimeout(
+        `/api/announcements?workshopId=${encodeURIComponent(wid)}`,
+        {
+          headers: {
+            'x-workshop-id': wid,
+            ...(profile.email ? { 'x-user-email': profile.email } : {}),
+          },
         },
-      });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.announcements)) {
+        7000
+      );
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (Array.isArray(data?.announcements)) {
         setAnnouncements(data.announcements);
       }
-    } catch (err) {
-      console.warn('[Announcements] Failed to fetch:', err);
+    } catch {
+      // ignore timeout/network noise
     }
-  }, [profile?.workshopId, profile?.id]);
+  }, [profile?.workshopId, profile?.id, profile?.email, fetchWithTimeout]);
 
   // Load Super Admin notifications (product approvals, workshop applications, appeals)
   const loadAdminAlerts = useCallback(async () => {
@@ -1541,15 +1671,15 @@ export const App: React.FC = () => {
           headers['Authorization'] = `Bearer ${data.session.access_token}`;
         }
       } catch {}
-      const res = await fetch('/api/admin/notifications', { headers });
+      const res = await fetchWithTimeout('/api/admin/notifications', { headers }, 7000);
       if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.notifications)) {
+        const data = await res.json().catch(() => null);
+        if (Array.isArray(data?.notifications)) {
           setAdminAlerts(data.notifications);
         }
       }
     } catch {}
-  }, [profile?.email, profile?.role]);
+  }, [profile?.email, profile?.role, fetchWithTimeout]);
 
   const handleDismissAdminAlert = useCallback(async (alertId: string) => {
     setAdminAlerts((prev) => prev.filter((a) => a.id !== alertId));
@@ -1563,13 +1693,17 @@ export const App: React.FC = () => {
           headers['Authorization'] = `Bearer ${data.session.access_token}`;
         }
       } catch {}
-      await fetch(`/api/admin/notifications/${encodeURIComponent(alertId)}`, {
-        method: 'DELETE',
-        headers,
-      });
+      await fetchWithTimeout(
+        `/api/admin/notifications/${encodeURIComponent(alertId)}`,
+        {
+          method: 'DELETE',
+          headers,
+        },
+        7000
+      );
       window.dispatchEvent(new CustomEvent('alshams_admin_alerts_changed'));
     } catch {}
-  }, [profile?.email]);
+  }, [profile?.email, fetchWithTimeout]);
 
   const loadAdminInboxUnreadCount = useCallback(async () => {
     if (!profile || !isUserAdmin(profile) || switchedWorkshopContext) {
@@ -1586,25 +1720,28 @@ export const App: React.FC = () => {
           headers['Authorization'] = `Bearer ${data.session.access_token}`;
         }
       } catch {}
-      const res = await fetch('/api/admin/inbox', { headers });
+      const res = await fetchWithTimeout('/api/admin/inbox', { headers }, 7000);
       if (res.ok) {
-        const data = await res.json();
-        if (typeof data.unreadCount === 'number') {
+        const data = await res.json().catch(() => null);
+        if (typeof data?.unreadCount === 'number') {
           setAdminInboxUnreadCount(data.unreadCount);
-        } else if (Array.isArray(data.inbox)) {
+        } else if (Array.isArray(data?.inbox)) {
           setAdminInboxUnreadCount(data.inbox.filter((m: any) => !m.admin_read_at).length);
         }
       }
     } catch {}
-  }, [profile?.email, profile?.role, switchedWorkshopContext]);
+  }, [profile?.email, profile?.role, switchedWorkshopContext, fetchWithTimeout]);
 
-  // Initial and periodic check on profile mount
+  // Deferred check after dashboard shell paints cleanly
   useEffect(() => {
+    let initTimer: ReturnType<typeof setTimeout> | null = null;
     if (profile?.id) {
-      checkWorkshopStatus();
-      loadAnnouncements();
-      loadAdminAlerts();
-      loadAdminInboxUnreadCount();
+      initTimer = setTimeout(() => {
+        checkWorkshopStatus();
+        loadAnnouncements();
+        loadAdminAlerts();
+        loadAdminInboxUnreadCount();
+      }, 600);
     }
     const handleAdminAlertsChanged = () => {
       loadAdminAlerts();
@@ -1615,71 +1752,80 @@ export const App: React.FC = () => {
     window.addEventListener('alshams_admin_alerts_changed', handleAdminAlertsChanged);
     window.addEventListener('alshams_admin_inbox_changed', handleAdminInboxChanged);
     return () => {
+      if (initTimer) clearTimeout(initTimer);
       window.removeEventListener('alshams_admin_alerts_changed', handleAdminAlertsChanged);
       window.removeEventListener('alshams_admin_inbox_changed', handleAdminInboxChanged);
     };
   }, [profile?.id, profile?.workshopId, checkWorkshopStatus, loadAnnouncements, loadAdminAlerts, loadAdminInboxUnreadCount]);
 
-  // Realtime subscription for incoming announcements, artist replies, and status changes
+  // Realtime subscription for incoming announcements, artist replies, and status changes (deferred 1.5s)
   useEffect(() => {
     if (!profile) return;
     const wid = profile.workshopId || profile.id;
     if (!wid || wid === 'workshop_demo' || wid === '00000000-0000-0000-0000-000000000000') return;
 
-    const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const announcementsChannel = supabase
-      .channel(`public_admin_announcements_live_${wid}_${uniqueSuffix}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'admin_announcements' },
-        (payload) => {
-          const newAnn = payload.new as any;
-          if (newAnn?.recipient_type !== 'super_admin_alert' && (newAnn.recipient_type === 'all' || newAnn.recipient_workshop_id === wid)) {
-            if (!isUserAdmin(profile) || switchedWorkshopContext) {
-              playPostaNotificationSound();
-            }
-            loadAnnouncements();
-          }
-        }
-      )
-      .subscribe();
+    let announcementsChannel: any = null;
+    let workshopChannel: any = null;
+    let adminInboxChannel: any = null;
+    let cancelled = false;
 
-    const workshopChannel = supabase
-      .channel(`public_workshops_live_${wid}_${uniqueSuffix}`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'workshops', filter: `id=eq.${wid}` },
-        () => {
-          checkWorkshopStatus();
-        }
-      )
-      .subscribe();
-
-    const adminInboxChannel =
-      isUserAdmin(profile) && !switchedWorkshopContext
-        ? supabase
-            .channel(`admin_inbox_live_${wid}_${uniqueSuffix}`)
-            .on(
-              'postgres_changes',
-              { event: '*', schema: 'public', table: 'workshop_messages_receipts' },
-              (payload) => {
-                const row = (payload.new as any) || {};
-                if (row.reply_text) {
-                  playPostaNotificationSound();
-                  loadAdminInboxUnreadCount();
-                  window.dispatchEvent(new CustomEvent('alshams_admin_inbox_changed'));
-                }
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      announcementsChannel = supabase
+        .channel(`public_admin_announcements_live_${wid}_${uniqueSuffix}`)
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'admin_announcements' },
+          (payload) => {
+            const newAnn = payload.new as any;
+            if (newAnn?.recipient_type !== 'super_admin_alert' && (newAnn.recipient_type === 'all' || newAnn.recipient_workshop_id === wid)) {
+              if (!isUserAdmin(profile) || switchedWorkshopContext) {
+                playPostaNotificationSound();
               }
-            )
-            .subscribe()
-        : null;
+              loadAnnouncements();
+            }
+          }
+        )
+        .subscribe();
+
+      workshopChannel = supabase
+        .channel(`public_workshops_live_${wid}_${uniqueSuffix}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'workshops', filter: `id=eq.${wid}` },
+          () => {
+            checkWorkshopStatus();
+          }
+        )
+        .subscribe();
+
+      adminInboxChannel =
+        isUserAdmin(profile) && !switchedWorkshopContext
+          ? supabase
+              .channel(`admin_inbox_live_${wid}_${uniqueSuffix}`)
+              .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'workshop_messages_receipts' },
+                (payload) => {
+                  const row = (payload.new as any) || {};
+                  if (row.reply_text) {
+                    playPostaNotificationSound();
+                    loadAdminInboxUnreadCount();
+                    window.dispatchEvent(new CustomEvent('alshams_admin_inbox_changed'));
+                  }
+                }
+              )
+              .subscribe()
+          : null;
+    }, 1500);
 
     return () => {
-      supabase.removeChannel(announcementsChannel).catch(() => {});
-      supabase.removeChannel(workshopChannel).catch(() => {});
-      if (adminInboxChannel) {
-        supabase.removeChannel(adminInboxChannel).catch(() => {});
-      }
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (announcementsChannel) supabase.removeChannel(announcementsChannel).catch(() => {});
+      if (workshopChannel) supabase.removeChannel(workshopChannel).catch(() => {});
+      if (adminInboxChannel) supabase.removeChannel(adminInboxChannel).catch(() => {});
     };
   }, [profile?.workshopId, profile?.id, profile?.role, switchedWorkshopContext, loadAnnouncements, checkWorkshopStatus, loadAdminInboxUnreadCount]);
 
@@ -4395,11 +4541,13 @@ export const App: React.FC = () => {
       {/* نافذة اختيار الباقات للأعضاء القدام عند أول دخول (عرض الإطلاق المجاني لفترة محدودة) */}
       {!dismissedPackageOnboarding &&
         shouldPromptExistingUserForPackages(profile, userSubscription) && (
-          <PackageSelectionOnboardingModal
-            profile={profile}
-            isOpen={true}
-            onComplete={() => setDismissedPackageOnboarding(true)}
-          />
+          <Suspense fallback={null}>
+            <PackageSelectionOnboardingModal
+              profile={profile}
+              isOpen={true}
+              onComplete={() => setDismissedPackageOnboarding(true)}
+            />
+          </Suspense>
         )}
 
       {/* Global Search Modal */}

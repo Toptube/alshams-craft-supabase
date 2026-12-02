@@ -108,67 +108,101 @@ export function mapDbSupplierRowToProfile(row: any): SupplierProfile {
   };
 }
 
-export async function getCurrentSupplierFromSupabase(): Promise<UserProfile | null> {
+export async function getCurrentSupplierFromSupabase(knownUser?: any): Promise<UserProfile | null> {
   try {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    let user = session?.user ?? null;
+    let user = knownUser || null;
     if (!user) {
-      const {
-        data: { user: fetchedUser },
-      } = await supabase.auth.getUser();
-      user = fetchedUser;
+      const sessRes = await Promise.race([
+        supabase.auth.getSession(),
+        new Promise<{ data: { session: null } }>((resolve) =>
+          setTimeout(() => resolve({ data: { session: null } }), 3500)
+        ),
+      ]);
+      user = sessRes?.data?.session?.user ?? null;
     }
     if (!user) return null;
 
-    // 1. Check backend API first (combines Supabase + JSON store seamlessly)
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/suppliers/me', { headers });
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.supplier) {
-          const mapped = mapDbSupplierRowToProfile(json.supplier);
-          const uProf = supplierProfileToUserProfile(mapped);
-          try {
-            localStorage.setItem(LOCAL_SUPPLIER_PROFILE_KEY, JSON.stringify(mapped));
-          } catch {}
-          return uProf;
-        }
-      }
-    } catch {}
-
-    // 2. Direct Supabase query fallback
-    const { data: row } = await supabase
-      .from('platform_suppliers')
-      .select('*')
-      .or(`owner_uid.eq.${user.id},email.eq.${(user.email || '').toLowerCase()}`)
-      .maybeSingle();
-
-    if (row) {
-      const mapped = mapDbSupplierRowToProfile(row);
-      try {
-        localStorage.setItem(LOCAL_SUPPLIER_PROFILE_KEY, JSON.stringify(mapped));
-      } catch {}
-      return supplierProfileToUserProfile(mapped);
+    const userEmailLower = String(user.email || '').trim().toLowerCase();
+    // Super Admin is never a supplier — skip supplier lookups entirely for instant Super Admin login
+    if (userEmailLower === 'hmb.top.tube@gmail.com' || userEmailLower === 'hmb.top.tupe@gmail.com') {
+      return null;
     }
 
-    // 3. Cached fallback if matching uid/email
+    // Check if local cache or auth metadata suggests this account is a supplier
+    let cachedMatchingSupplier: SupplierProfile | null = null;
     try {
       const raw = localStorage.getItem(LOCAL_SUPPLIER_PROFILE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as SupplierProfile;
         if (
           parsed.ownerUid === user.id ||
-          (parsed.email &&
-            user.email &&
-            parsed.email.toLowerCase() === user.email.toLowerCase())
+          (parsed.email && userEmailLower && parsed.email.toLowerCase() === userEmailLower)
         ) {
-          return supplierProfileToUserProfile(parsed);
+          cachedMatchingSupplier = parsed;
         }
       }
     } catch {}
+
+    const metaRole = String((user.user_metadata as any)?.account_role || '').toLowerCase();
+    const likelySupplier = metaRole === 'supplier' || Boolean(cachedMatchingSupplier);
+
+    // 1. Direct fast Supabase query (strict 3.5s timeout, no 501 round-trips for artisans)
+    try {
+      const directRes = await Promise.race([
+        Promise.resolve(
+          supabase
+            .from('platform_suppliers')
+            .select('*')
+            .or(
+              userEmailLower
+                ? `owner_uid.eq.${user.id},email.eq.${userEmailLower}`
+                : `owner_uid.eq.${user.id}`
+            )
+            .limit(1)
+            .maybeSingle()
+        ),
+        new Promise<{ data: null }>((resolve) => setTimeout(() => resolve({ data: null }), 3500)),
+      ]);
+
+      const row = (directRes as any)?.data;
+      if (row) {
+        const mapped = mapDbSupplierRowToProfile(row);
+        try {
+          localStorage.setItem(LOCAL_SUPPLIER_PROFILE_KEY, JSON.stringify(mapped));
+        } catch {}
+        return supplierProfileToUserProfile(mapped);
+      }
+    } catch {}
+
+    // 2. Backend API fallback ONLY when user metadata/cache indicates supplier (avoids wasted calls for artisans)
+    if (likelySupplier) {
+      try {
+        const headers = await getAuthHeaders();
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        try {
+          const res = await fetch('/api/suppliers/me', { headers, signal: controller.signal });
+          if (res.ok) {
+            const json = await res.json();
+            if (json?.supplier) {
+              const mapped = mapDbSupplierRowToProfile(json.supplier);
+              const uProf = supplierProfileToUserProfile(mapped);
+              try {
+                localStorage.setItem(LOCAL_SUPPLIER_PROFILE_KEY, JSON.stringify(mapped));
+              } catch {}
+              return uProf;
+            }
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {}
+    }
+
+    // 3. Cached fallback if matching uid/email
+    if (cachedMatchingSupplier) {
+      return supplierProfileToUserProfile(cachedMatchingSupplier);
+    }
   } catch {}
   return null;
 }

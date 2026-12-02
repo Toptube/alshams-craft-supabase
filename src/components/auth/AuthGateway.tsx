@@ -369,45 +369,34 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
           'تم إنشاء الحساب بنجاح! إذا طُلب تأكيد البريد، يرجى تفعيل حسابك من البريد الإلكتروني ثم تسجيل الدخول.'
         );
       } else {
-        const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password,
-        });
+        // Signal App.tsx onAuthStateChange not to run a duplicate parallel checkSession waterfall
+        try {
+          (window as any).__alshamsLoginInProgressTs = Date.now();
+        } catch {}
+
+        const { data: signInData, error: signInError } = await Promise.race([
+          supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password,
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('استغرق تسجيل الدخول وقتاً طويلاً، يرجى المحاولة مجدداً')), 15000)
+          ),
+        ]);
 
         if (signInError) {
+          try {
+            (window as any).__alshamsLoginInProgressTs = 0;
+          } catch {}
           const errRes = getArabicSupabaseError(signInError);
           setErrorMsg(errRes.arabicMessage);
           return;
         }
 
+        const signedUser = signInData.user!;
         try {
-          const [profileStatusRes, wsStatusRes] = await Promise.all([
-            supabase.from('profiles').select('status').eq('id', signInData.user!.id).maybeSingle(),
-            supabase
-              .from('workshops')
-              .select('status, is_frozen')
-              .or(`owner_id.eq.${signInData.user!.id},owner_uid.eq.${signInData.user!.id}`)
-              .limit(1)
-              .maybeSingle(),
-          ]);
-
-          const profStatus = profileStatusRes.data?.status;
-          const wsStatus = wsStatusRes.data?.status;
-          const isFrozen = wsStatusRes.data?.is_frozen;
-
-          if (
-            profStatus === 'suspended' ||
-            wsStatus === 'suspended' ||
-            isFrozen ||
-            profStatus === 'banned' ||
-            wsStatus === 'banned'
-          ) {
-            await supabase.auth.signOut().catch(() => {});
-            localStorage.removeItem('alshams_profile');
-            setErrorMsg('تم تعليق الحساب مؤقتاً، يرجى مراجعة إدارة عيلة الشمساوية');
-            setLoading(false);
-            return;
-          }
+          (window as any).__alshamsJustSignedIn = { uid: signedUser.id, ts: Date.now() };
+          (window as any).__alshamsLoginInProgressTs = 0;
         } catch {}
 
         // Complete pending supplier registration after email confirmation if present
@@ -418,7 +407,7 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
             if (pending?.email?.toLowerCase() === cleanEmail.toLowerCase()) {
               const regRes = await registerSupplierAccount({
                 ...pending,
-                ownerUid: signInData.user!.id,
+                ownerUid: signedUser.id,
               });
               localStorage.removeItem(PENDING_SUPPLIER_REG_KEY);
               if (regRes.success && regRes.profile) {
@@ -429,8 +418,45 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
           }
         } catch {}
 
-        // Check Supplier Profile first if user registered as supplier
-        const supplierProfile = await getCurrentSupplierFromSupabase();
+        // Run status check + supplier lookup + workshop lookup IN PARALLEL (1 round-trip instead of 6!)
+        const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+          Promise.race([
+            p.catch(() => fallback),
+            new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+          ]);
+
+        const [profileStatusRes, supplierProfile, workshopRes] = await Promise.all([
+          withTimeout(
+            Promise.resolve(
+              supabase
+                .from('profiles')
+                .select('status, workshop_id, artist_name, full_name, name, brand_name, gender, phone, phone_number, country, currency, selected_crafts')
+                .eq('id', signedUser.id)
+                .maybeSingle()
+            ),
+            4500,
+            { data: null } as any
+          ),
+          withTimeout(getCurrentSupplierFromSupabase(signedUser), 4500, null),
+          withTimeout(getCurrentWorkshopFromSupabase(signedUser), 6000, {
+            workshop: null,
+            rawRow: null,
+            error: null,
+          }),
+        ]);
+
+        const profRow: any = profileStatusRes?.data || null;
+        const profStatus = profRow?.status;
+        const workshop = workshopRes?.workshop || null;
+
+        if (profStatus === 'suspended' || profStatus === 'banned') {
+          await supabase.auth.signOut().catch(() => {});
+          localStorage.removeItem('alshams_profile');
+          setErrorMsg('تم تعليق الحساب مؤقتاً، يرجى مراجعة إدارة عيلة الشمساوية');
+          setLoading(false);
+          return;
+        }
+
         if (supplierProfile) {
           if (
             supplierProfile.status === 'suspended' ||
@@ -447,7 +473,6 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
           return;
         }
 
-        const { workshop } = await getCurrentWorkshopFromSupabase();
         if (workshop) {
           if (workshop.status === 'suspended' || (workshop as any).isFrozen) {
             await supabase.auth.signOut().catch(() => {});
@@ -470,24 +495,14 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
           return;
         }
 
-        const userMeta = (signInData.user?.user_metadata || {}) as any;
-        let profRow: any = null;
-        try {
-          const { data: pData } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', signInData.user!.id)
-            .maybeSingle();
-          profRow = pData;
-        } catch {}
-
+        const userMeta = (signedUser.user_metadata || {}) as any;
         const emailPrefix = cleanEmail.split('@')[0] || '';
         const fallbackProfile: UserProfile = {
-          id: profRow?.workshop_id || userMeta.workshop_id || signInData.user!.id,
-          ownerUid: signInData.user!.id,
-          tenantId: profRow?.workshop_id || userMeta.workshop_id || signInData.user!.id,
-          workshopId: profRow?.workshop_id || userMeta.workshop_id || signInData.user!.id,
-          email: signInData.user!.email || cleanEmail,
+          id: profRow?.workshop_id || userMeta.workshop_id || signedUser.id,
+          ownerUid: signedUser.id,
+          tenantId: profRow?.workshop_id || userMeta.workshop_id || signedUser.id,
+          workshopId: profRow?.workshop_id || userMeta.workshop_id || signedUser.id,
+          email: signedUser.email || cleanEmail,
           artistName:
             profRow?.artist_name ||
             profRow?.full_name ||
@@ -519,6 +534,9 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
         return;
       }
     } catch (err: any) {
+      try {
+        (window as any).__alshamsLoginInProgressTs = 0;
+      } catch {}
       const errRes = getArabicSupabaseError(err);
       setErrorMsg(errRes.arabicMessage);
     } finally {

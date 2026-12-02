@@ -271,7 +271,7 @@ export function estimateDeliveryWindow(
 let inFlightPlatformSync: Promise<GovernoratesShippingConfig | null> | null = null;
 let lastPlatformSyncedAt = 0;
 let lastPlatformSyncedCfg: GovernoratesShippingConfig | null = null;
-const PLATFORM_SYNC_TTL_MS = 15_000;
+const PLATFORM_SYNC_TTL_MS = 120_000;
 
 export async function syncPlatformSettingsFromCloud(force = false): Promise<GovernoratesShippingConfig | null> {
   const now = Date.now();
@@ -285,23 +285,33 @@ export async function syncPlatformSettingsFromCloud(force = false): Promise<Gove
   const run = async (): Promise<GovernoratesShippingConfig | null> => {
     let cloudSettings: any = null;
     try {
-      const res = await fetch('/api/platform-settings');
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.settings && typeof data.settings === 'object') {
-          cloudSettings = data.settings;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch('/api/platform-settings', { signal: controller.signal });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.settings && typeof data.settings === 'object') {
+            cloudSettings = data.settings;
+          }
         }
+      } finally {
+        clearTimeout(timer);
       }
     } catch {}
 
     // Fallback directly to Supabase public.platform_settings ONLY if server endpoint returned nothing
     if (!cloudSettings) {
       try {
-        const { data: psRow } = await supabase
-          .from('platform_settings')
-          .select('value')
-          .eq('key', 'global_platform_config')
-          .maybeSingle();
+        const psResult = await Promise.race([
+          supabase
+            .from('platform_settings')
+            .select('value')
+            .eq('key', 'global_platform_config')
+            .maybeSingle(),
+          new Promise<{ data: null }>((resolve) => setTimeout(() => resolve({ data: null }), 6000)),
+        ]);
+        const psRow = (psResult as any)?.data;
         if (psRow?.value && typeof psRow.value === 'object') {
           cloudSettings = psRow.value as any;
         }

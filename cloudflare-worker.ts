@@ -324,10 +324,20 @@ async function supabaseRestFetch(
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json');
   }
-  return fetch(`${url}/rest/v1/${restPath.replace(/^\/+/, '')}`, {
-    ...init,
-    headers,
-  });
+  const signal =
+    init.signal ||
+    (typeof AbortSignal !== 'undefined' && typeof (AbortSignal as any).timeout === 'function'
+      ? (AbortSignal as any).timeout(7000)
+      : undefined);
+  try {
+    return await fetch(`${url}/rest/v1/${restPath.replace(/^\/+/, '')}`, {
+      ...init,
+      ...(signal ? { signal } : {}),
+      headers,
+    });
+  } catch {
+    return null;
+  }
 }
 
 async function verifySupabaseUser(
@@ -345,7 +355,12 @@ async function verifySupabaseUser(
   if (!url || !apiKey) return null;
 
   try {
+    const signal =
+      typeof AbortSignal !== 'undefined' && typeof (AbortSignal as any).timeout === 'function'
+        ? (AbortSignal as any).timeout(5000)
+        : undefined;
     const res = await fetch(`${url}/auth/v1/user`, {
+      ...(signal ? { signal } : {}),
       headers: {
         apikey: apiKey,
         Authorization: `Bearer ${token}`,
@@ -2451,6 +2466,52 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     return handleEdgeAdminMigrateImagesToStorage(request, env);
   }
 
+  // 15. Native Fast Core Health, Auth Status, Announcements & Super Admin Dashboard Routes
+  if (path === '/api/health' && method === 'GET') {
+    return jsonResponse({ ok: true, status: 'ok', runtime: 'cloudflare-workers', ts: Date.now() });
+  }
+
+  if (path === '/api/suppliers/me' && method === 'GET') {
+    return handleEdgeSupplierMe(request, env);
+  }
+
+  if (path === '/api/workshop/my-status' && method === 'POST') {
+    return handleEdgeWorkshopMyStatus(request, env);
+  }
+
+  if (path === '/api/announcements' && method === 'GET') {
+    return handleEdgeListWorkshopAnnouncements(request, url, env);
+  }
+
+  if (path === '/api/admin/workshops' && method === 'GET') {
+    return handleEdgeAdminWorkshops(request, env);
+  }
+
+  if (path === '/api/admin/notifications' && method === 'GET') {
+    return handleEdgeAdminNotifications(request, env);
+  }
+
+  if (path.startsWith('/api/admin/notifications/') && method === 'DELETE') {
+    const notifId = decodeURIComponent(path.slice('/api/admin/notifications/'.length)).trim();
+    return handleEdgeAdminDismissNotification(request, env, notifId);
+  }
+
+  if (path === '/api/admin/appeals' && method === 'GET') {
+    return handleEdgeAdminAppeals(request, env);
+  }
+
+  if (path === '/api/admin/announcements' && method === 'GET') {
+    return handleEdgeAdminAnnouncements(request, env);
+  }
+
+  if (path === '/api/admin/inbox' && method === 'GET') {
+    return handleEdgeAdminInbox(request, env);
+  }
+
+  if (path === '/api/admin/inbox/mark-read' && method === 'POST') {
+    return handleEdgeAdminInboxMarkRead(request, env);
+  }
+
   // Default fallback for unmapped advanced Express-only routes
   return jsonResponse(
     {
@@ -3127,12 +3188,465 @@ async function handleEdgeAdminMarketplaceProducts(
   const filterQuery = allowedStatuses.has(statusFilter)
     ? `&status=eq.${encodeURIComponent(statusFilter)}`
     : '';
+  const slimCols =
+    'id,workshop_id,brand_name,artist_name,product_name,category,store_price,retail_price,wholesale_price,current_stock,status,admin_rating,rejection_reason,store_slug,image_url,created_at,updated_at';
+  let res = await supabaseRestFetch(
+    env,
+    `marketplace_products?select=${slimCols}${filterQuery}&order=created_at.desc&limit=250`
+  );
+  if (!res || !res.ok) {
+    res = await supabaseRestFetch(
+      env,
+      `marketplace_products?select=id,workshop_id,brand_name,artist_name,product_name,category,store_price,status,rejection_reason,store_slug,created_at,updated_at${filterQuery}&order=created_at.desc&limit=250`
+    );
+  }
+  const rows: any = res && res.ok ? await res.json().catch(() => []) : [];
+  const mapped = Array.isArray(rows)
+    ? rows.map((p: any) => ({
+        ...p,
+        image_url:
+          typeof p.image_url === 'string' && p.image_url && !p.image_url.startsWith('data:')
+            ? p.image_url
+            : `/api/media/marketplace-product/${encodeURIComponent(String(p.id || ''))}`,
+      }))
+    : [];
+  return jsonResponse({ success: true, products: mapped });
+}
+
+// ============================================================================
+// Native Fast Core Boot, Status, Announcements & Super Admin Edge Handlers
+// ============================================================================
+
+async function handleEdgeSupplierMe(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller) {
+    return jsonResponse({ error: 'يرجى تسجيل الدخول أولاً' }, 401);
+  }
+  if (SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ supplier: null });
+  }
+  const byOwner = await supabaseRestFetch(
+    env,
+    `platform_suppliers?select=*&owner_uid=eq.${encodeURIComponent(caller.id)}&limit=1`
+  );
+  if (byOwner && byOwner.ok) {
+    const rows: any = await byOwner.json().catch(() => []);
+    if (Array.isArray(rows) && rows[0]) {
+      return jsonResponse({ supplier: rows[0] });
+    }
+  }
+  if (caller.email) {
+    const byEmail = await supabaseRestFetch(
+      env,
+      `platform_suppliers?select=*&email=ilike.${encodeURIComponent(caller.email)}&limit=1`
+    );
+    if (byEmail && byEmail.ok) {
+      const rows: any = await byEmail.json().catch(() => []);
+      if (Array.isArray(rows) && rows[0]) {
+        return jsonResponse({ supplier: rows[0] });
+      }
+    }
+  }
+  return jsonResponse({ supplier: null });
+}
+
+async function handleEdgeWorkshopMyStatus(request: Request, env: CloudflareEnv): Promise<Response> {
+  const body: any = await request.json().catch(() => ({}));
+  const workshopId = String(body?.workshopId || '').trim();
+  if (!workshopId || workshopId === 'workshop_demo' || workshopId.length > 120) {
+    return jsonResponse({ success: true, workshop: null });
+  }
+  const statusCols =
+    'id,status,is_frozen,suspension_reason,suspension_duration,suspended_until,appeal_status,appeal_message,rejection_reason,appeal_submitted_at';
+  let res = await supabaseRestFetch(
+    env,
+    `workshops?select=${statusCols}&id=eq.${encodeURIComponent(workshopId)}&limit=1`
+  );
+  if (!res || !res.ok) {
+    res = await supabaseRestFetch(
+      env,
+      `workshops?select=id,status,is_frozen&id=eq.${encodeURIComponent(workshopId)}&limit=1`
+    );
+  }
+  if (!res || !res.ok) {
+    return jsonResponse({ success: true, workshop: null });
+  }
+  const rows: any = await res.json().catch(() => []);
+  const ws = Array.isArray(rows) ? rows[0] : null;
+  if (!ws) {
+    return jsonResponse({ success: true, workshop: null });
+  }
+
+  // Auto-unfreeze if temporary suspension has expired
+  if (ws.status === 'suspended' && ws.suspended_until) {
+    const untilTs = Date.parse(String(ws.suspended_until));
+    if (!Number.isNaN(untilTs) && Date.now() > untilTs) {
+      ws.status = 'active';
+      ws.is_frozen = false;
+      ws.suspension_reason = null;
+      ws.suspension_duration = null;
+      ws.suspended_until = null;
+      await supabaseRestFetch(env, `workshops?id=eq.${encodeURIComponent(workshopId)}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          status: 'active',
+          is_frozen: false,
+          suspension_reason: null,
+          suspension_duration: null,
+          suspended_until: null,
+        }),
+      });
+    }
+  }
+  return jsonResponse({ success: true, workshop: ws });
+}
+
+async function handleEdgeListWorkshopAnnouncements(
+  request: Request,
+  url: URL,
+  env: CloudflareEnv
+): Promise<Response> {
+  const wid = String(url.searchParams.get('workshopId') || request.headers.get('x-workshop-id') || '').trim();
+  if (!wid || wid === 'workshop_demo') {
+    return jsonResponse({ announcements: [] });
+  }
+
+  const [annRes, recRes] = await Promise.all([
+    supabaseRestFetch(
+      env,
+      `admin_announcements?select=id,title,content,recipient_type,recipient_workshop_id,priority,created_at&or=(recipient_type.eq.all,recipient_workshop_id.eq.${encodeURIComponent(wid)})&recipient_type=neq.super_admin_alert&order=created_at.desc&limit=40`
+    ),
+    supabaseRestFetch(
+      env,
+      `workshop_messages_receipts?select=id,announcement_id,workshop_id,read_at,reply_text,replied_at,admin_read_at&workshop_id=eq.${encodeURIComponent(wid)}&limit=100`
+    ),
+  ]);
+
+  const anns: any[] = annRes && annRes.ok ? await annRes.json().catch(() => []) : [];
+  const receipts: any[] = recRes && recRes.ok ? await recRes.json().catch(() => []) : [];
+  const receiptMap = new Map<string, any>();
+  if (Array.isArray(receipts)) {
+    for (const r of receipts) {
+      if (r?.announcement_id) receiptMap.set(String(r.announcement_id), r);
+    }
+  }
+
+  const merged = Array.isArray(anns)
+    ? anns
+        .filter((a: any) => a && a.recipient_type !== 'super_admin_alert')
+        .map((a: any) => ({
+          ...a,
+          receipt: receiptMap.get(String(a.id)) || null,
+        }))
+    : [];
+
+  return jsonResponse({ announcements: merged });
+}
+
+async function handleEdgeAdminWorkshops(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+
+  const slimWsCols =
+    'id,owner_id,owner_uid,brand_name,artist_name,gender,email,phone,phone_number,country,currency,currency_symbol,selected_crafts,default_vat_percent,role,status,is_frozen,suspension_reason,suspension_duration,suspended_until,appeal_status,appeal_message,rejection_reason,appeal_submitted_at,rating_stars,medal,medal_note,medal_awarded_at,store_slug,hide_storefront,hide_from_market,logo_url,created_at,updated_at';
+  const fallbackWsCols =
+    'id,owner_id,brand_name,artist_name,gender,email,phone,country,currency,selected_crafts,role,status,is_frozen,store_slug,created_at,updated_at';
+
+  const [wsResPrimary, profRes] = await Promise.all([
+    supabaseRestFetch(env, `workshops?select=${slimWsCols}&order=created_at.desc&limit=250`),
+    supabaseRestFetch(
+      env,
+      'profiles?select=id,email,workshop_id,artist_name,full_name,brand_name,phone_number,phone,status,country,currency,role,created_at,updated_at&limit=300'
+    ),
+  ]);
+
+  let wsRows: any[] = [];
+  if (wsResPrimary && wsResPrimary.ok) {
+    const parsed: any = await wsResPrimary.json().catch(() => []);
+    if (Array.isArray(parsed)) wsRows = parsed;
+  } else {
+    const wsResFallback = await supabaseRestFetch(
+      env,
+      `workshops?select=${fallbackWsCols}&order=created_at.desc&limit=250`
+    );
+    if (wsResFallback && wsResFallback.ok) {
+      const parsed: any = await wsResFallback.json().catch(() => []);
+      if (Array.isArray(parsed)) wsRows = parsed;
+    }
+  }
+
+  const profRows: any[] = profRes && profRes.ok ? await profRes.json().catch(() => []) : [];
+  const profilesByKey = new Map<string, any>();
+  if (Array.isArray(profRows)) {
+    for (const p of profRows) {
+      if (p?.id) profilesByKey.set(String(p.id), p);
+      if (p?.workshop_id) profilesByKey.set(String(p.workshop_id), p);
+      if (p?.email) profilesByKey.set(String(p.email).toLowerCase(), p);
+    }
+  }
+
+  const seenIds = new Set<string>();
+  const seenOwners = new Set<string>();
+  const seenEmails = new Set<string>();
+  const merged: any[] = [];
+
+  for (const row of wsRows) {
+    if (!row?.id) continue;
+    const wid = String(row.id);
+    const owner = String(row.owner_id || row.owner_uid || '').trim();
+    const email = String(row.email || '').trim().toLowerCase();
+    if (seenIds.has(wid) || (owner && seenOwners.has(owner)) || (email && seenEmails.has(email))) {
+      continue;
+    }
+    const prof = profilesByKey.get(wid) || (owner ? profilesByKey.get(owner) : null) || (email ? profilesByKey.get(email) : null) || {};
+    const finalEmail = String(prof.email || row.email || '').trim();
+    const safeLogoUrl =
+      typeof row.logo_url === 'string' && row.logo_url && !row.logo_url.startsWith('data:')
+        ? row.logo_url
+        : `/api/media/workshop-logo/${encodeURIComponent(wid)}`;
+
+    merged.push({
+      ...row,
+      id: wid,
+      workshopId: wid,
+      ownerUid: owner || wid,
+      brandName: row.brand_name || prof.brand_name || 'ورشة الشمساوية',
+      artistName: prof.artist_name || prof.full_name || row.artist_name || 'فنان',
+      email: finalEmail,
+      phoneNumber: prof.phone_number || prof.phone || row.phone_number || row.phone || '',
+      logo_url: safeLogoUrl,
+      logoUrl: safeLogoUrl,
+      status: row.status || prof.status || (row.is_frozen ? 'suspended' : 'active'),
+      isFrozen: Boolean(row.is_frozen || row.status === 'suspended' || row.status === 'banned'),
+      hide_storefront: Boolean(row.hide_storefront),
+      hideStorefront: Boolean(row.hide_storefront),
+      hide_from_market: Boolean(row.hide_from_market),
+      hideFromMarket: Boolean(row.hide_from_market),
+    });
+
+    seenIds.add(wid);
+    if (owner) seenOwners.add(owner);
+    if (finalEmail) seenEmails.add(finalEmail.toLowerCase());
+  }
+
+  if (Array.isArray(profRows)) {
+    for (const p of profRows) {
+      const pEmail = String(p?.email || '').trim().toLowerCase();
+      if (!p?.id || SUPER_ADMIN_EMAILS.has(pEmail)) continue;
+      const pid = String(p.workshop_id || p.id);
+      if (seenIds.has(pid) || seenOwners.has(String(p.id)) || (pEmail && seenEmails.has(pEmail))) {
+        continue;
+      }
+      merged.push({
+        id: pid,
+        workshopId: pid,
+        ownerUid: String(p.id),
+        brand_name: p.brand_name || `ورشة ${p.artist_name || p.full_name || 'حرفية'}`,
+        brandName: p.brand_name || `ورشة ${p.artist_name || p.full_name || 'حرفية'}`,
+        artist_name: p.artist_name || p.full_name || 'فنان',
+        artistName: p.artist_name || p.full_name || 'فنان',
+        email: p.email || '',
+        phone_number: p.phone_number || p.phone || '',
+        phoneNumber: p.phone_number || p.phone || '',
+        country: p.country || 'مصر',
+        currency: p.currency || 'EGP',
+        currency_symbol: 'ج.م',
+        role: p.role || 'artisan',
+        status: p.status || 'active',
+        isFrozen: p.status === 'suspended' || p.status === 'banned',
+        created_at: p.created_at,
+        updated_at: p.updated_at,
+      });
+      seenIds.add(pid);
+      seenOwners.add(String(p.id));
+      if (pEmail) seenEmails.add(pEmail);
+    }
+  }
+
+  return jsonResponse({ workshops: merged, count: merged.length });
+}
+
+async function handleEdgeAdminNotifications(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+
+  const [pendingProdRes, pendingAppRes, appealsRes, alertsRes] = await Promise.all([
+    supabaseRestFetch(
+      env,
+      'marketplace_products?select=id,product_name,brand_name,created_at&status=eq.pending_approval&order=created_at.desc&limit=50'
+    ),
+    supabaseRestFetch(
+      env,
+      'workshop_applications?select=id,brand_name,artist_name,created_at&status=eq.pending&order=created_at.desc&limit=30'
+    ),
+    supabaseRestFetch(
+      env,
+      'workshops?select=id,brand_name,artist_name,appeal_submitted_at&appeal_status=eq.pending&limit=30'
+    ),
+    supabaseRestFetch(
+      env,
+      'admin_announcements?select=id,title,content,created_at&recipient_type=eq.super_admin_alert&order=created_at.desc&limit=30'
+    ),
+  ]);
+
+  const pendingProducts: any[] = pendingProdRes && pendingProdRes.ok ? await pendingProdRes.json().catch(() => []) : [];
+  const pendingApps: any[] = pendingAppRes && pendingAppRes.ok ? await pendingAppRes.json().catch(() => []) : [];
+  const pendingAppeals: any[] = appealsRes && appealsRes.ok ? await appealsRes.json().catch(() => []) : [];
+  const storedAlerts: any[] = alertsRes && alertsRes.ok ? await alertsRes.json().catch(() => []) : [];
+
+  const notifications: any[] = [];
+  if (Array.isArray(pendingProducts)) {
+    for (const p of pendingProducts.slice(0, 15)) {
+      notifications.push({
+        id: `pending_prod_${p.id}`,
+        type: 'product_approval',
+        title: `منتج بانتظار المراجعة: ${p.product_name || 'منتج'}`,
+        message: `من ورشة ${p.brand_name || 'حرفية'} — يرجى المراجعة والاعتماد للعرض في السوق.`,
+        created_at: p.created_at,
+        targetTab: 'pending_products',
+      });
+    }
+  }
+  if (Array.isArray(pendingApps)) {
+    for (const a of pendingApps.slice(0, 10)) {
+      notifications.push({
+        id: `pending_app_${a.id}`,
+        type: 'workshop_application',
+        title: `طلب انضمام ورشة جديدة: ${a.brand_name || a.artist_name || 'ورشة'}`,
+        message: 'طلب تسجيل جديد بانتظار المراجعة والموافقة.',
+        created_at: a.created_at,
+        targetTab: 'applications',
+      });
+    }
+  }
+  if (Array.isArray(pendingAppeals)) {
+    for (const w of pendingAppeals.slice(0, 10)) {
+      notifications.push({
+        id: `pending_appeal_${w.id}`,
+        type: 'appeal',
+        title: `تظلم جديد من ${w.brand_name || w.artist_name || 'ورشة'}`,
+        message: 'يوجد طلب تظلم جديد بانتظار القرار الإداري.',
+        created_at: w.appeal_submitted_at || new Date().toISOString(),
+        targetTab: 'appeals',
+      });
+    }
+  }
+  if (Array.isArray(storedAlerts)) {
+    for (const s of storedAlerts) {
+      notifications.push({
+        id: String(s.id),
+        type: 'system_alert',
+        title: s.title || 'تنبيه إداري',
+        message: s.content || '',
+        created_at: s.created_at,
+      });
+    }
+  }
+
+  return jsonResponse({
+    notifications,
+    counts: {
+      pendingProducts: Array.isArray(pendingProducts) ? pendingProducts.length : 0,
+      pendingApplications: Array.isArray(pendingApps) ? pendingApps.length : 0,
+      pendingAppeals: Array.isArray(pendingAppeals) ? pendingAppeals.length : 0,
+    },
+  });
+}
+
+async function handleEdgeAdminDismissNotification(
+  request: Request,
+  env: CloudflareEnv,
+  notifId: string
+): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+  if (notifId && !notifId.startsWith('pending_')) {
+    await supabaseRestFetch(
+      env,
+      `admin_announcements?id=eq.${encodeURIComponent(notifId)}&recipient_type=eq.super_admin_alert`,
+      { method: 'DELETE', headers: { Prefer: 'return=minimal' } }
+    );
+  }
+  return jsonResponse({ success: true });
+}
+
+async function handleEdgeAdminAppeals(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
   const res = await supabaseRestFetch(
     env,
-    `marketplace_products?select=*${filterQuery}&order=created_at.desc&limit=300`
+    'workshops?select=id,brand_name,artist_name,email,phone,phone_number,status,suspension_reason,suspension_duration,suspended_until,appeal_status,appeal_message,rejection_reason,appeal_submitted_at,updated_at&appeal_status=in.(pending,under_review,rejected,approved)&order=updated_at.desc&limit=100'
   );
   const rows: any = res && res.ok ? await res.json().catch(() => []) : [];
-  return jsonResponse({ success: true, products: Array.isArray(rows) ? rows : [] });
+  return jsonResponse({ appeals: Array.isArray(rows) ? rows : [] });
+}
+
+async function handleEdgeAdminAnnouncements(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+  const res = await supabaseRestFetch(
+    env,
+    'admin_announcements?select=id,title,content,recipient_type,recipient_workshop_id,priority,created_at&recipient_type=neq.super_admin_alert&order=created_at.desc&limit=60'
+  );
+  const rows: any = res && res.ok ? await res.json().catch(() => []) : [];
+  return jsonResponse({ announcements: Array.isArray(rows) ? rows : [] });
+}
+
+async function handleEdgeAdminInbox(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+  const res = await supabaseRestFetch(
+    env,
+    'workshop_messages_receipts?select=id,announcement_id,workshop_id,reply_text,replied_at,admin_read_at,read_at&reply_text=not.is.null&order=replied_at.desc&limit=80'
+  );
+  const rows: any = res && res.ok ? await res.json().catch(() => []) : [];
+  const inbox = Array.isArray(rows) ? rows : [];
+  const unreadCount = inbox.filter((m: any) => !m.admin_read_at).length;
+  return jsonResponse({ inbox, unreadCount });
+}
+
+async function handleEdgeAdminInboxMarkRead(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+  const body: any = await request.json().catch(() => ({}));
+  const nowIso = new Date().toISOString();
+  if (body?.id) {
+    await supabaseRestFetch(
+      env,
+      `workshop_messages_receipts?id=eq.${encodeURIComponent(String(body.id))}`,
+      {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ admin_read_at: nowIso }),
+      }
+    );
+  } else {
+    await supabaseRestFetch(
+      env,
+      'workshop_messages_receipts?reply_text=not.is.null&admin_read_at=is.null',
+      {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ admin_read_at: nowIso }),
+      }
+    );
+  }
+  return jsonResponse({ success: true });
 }
 
 async function handleEdgeAdminMarketplaceReview(request: Request, env: CloudflareEnv): Promise<Response> {

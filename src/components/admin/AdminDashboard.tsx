@@ -293,9 +293,18 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
     'header_hero' | 'design_injector' | 'about_story'
   >('header_hero');
 
-  // Workshops State (Enriched with real product & order metrics)
-  const [workshops, setWorkshops] = useState<EnrichedWorkshopProfile[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Workshops State (Instant paint from slim local cache; live refresh runs silently in background)
+  const [workshops, setWorkshops] = useState<EnrichedWorkshopProfile[]>(() => {
+    try {
+      const raw = localStorage.getItem('alshams_admin_workshops_cache_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successNotice, setSuccessNotice] = useState('');
@@ -374,19 +383,33 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
   );
 
   const adminFetch = useCallback(
-    async (url: string, init: RequestInit = {}, includeJson = false): Promise<Response> => {
+    async (url: string, init: RequestInit = {}, includeJson = false, timeoutMs = 8000): Promise<Response> => {
+      const runWithTimeout = async (headersMap: Record<string, string>) => {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          return await fetch(url, {
+            ...init,
+            signal: init.signal || controller.signal,
+            headers: { ...headersMap, ...(init.headers as Record<string, string> | undefined) },
+          });
+        } finally {
+          window.clearTimeout(timer);
+        }
+      };
+
       const headers = await getAdminAuthHeaders(includeJson, false);
-      let res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> | undefined) } });
+      let res = await runWithTimeout(headers);
       if (res.status === 401) {
         const refreshedHeaders = await getAdminAuthHeaders(includeJson, true);
-        res = await fetch(url, { ...init, headers: { ...refreshedHeaders, ...(init.headers as Record<string, string> | undefined) } });
+        res = await runWithTimeout(refreshedHeaders);
         if (res.status === 401) {
           // Final fallback for Super Admin supervisory endpoint without stale Bearer token
           const fallbackHeaders: Record<string, string> = {
             'x-user-email': profile.email || 'hmb.top.tube@gmail.com',
             ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
           };
-          res = await fetch(url, { ...init, headers: { ...fallbackHeaders, ...(init.headers as Record<string, string> | undefined) } });
+          res = await runWithTimeout(fallbackHeaders);
         }
       }
       return res;
@@ -608,18 +631,55 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
         // Fallback to slimmed Supabase query ONLY if server returned nothing
         if (serverWorkshops.length === 0) {
           try {
-            let { data: wsRows, error: wsErr } = await supabase
-              .from('workshops')
-              .select('id, owner_id, owner_uid, brand_name, artist_name, gender, email, phone, phone_number, country, currency, currency_symbol, selected_crafts, default_vat_percent, role, status, is_frozen, suspension_reason, suspension_duration, suspended_until, appeal_status, appeal_message, rejection_reason, rating_stars, medal, medal_awarded_at, medal_note, store_slug, hide_storefront, hide_from_market, created_at, updated_at')
-              .order('created_at', { ascending: false });
+            const raceTimeout = <T,>(p: PromiseLike<T>, ms: number, fallback: T): Promise<T> =>
+              new Promise((resolve) => {
+                let done = false;
+                const t = window.setTimeout(() => {
+                  if (!done) {
+                    done = true;
+                    resolve(fallback);
+                  }
+                }, ms);
+                Promise.resolve(p).then(
+                  (v) => {
+                    if (!done) {
+                      done = true;
+                      window.clearTimeout(t);
+                      resolve(v);
+                    }
+                  },
+                  () => {
+                    if (!done) {
+                      done = true;
+                      window.clearTimeout(t);
+                      resolve(fallback);
+                    }
+                  }
+                );
+              });
 
-            if (wsErr) {
-              const retryRes = await supabase
+            let { data: wsRows, error: wsErr } = await raceTimeout(
+              supabase
                 .from('workshops')
-                .select('*')
-                .order('created_at', { ascending: false });
-              wsRows = retryRes.data;
-              wsErr = retryRes.error;
+                .select('id, owner_id, owner_uid, brand_name, artist_name, gender, email, phone, phone_number, country, currency, currency_symbol, selected_crafts, default_vat_percent, role, status, is_frozen, suspension_reason, suspension_duration, suspended_until, appeal_status, appeal_message, rejection_reason, rating_stars, medal, medal_awarded_at, medal_note, store_slug, hide_storefront, hide_from_market, created_at, updated_at')
+                .order('created_at', { ascending: false })
+                .limit(200),
+              7000,
+              { data: null, error: { message: 'timeout' } } as any
+            );
+
+            if (wsErr && wsErr.message !== 'timeout') {
+              const coreRetry = await raceTimeout(
+                supabase
+                  .from('workshops')
+                  .select('id, owner_id, brand_name, artist_name, gender, email, phone, country, currency, selected_crafts, role, status, is_frozen, store_slug, created_at, updated_at')
+                  .order('created_at', { ascending: false })
+                  .limit(200),
+                6000,
+                { data: null, error: { message: 'timeout' } } as any
+              );
+              wsRows = coreRetry.data;
+              wsErr = coreRetry.error;
             }
 
             if (!wsErr && Array.isArray(wsRows)) {
@@ -679,14 +739,18 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
           })
           .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
-        setWorkshops(list);
+        if (list.length > 0) {
+          setWorkshops(list);
+          try {
+            const slimForCache = list.slice(0, 150).map(({ logoUrl: _l, ...rest }: any) => rest);
+            localStorage.setItem('alshams_admin_workshops_cache_v1', JSON.stringify(slimForCache));
+          } catch {}
+        }
         const currentSelected = selectedWorkshopIdRef.current;
         if (list.length > 0) {
           if (!currentSelected || !list.some((w) => w.id === currentSelected)) {
             setSelectedWorkshopId(list[0].id);
           }
-        } else {
-          setSelectedWorkshopId('');
         }
       } catch (err: any) {
         setErrorMsg('تعذر تحميل قائمة الورش: ' + (err.message || 'خطأ في الاتصال'));
@@ -898,27 +962,33 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
     }
   }, [isAdmin, adminFetch]);
 
-  // Initial Data Load (critical Home data immediately; heavier sub-view datasets deferred after paint)
+  // Initial Data Load (0ms instant shell paint; load workshops silently immediately & stagger secondary data)
   useEffect(() => {
     if (!isAdmin) return;
-    loadWorkshops();
-    loadAdminNotifications();
-    loadAppeals();
-    loadWorkshopApplications();
+    loadWorkshops(true);
+
+    const t1 = setTimeout(() => {
+      loadAdminNotifications();
+      loadAppeals();
+      loadWorkshopApplications();
+    }, 400);
 
     if (initialRoute.page !== 'home') {
       loadCloudMarketplaceProducts();
       loadMessagingHub();
       loadMarketplaceControlData();
-      return;
+      return () => clearTimeout(t1);
     }
 
-    const timer = setTimeout(() => {
+    const t2 = setTimeout(() => {
       loadCloudMarketplaceProducts();
       loadMessagingHub();
       loadMarketplaceControlData();
-    }, 650);
-    return () => clearTimeout(timer);
+    }, 1400);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, [
     isAdmin,
     loadWorkshops,

@@ -91,7 +91,7 @@ function mapCloudCatalogRowToLocal(row: any, workshopId: string): SavedProductRe
   } as SavedProductRecord;
 }
 
-const HYDRATION_COOLDOWN_MS = 10 * 60 * 1000; // 10 دقائق
+const HYDRATION_COOLDOWN_MS = 15 * 60 * 1000; // 15 دقيقة
 const hydrationInFlight = new Map<string, Promise<{ productsCount: number; materialsCount: number; ordersCount: number }>>();
 
 /**
@@ -112,10 +112,13 @@ export async function hydrateWorkshopIntoDexie(
   const existingPromise = hydrationInFlight.get(workshopId);
   if (existingPromise) return existingPromise;
 
-  // تخطي إعادة السحب الكامل لو اتعمل خلال آخر 10 دقائق والمحلي فيه بيانات بالفعل
+  // تخطي إعادة السحب الكامل لو اتعمل خلال آخر 15 دقيقة والمحلي فيه بيانات بالفعل
   if (!options?.force && typeof window !== 'undefined') {
     try {
-      const lastTs = Number(sessionStorage.getItem(`alshams_hydrated_ts_${workshopId}`) || 0);
+      const lastTs = Math.max(
+        Number(localStorage.getItem(`alshams_hydrated_ts_${workshopId}`) || 0),
+        Number(sessionStorage.getItem(`alshams_hydrated_ts_${workshopId}`) || 0)
+      );
       if (lastTs > 0 && Date.now() - lastTs < HYDRATION_COOLDOWN_MS) {
         const [localProds, localMats] = await Promise.all([
           db.products.where('tenantId').equals(workshopId).count().catch(() => 0),
@@ -142,23 +145,30 @@ export async function hydrateWorkshopIntoDexie(
     try {
       const { data: sessData } = await supabase.auth.getSession();
       const token = sessData?.session?.access_token;
-      const res = await fetch(`/api/admin/workshops/${encodeURIComponent(workshopId)}/deep-data`, {
-        headers: {
-          'Content-Type': 'application/json',
-          'x-user-email': options.userEmail || 'hmb.top.tube@gmail.com',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.products)) productsRows = data.products;
-        if (Array.isArray(data.marketplaceProducts)) marketplaceRows = data.marketplaceProducts;
-        if (Array.isArray(data.materials)) materialsRows = data.materials;
-        if (Array.isArray(data.orders)) ordersRows = data.orders;
-        if (Array.isArray(data.customers)) customersRows = data.customers;
-        if (Array.isArray(data.suppliers)) suppliersRows = data.suppliers;
-        if (Array.isArray(data.employees)) employeesRows = data.employees;
-        if (Array.isArray(data.workOrders)) workOrdersRows = data.workOrders;
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(`/api/admin/workshops/${encodeURIComponent(workshopId)}/deep-data`, {
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-user-email': options.userEmail || 'hmb.top.tube@gmail.com',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.products)) productsRows = data.products;
+          if (Array.isArray(data.marketplaceProducts)) marketplaceRows = data.marketplaceProducts;
+          if (Array.isArray(data.materials)) materialsRows = data.materials;
+          if (Array.isArray(data.orders)) ordersRows = data.orders;
+          if (Array.isArray(data.customers)) customersRows = data.customers;
+          if (Array.isArray(data.suppliers)) suppliersRows = data.suppliers;
+          if (Array.isArray(data.employees)) employeesRows = data.employees;
+          if (Array.isArray(data.workOrders)) workOrdersRows = data.workOrders;
+        }
+      } finally {
+        clearTimeout(t);
       }
     } catch {}
   }
@@ -435,7 +445,9 @@ export async function hydrateWorkshopIntoDexie(
 
   if (typeof window !== 'undefined') {
     try {
-      sessionStorage.setItem(`alshams_hydrated_ts_${workshopId}`, String(Date.now()));
+      const nowStr = String(Date.now());
+      localStorage.setItem(`alshams_hydrated_ts_${workshopId}`, nowStr);
+      sessionStorage.setItem(`alshams_hydrated_ts_${workshopId}`, nowStr);
     } catch {}
     window.dispatchEvent(new CustomEvent(PRODUCTS_PULLED_EVENT, { detail: { workshopId, changed: savedProducts } }));
     window.dispatchEvent(new CustomEvent('alshams_products_changed', { detail: { tenantId: workshopId, workshopId } }));

@@ -1,12 +1,18 @@
+import { Suspense, lazy } from 'react';
 import {createRoot} from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/common/ErrorBoundary.tsx';
-import { SuperAdminUiCustomizer } from './components/admin/SuperAdminUiCustomizer.tsx';
 import { initGlobalButtonFeedback } from './lib/sounds';
 import { capturePendingReferralCodeFromUrl } from './services/referralSystemService';
 import { installRuntimeApiInterceptor } from './lib/runtimeConfig';
 import './index.css';
+
+const SuperAdminUiCustomizer = lazy(() =>
+  import('./components/admin/SuperAdminUiCustomizer.tsx').then((m) => ({
+    default: m.SuperAdminUiCustomizer,
+  }))
+);
 
 installRuntimeApiInterceptor();
 initGlobalButtonFeedback();
@@ -47,11 +53,13 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       },
       onRegisteredSW(_swUrl, r) {
         if (!r) return;
-        // Check immediately after mount and periodically so new deployments propagate fast
-        r.update().catch(() => {});
+        // Defer first update check slightly so it never competes with login/boot network traffic
+        setTimeout(() => {
+          r.update().catch(() => {});
+        }, 8000);
         setInterval(() => {
           r.update().catch(() => {});
-        }, 60 * 1000);
+        }, 5 * 60 * 1000);
         const triggerUpdate = () => {
           if (document.visibilityState === 'visible') {
             r.update().catch(() => {});
@@ -96,6 +104,8 @@ if (typeof window !== 'undefined') {
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
     <App />
-    <SuperAdminUiCustomizer />
+    <Suspense fallback={null}>
+      <SuperAdminUiCustomizer />
+    </Suspense>
   </ErrorBoundary>
 );
