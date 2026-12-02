@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import { SavedProductRecord, UserProfile } from '../types';
 import { enqueueOfflineMutation } from './offlineMutationQueue';
 import { matchesWorkshopSlug } from '../utils/slugify';
+import { maybeUploadDataUrlToStorage, maybeUploadGalleryToStorage } from '../services/mediaStorageService';
 
 import {
   ArtisanStoreConfig,
@@ -288,8 +289,18 @@ export async function publishProductToMarketplace(
   const primaryEgpStorePrice = toEgpAmount(rawStorePrice, sourceCurr);
   const primaryEgpRetailPrice = toEgpAmount(rawRetailPrice, sourceCurr);
 
+  const uploadedMainImg =
+    typeof product.imageUrl === 'string' && product.imageUrl.startsWith('data:image/')
+      ? (await maybeUploadDataUrlToStorage(product.imageUrl, 'products', product.id || 'mkt')) ||
+        product.imageUrl
+      : product.imageUrl;
+
+  const uploadedGalleryUrls = Array.isArray(product.galleryUrls)
+    ? await maybeUploadGalleryToStorage(product.galleryUrls.slice(0, 7), 'products', product.id || 'mkt')
+    : [];
+
   const artisanExt = {
-    gallery_urls: Array.isArray(product.galleryUrls) ? product.galleryUrls.slice(0, 7) : [],
+    gallery_urls: uploadedGalleryUrls,
     video_url: product.videoUrl?.trim() || '',
     size_variants: normalizedSizeVariants,
     source_currency: sourceCurr,
@@ -322,7 +333,7 @@ export async function publishProductToMarketplace(
     wholesale_price: toEgpAmount(Number(product.wholesalePrice || 0), sourceCurr),
     cost_price: toEgpAmount(Number(product.costPrice || 0), sourceCurr),
     current_stock: Number(product.currentStock ?? 1),
-    image_url: product.imageUrl || '/alshams_falcon_emblem.png',
+    image_url: uploadedMainImg || '/alshams_falcon_emblem.png',
     store_description: product.storeDescription || (product as any).marketingDescription || (product as any).notes || '',
     available_colors: Array.isArray(product.availableColors) ? product.availableColors : [],
     available_sizes:

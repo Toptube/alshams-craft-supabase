@@ -8868,6 +8868,171 @@ app.get('/api/og-image/member/:slug', async (req: Request, res: Response) => {
   }
 });
 
+// Super Admin: Batch migrate existing base64 data:image/* photos to Supabase Storage bucket (alshams-media)
+app.post('/api/admin/storage/migrate-existing', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.isSuperAdmin && !isSuperAdmin(req.userEmail)) {
+      return res.status(403).json({ ok: false, error: 'صلاحيات السوبر أدمن مطلوبة لتشغيل ترحيل الصور' });
+    }
+    const bucket = 'alshams-media';
+    const { error: bucketErr } = await supabaseAdminClient.storage.getBucket(bucket);
+    if (bucketErr) {
+      return res.status(400).json({
+        ok: false,
+        bucketReady: false,
+        error: 'لم يتم إنشاء حاوية الصور (alshams-media) في Supabase بعد — يرجى تشغيل كود SQL في Supabase SQL Editor أولاً.',
+      });
+    }
+
+    const maxUploads = Math.min(Math.max(Number(req.body?.batchSize || 12), 1), 25);
+    let migratedCount = 0;
+    let remainingEstimate = 0;
+
+    const uploadDataUri = async (dataUri: string, keyBase: string): Promise<string | null> => {
+      const m = String(dataUri || '').match(
+        /^data:(image\/(?:webp|jpeg|jpg|png|gif));base64,([A-Za-z0-9+/=\s]+)$/i
+      );
+      if (!m) return null;
+      const mime = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
+      const ext = mime === 'image/webp' ? 'webp' : mime === 'image/png' ? 'png' : mime === 'image/gif' ? 'gif' : 'jpg';
+      const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+      if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) return null;
+      const safePath = `${keyBase.replace(/[^a-zA-Z0-9/_-]+/g, '-')}.${ext}`;
+      const { error } = await supabaseAdminClient.storage.from(bucket).upload(safePath, buf, {
+        contentType: mime,
+        cacheControl: '31536000',
+        upsert: true,
+      });
+      if (error) return null;
+      const { data: pub } = supabaseAdminClient.storage.from(bucket).getPublicUrl(safePath);
+      return pub?.publicUrl || null;
+    };
+
+    const { data: wsRows } = await supabaseAdminClient.from('workshops').select('id,logo_url,logo_data').limit(300);
+    for (const ws of wsRows || []) {
+      const raw =
+        typeof ws.logo_data === 'string' && ws.logo_data.startsWith('data:image/')
+          ? ws.logo_data
+          : typeof ws.logo_url === 'string' && ws.logo_url.startsWith('data:image/')
+          ? ws.logo_url
+          : '';
+      if (!raw) continue;
+      if (migratedCount >= maxUploads) {
+        remainingEstimate++;
+        continue;
+      }
+      const pubUrl = await uploadDataUri(raw, `migrated/workshops/${ws.id}-logo`);
+      if (pubUrl) {
+        await supabaseAdminClient
+          .from('workshops')
+          .update({ logo_url: pubUrl, logo_data: null, updated_at: new Date().toISOString() })
+          .eq('id', ws.id);
+        migratedCount++;
+      }
+    }
+
+    const { data: mpRows } = await supabaseAdminClient
+      .from('member_profiles')
+      .select('member_id,personal_avatar,showcase_posts')
+      .limit(300);
+    for (const mp of mpRows || []) {
+      const hasAv = typeof mp.personal_avatar === 'string' && mp.personal_avatar.startsWith('data:image/');
+      const posts = Array.isArray(mp.showcase_posts) ? mp.showcase_posts : [];
+      const hasPost = posts.some((p: any) => typeof p?.imageUrl === 'string' && p.imageUrl.startsWith('data:image/'));
+      if (!hasAv && !hasPost) continue;
+      if (migratedCount >= maxUploads) {
+        remainingEstimate++;
+        continue;
+      }
+      const patch: Record<string, any> = {};
+      let changed = false;
+      if (hasAv && migratedCount < maxUploads) {
+        const pubUrl = await uploadDataUri(mp.personal_avatar, `migrated/avatars/${mp.member_id}-avatar`);
+        if (pubUrl) {
+          patch.personal_avatar = pubUrl;
+          migratedCount++;
+          changed = true;
+        }
+      }
+      if (hasPost) {
+        const nextPosts = [...posts];
+        for (let i = 0; i < nextPosts.length; i++) {
+          if (typeof nextPosts[i]?.imageUrl === 'string' && nextPosts[i].imageUrl.startsWith('data:image/')) {
+            if (migratedCount >= maxUploads) {
+              remainingEstimate++;
+              break;
+            }
+            const pubUrl = await uploadDataUri(nextPosts[i].imageUrl, `migrated/showcase/${mp.member_id}-${nextPosts[i].id || i}`);
+            if (pubUrl) {
+              nextPosts[i] = { ...nextPosts[i], imageUrl: pubUrl };
+              migratedCount++;
+              changed = true;
+            }
+          }
+        }
+        if (changed) patch.showcase_posts = nextPosts;
+      }
+      if (changed) {
+        patch.updated_at = new Date().toISOString();
+        await supabaseAdminClient.from('member_profiles').update(patch).eq('member_id', mp.member_id);
+      }
+    }
+
+    const { data: mktRows } = await supabaseAdminClient
+      .from('marketplace_products')
+      .select('id,image_url,dimensions')
+      .limit(300);
+    for (const row of mktRows || []) {
+      const hasMain = typeof row.image_url === 'string' && row.image_url.startsWith('data:image/');
+      if (!hasMain) continue;
+      if (migratedCount >= maxUploads) {
+        remainingEstimate++;
+        continue;
+      }
+      const pubUrl = await uploadDataUri(row.image_url, `migrated/marketplace/${row.id}-main`);
+      if (pubUrl) {
+        await supabaseAdminClient
+          .from('marketplace_products')
+          .update({ image_url: pubUrl, updated_at: new Date().toISOString() })
+          .eq('id', row.id);
+        migratedCount++;
+      }
+    }
+
+    const { data: prodRows } = await supabaseAdminClient
+      .from('products')
+      .select('id,image_url,local_record')
+      .limit(300);
+    for (const row of prodRows || []) {
+      const lr = row.local_record && typeof row.local_record === 'object' ? row.local_record : null;
+      const raw =
+        typeof row.image_url === 'string' && row.image_url.startsWith('data:image/')
+          ? row.image_url
+          : typeof lr?.imageUrl === 'string' && lr.imageUrl.startsWith('data:image/')
+          ? lr.imageUrl
+          : '';
+      if (!raw) continue;
+      if (migratedCount >= maxUploads) {
+        remainingEstimate++;
+        continue;
+      }
+      const pubUrl = await uploadDataUri(raw, `migrated/products/${row.id}-main`);
+      if (pubUrl) {
+        const nextLr = lr ? { ...lr, imageUrl: pubUrl } : lr;
+        await supabaseAdminClient
+          .from('products')
+          .update({ image_url: pubUrl, ...(nextLr ? { local_record: nextLr } : {}), updated_at: new Date().toISOString() })
+          .eq('id', row.id);
+        migratedCount++;
+      }
+    }
+
+    return res.json({ ok: true, bucketReady: true, migratedCount, remainingEstimate });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'تعذر ترحيل الصور' });
+  }
+});
+
 // Public API for dedicated shareable Product Landing Page
 app.get('/api/public/product/:id', async (req: Request, res: Response) => {
   try {

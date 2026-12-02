@@ -15,6 +15,7 @@ import {
   Store,
   Truck,
   Users,
+  X,
 } from 'lucide-react';
 import {
   AlShamsBrandIcon,
@@ -27,10 +28,12 @@ import { ShamousaFunnelContext, ShamousaLandingWidget } from './ShamousaLandingW
 import { EmbeddedSocialMediaCard } from '../common/EmbeddedSocialMediaCard';
 import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
 import {
+  AboutCustomSection,
   AboutEmbeddedVideoItem,
   AboutPageCmsConfig,
   DEFAULT_ABOUT_PAGE_CMS,
   getStoredLandingCmsConfig,
+  resolveAboutSectionOrder,
 } from '../../types/landingCms';
 import { syncPlatformSettingsFromCloud } from '../../services/marketplaceCartService';
 import { ensureThemeFontsLoaded } from '../../lib/themeFonts';
@@ -97,6 +100,46 @@ const SectionVideosSlot: React.FC<{
           url={vid.url}
           compact={true}
         />
+      ))}
+    </div>
+  );
+};
+
+/** Responsive multi-photo gallery slot with click-to-zoom lightbox */
+const SectionPhotoGallery: React.FC<{
+  urls?: string[];
+  onZoom: (url: string) => void;
+  darkSection?: boolean;
+}> = ({ urls, onZoom, darkSection = false }) => {
+  const clean = (urls || []).filter((u) => typeof u === 'string' && u.trim().length > 0);
+  if (clean.length === 0) return null;
+  const colsClass =
+    clean.length === 1
+      ? 'grid-cols-1 max-w-2xl'
+      : clean.length === 2
+      ? 'grid-cols-1 sm:grid-cols-2'
+      : 'grid-cols-2 md:grid-cols-3';
+  return (
+    <div className={`grid ${colsClass} gap-3.5 my-4`}>
+      {clean.map((url, idx) => (
+        <button
+          key={`${url.slice(0, 32)}_${idx}`}
+          type="button"
+          onClick={() => onZoom(url)}
+          className={`group rounded-2xl overflow-hidden border transition cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
+            darkSection
+              ? 'border-[#F3EBD9]/25 bg-[#101E3A]'
+              : 'border-[#DFD2BA] dark:border-[#243963] bg-white dark:bg-[#0F1B33]'
+          }`}
+        >
+          <img
+            src={url}
+            alt={`صورة من حكاية الشمساوية ${idx + 1}`}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            className="w-full aspect-[4/3] object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+        </button>
       ))}
     </div>
   );
@@ -201,6 +244,25 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
     vision: aboutCfg.vision.defaultOpen !== false,
   });
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  const visibleSectionIds = useMemo(() => {
+    const hidden = new Set(aboutCfg.hiddenSectionIds || []);
+    return resolveAboutSectionOrder(aboutCfg).filter((id) => !hidden.has(id));
+  }, [aboutCfg]);
+
+  const customSectionsMap = useMemo(() => {
+    const map = new Map<string, AboutCustomSection>();
+    for (const sec of aboutCfg.customSections || []) {
+      if (sec?.id) map.set(sec.id, sec);
+    }
+    return map;
+  }, [aboutCfg.customSections]);
+
+  const isChapterOpen = (id: string, defaultOpen = true): boolean => {
+    if (id in openChapters) return Boolean(openChapters[id]);
+    return defaultOpen !== false;
+  };
 
   const refCode = useMemo(() => captureReferralCodeFromCurrentUrl(), []);
   const referrerName = useMemo(() => captureReferrerNameFromCurrentUrl(), []);
@@ -246,8 +308,11 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
     });
   }, [aboutCfg.og.title, refCode]);
 
-  const toggleChapter = (id: string) => {
-    setOpenChapters((prev) => ({ ...prev, [id]: !prev[id] }));
+  const toggleChapter = (id: string, defaultOpen = true) => {
+    setOpenChapters((prev) => ({
+      ...prev,
+      [id]: !(id in prev ? prev[id] : defaultOpen !== false),
+    }));
   };
 
   const handleCopyAboutLink = async () => {
@@ -441,84 +506,191 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
     );
   };
 
-  return (
-    <div
-      dir="rtl"
-      style={{ fontFamily: activeBodyFont, backgroundColor: pageBgHex, color: bodyColor }}
-      className="min-h-screen w-full max-w-full overflow-x-clip transition-colors duration-300"
-    >
-      {/* Unified Top Navigation Bar */}
-      <SharedLandingTopBar
-        theme={theme}
-        isEn={false}
-        mode="funnel"
-        activeNavKey="about"
-        onGoHome={onGoHome}
-        onOpenAbout={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-        onOpenLogin={onOpenLogin}
-        onOpenRegister={handleJoinFamilyTracked}
-        onOpenRegisterSupplier={onJoinSupplier}
-        onOpenMarketplace={onOpenMarket}
-        onOpenSuppliersMarket={onOpenSuppliersMarket}
-        onOpenFreeCalculator={onOpenFreeCalculator}
-        onToggleTheme={onToggleTheme}
-      />
+  const handleCustomCtaClick = (sec: AboutCustomSection) => {
+    switch (sec.ctaAction) {
+      case 'join_supplier':
+        onJoinSupplier();
+        return;
+      case 'open_market':
+        onOpenMarket();
+        return;
+      case 'open_suppliers_market':
+        onOpenSuppliersMarket();
+        return;
+      case 'open_calculator':
+        onOpenFreeCalculator();
+        return;
+      case 'custom_url':
+        if (sec.ctaUrl && sec.ctaUrl.trim()) {
+          window.location.href = sec.ctaUrl.trim();
+        }
+        return;
+      case 'join_family':
+      default:
+        handleJoinFamilyTracked();
+    }
+  };
 
-      {/* Only show a quiet 1-line invite strip if an actual member referral (?ref= / ?by=) brought the visitor */}
-      {hasRealMemberReferral && (
-        <div className="bg-[#0B152B] text-[#FAF6EE] border-b border-[#EA580C]/40">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-center gap-2 text-center">
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: accentColor }} />
-            <p className="text-xs sm:text-sm font-black">{inviteBanner.headlineText}</p>
-          </div>
+  const renderCustomSection = (sec: AboutCustomSection): React.ReactNode => {
+    const darkSec = sec.themeStyle === 'dark';
+    const warmSec = sec.themeStyle === 'warm';
+    const sectionBgClass = darkSec
+      ? 'bg-[#0B152B] text-[#FAF6EE] border-b border-[#1B2C4D]'
+      : warmSec
+      ? `border-b ${warmBandClass}`
+      : 'border-b border-[#E2D4BA] dark:border-[#1B2C4D]';
+    const open = isChapterOpen(sec.id, sec.defaultOpen);
+    const hasMainImg = Boolean(sec.imageUrl && sec.imageUrl.trim());
+    const layout = sec.layoutStyle || 'split_right';
+    const textColClass = hasMainImg && layout !== 'centered' ? 'lg:col-span-7' : 'lg:col-span-12';
+    const imgColClass = 'lg:col-span-5';
+
+    return (
+      <section className={`relative overflow-hidden py-10 sm:py-14 ${sectionBgClass}`}>
+        {renderTranslucentBg(sec.bgImageUrl, darkSec)}
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <CollapsibleChapterHeader
+            eyebrow={sec.eyebrow}
+            title={sec.headline}
+            titleHighlight={sec.headlineHighlight}
+            isOpen={open}
+            onToggle={() => toggleChapter(sec.id, sec.defaultOpen)}
+            darkSection={darkSec}
+            isDarkMode={isDarkMode}
+            headingFont={activeHeadingFont}
+            headingWeight={headingWeight}
+            headlineColor={navyColor}
+            accentColor={darkSec ? '#F97316' : accentColor}
+          />
+
+          <AnimatePresence initial={false}>
+            {open && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                className="overflow-hidden"
+              >
+                <div className="space-y-6 pt-1">
+                  <SectionVideosSlot videos={sec.videos} position="above" />
+
+                  <div
+                    className={`grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center ${
+                      layout === 'centered' ? 'max-w-4xl mx-auto' : ''
+                    }`}
+                  >
+                    {hasMainImg && (
+                      <div
+                        className={`${
+                          layout === 'centered'
+                            ? 'lg:col-span-12'
+                            : layout === 'split_left'
+                            ? `${imgColClass} order-1`
+                            : `${imgColClass} order-2`
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setLightboxUrl(sec.imageUrl!)}
+                          className="w-full rounded-2xl overflow-hidden border border-[#DFD2BA] dark:border-[#243963] shadow-xl bg-[#0B152B] block cursor-zoom-in"
+                        >
+                          <img
+                            src={sec.imageUrl}
+                            alt={sec.headline}
+                            referrerPolicy="no-referrer"
+                            loading="lazy"
+                            className="w-full aspect-[16/10] object-cover"
+                          />
+                        </button>
+                      </div>
+                    )}
+
+                    <div
+                      className={`${
+                        layout === 'centered'
+                          ? 'lg:col-span-12 space-y-4'
+                          : layout === 'split_left'
+                          ? `${textColClass} order-2 space-y-4`
+                          : `${textColClass} order-1 space-y-4`
+                      }`}
+                    >
+                      {sec.subheadline && (
+                        <p
+                          className="text-sm sm:text-base font-extrabold leading-relaxed"
+                          style={{ color: darkSec ? '#FAF6EE' : navyColor }}
+                        >
+                          {sec.subheadline}
+                        </p>
+                      )}
+
+                      {(sec.bodyParagraphs || []).length > 0 && (
+                        <div
+                          className="space-y-3 text-sm sm:text-[15px] font-semibold leading-7"
+                          style={{ color: darkSec ? '#F1F5F9' : bodyColor }}
+                        >
+                          {sec.bodyParagraphs.map((para, idx) => (
+                            <p key={idx}>{para}</p>
+                          ))}
+                        </div>
+                      )}
+
+                      {(sec.bulletPoints || []).length > 0 && (
+                        <ul className="space-y-2">
+                          {(sec.bulletPoints || []).map((pt, idx) => (
+                            <li
+                              key={idx}
+                              className={`rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm font-bold flex items-start gap-2.5 ${
+                                darkSec
+                                  ? 'bg-[#101E3A]/92 border-[#F3EBD9]/20 text-[#F1F5F9]'
+                                  : surfaceCardClass
+                              }`}
+                            >
+                              <span
+                                className="mt-1.5 w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: darkSec ? '#F97316' : accentColor }}
+                              />
+                              <span>{pt}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {sec.ctaLabel && sec.ctaLabel.trim().length > 0 && (
+                        <div className="pt-1">
+                          <InlineStoryCta
+                            label={sec.ctaLabel}
+                            onClick={() => handleCustomCtaClick(sec)}
+                            accentColor={accentColor}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <SectionPhotoGallery
+                    urls={sec.galleryUrls}
+                    onZoom={setLightboxUrl}
+                    darkSection={darkSec}
+                  />
+
+                  <SectionVideosSlot videos={sec.videos} position="below" />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-      )}
+      </section>
+    );
+  };
 
-      <main className="w-full">
-        {/* ================================================================= */}
-        {/* القسم الأول: بداية حكاية الشمساوية (بدون «من نحن» وبدون مهرجان)    */}
-        {/* ================================================================= */}
+  const renderSectionById = (sectionId: string): React.ReactNode => {
+    switch (sectionId) {
+      case 'hero':
+        return (
         <section className="relative overflow-hidden border-b border-[#E2D4BA] dark:border-[#1B2C4D]">
           {renderTranslucentBg(aboutCfg.hero.bgImageUrl)}
           <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-12 sm:pt-10 sm:pb-14">
-            {/* السطر الأول مباشرة: حكاية الشمساوية + أيقونة النسخ وأيقونة المشاركة بجانبها مباشرة */}
-            <div className="flex items-center justify-between gap-3 pb-6 mb-6 border-b border-[#0B152B]/12 dark:border-[#F3EBD9]/15">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <AlShamsBrandIcon size="xs" isDark={isDarkMode} />
-                <span
-                  style={{ fontFamily: activeHeadingFont, color: navyColor }}
-                  className="text-base sm:text-xl font-black tracking-tight truncate"
-                >
-                  {aboutCfg.pageHeaderTitle || 'حكاية الشمساوية'}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleCopyAboutLink}
-                  title={copiedUrl ? 'تم النسخ' : 'نسخ الرابط'}
-                  aria-label="نسخ الرابط"
-                  className={`w-9 h-9 rounded-xl border flex items-center justify-center transition cursor-pointer ${
-                    copiedUrl
-                      ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'bg-white/90 dark:bg-[#101E3A] border-[#D8CBB3] dark:border-[#243963] text-[#0B152B] dark:text-[#FAF6EE] hover:border-[#EA580C]'
-                  }`}
-                >
-                  {copiedUrl ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleShareAboutLink}
-                  title="مشاركة الحكاية"
-                  aria-label="مشاركة الحكاية"
-                  className="w-9 h-9 rounded-xl border bg-white/90 dark:bg-[#101E3A] border-[#D8CBB3] dark:border-[#243963] text-[#0B152B] dark:text-[#FAF6EE] hover:border-[#EA580C] flex items-center justify-center transition cursor-pointer"
-                >
-                  <Share2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
             <SectionVideosSlot videos={aboutCfg.hero.videos} position="above" />
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
@@ -593,13 +765,14 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
               </motion.div>
             </div>
 
+            <SectionPhotoGallery urls={aboutCfg.hero.galleryUrls} onZoom={setLightboxUrl} />
             <SectionVideosSlot videos={aboutCfg.hero.videos} position="below" />
           </div>
         </section>
+        );
 
-        {/* ================================================================= */}
-        {/* القسم الثاني: البداية – الشمس كرافت (يقفل ويفتح بالكامل بالسهم)   */}
-        {/* ================================================================= */}
+      case 'origin':
+        return (
         <section
           id="shams-craft-origin"
           className={`relative overflow-hidden py-10 sm:py-14 border-b ${warmBandClass}`}
@@ -698,6 +871,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
                       </div>
                     </div>
 
+                    <SectionPhotoGallery urls={aboutCfg.origin.galleryUrls} onZoom={setLightboxUrl} />
                     <SectionVideosSlot videos={aboutCfg.origin.videos} position="below" />
                   </div>
                 </motion.div>
@@ -705,11 +879,10 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
             </AnimatePresence>
           </div>
         </section>
+        );
 
-        {/* ================================================================= */}
-        {/* القسم الثالث: من هو حسام بسيوني؟                                   */}
-        {/* (الصورة الفردية تفضل ظاهرة دايماً حتى لو الكلام اتقفل بالسهم!)     */}
-        {/* ================================================================= */}
+      case 'founder':
+        return (
         <section className="relative overflow-hidden py-10 sm:py-14 border-b border-[#E2D4BA] dark:border-[#1B2C4D]">
           {renderTranslucentBg(aboutCfg.founder.bgImageUrl)}
           <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
@@ -825,6 +998,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
                       </div>
                     </blockquote>
 
+                    <SectionPhotoGallery urls={aboutCfg.founder.galleryUrls} onZoom={setLightboxUrl} />
                     <SectionVideosSlot videos={aboutCfg.founder.videos} position="below" />
                   </motion.div>
                 )}
@@ -832,10 +1006,10 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
             </div>
           </div>
         </section>
+        );
 
-        {/* ================================================================= */}
-        {/* القسم الرابع: تايجوس (Tygos) – التكنولوجيا لخدمة الرؤية          */}
-        {/* ================================================================= */}
+      case 'tygos':
+        return (
         <section className={`relative overflow-hidden py-10 sm:py-14 border-b ${warmBandClass}`}>
           {renderTranslucentBg(aboutCfg.tygos.bgImageUrl)}
           <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
@@ -938,6 +1112,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
                       </div>
                     </div>
 
+                    <SectionPhotoGallery urls={aboutCfg.tygos.galleryUrls} onZoom={setLightboxUrl} />
                     <SectionVideosSlot videos={aboutCfg.tygos.videos} position="below" />
                   </div>
                 </motion.div>
@@ -945,10 +1120,10 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
             </AnimatePresence>
           </div>
         </section>
+        );
 
-        {/* ================================================================= */}
-        {/* القسم الخامس: عيلة الشمساوية (الصورة الجماعية مع اللافتة)         */}
-        {/* ================================================================= */}
+      case 'familyHeart':
+        return (
         <section className="relative py-12 sm:py-16 bg-[#0B152B] text-[#FAF6EE] overflow-hidden">
           {renderTranslucentBg(aboutCfg.familyHeart.bgImageUrl, true)}
           <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7">
@@ -1027,6 +1202,11 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
                       />
                     </div>
 
+                    <SectionPhotoGallery
+                      urls={aboutCfg.familyHeart.galleryUrls}
+                      onZoom={setLightboxUrl}
+                      darkSection={true}
+                    />
                     <SectionVideosSlot videos={aboutCfg.familyHeart.videos} position="below" />
                   </div>
                 </motion.div>
@@ -1034,10 +1214,10 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
             </AnimatePresence>
           </div>
         </section>
+        );
 
-        {/* ================================================================= */}
-        {/* القسم السادس: عيلتنا بتكبر بإيه؟ (وحدات المنظومة الحقيقية)        */}
-        {/* ================================================================= */}
+      case 'ecosystem':
+        return (
         <section className="relative overflow-hidden py-10 sm:py-14 border-b border-[#E2D4BA] dark:border-[#1B2C4D]">
           {renderTranslucentBg(aboutCfg.ecosystem.bgImageUrl)}
           <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
@@ -1136,6 +1316,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
                       />
                     </div>
 
+                    <SectionPhotoGallery urls={aboutCfg.ecosystem.galleryUrls} onZoom={setLightboxUrl} />
                     <SectionVideosSlot videos={aboutCfg.ecosystem.videos} position="below" />
                   </div>
                 </motion.div>
@@ -1143,10 +1324,10 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
             </AnimatePresence>
           </div>
         </section>
+        );
 
-        {/* ================================================================= */}
-        {/* القسم السابع: رؤيتنا للمستقبل                                     */}
-        {/* ================================================================= */}
+      case 'vision':
+        return (
         <section className={`relative overflow-hidden py-10 sm:py-14 border-b ${warmBandClass}`}>
           {renderTranslucentBg(aboutCfg.vision.bgImageUrl)}
           <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
@@ -1218,6 +1399,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
                       </div>
                     </div>
 
+                    <SectionPhotoGallery urls={aboutCfg.vision.galleryUrls} onZoom={setLightboxUrl} />
                     <SectionVideosSlot videos={aboutCfg.vision.videos} position="below" />
                   </div>
                 </motion.div>
@@ -1225,10 +1407,10 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
             </AnimatePresence>
           </div>
         </section>
+        );
 
-        {/* ================================================================= */}
-        {/* القسم الثامن: الدعوة الختامية الهادئة للانضمام للعيلة             */}
-        {/* ================================================================= */}
+      case 'finalInvitation':
+        return (
         <section className="py-12 sm:py-16">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="rounded-3xl bg-[#0B152B] text-[#FAF6EE] border border-[#EA580C]/45 px-6 py-9 sm:px-10 sm:py-12 text-center space-y-5 shadow-xl">
@@ -1289,11 +1471,126 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
                 </button>
               </div>
 
+              <SectionPhotoGallery
+                urls={aboutCfg.finalInvitation.galleryUrls}
+                onZoom={setLightboxUrl}
+                darkSection={true}
+              />
               <SectionVideosSlot videos={aboutCfg.finalInvitation.videos} position="below" />
             </div>
           </div>
         </section>
+        );
+
+      default: {
+        const customSec = customSectionsMap.get(sectionId);
+        return customSec ? renderCustomSection(customSec) : null;
+      }
+    }
+  };
+
+  return (
+    <div
+      dir="rtl"
+      style={{ fontFamily: activeBodyFont, backgroundColor: pageBgHex, color: bodyColor }}
+      className="min-h-screen w-full max-w-full overflow-x-clip transition-colors duration-300"
+    >
+      {/* Unified Top Navigation Bar */}
+      <SharedLandingTopBar
+        theme={theme}
+        isEn={false}
+        mode="funnel"
+        activeNavKey="about"
+        onGoHome={onGoHome}
+        onOpenAbout={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        onOpenLogin={onOpenLogin}
+        onOpenRegister={handleJoinFamilyTracked}
+        onOpenRegisterSupplier={onJoinSupplier}
+        onOpenMarketplace={onOpenMarket}
+        onOpenSuppliersMarket={onOpenSuppliersMarket}
+        onOpenFreeCalculator={onOpenFreeCalculator}
+        onToggleTheme={onToggleTheme}
+      />
+
+      {/* Only show a quiet 1-line invite strip if an actual member referral (?ref= / ?by=) brought the visitor */}
+      {hasRealMemberReferral && (
+        <div className="bg-[#0B152B] text-[#FAF6EE] border-b border-[#EA580C]/40">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-center gap-2 text-center">
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: accentColor }} />
+            <p className="text-xs sm:text-sm font-black">{inviteBanner.headlineText}</p>
+          </div>
+        </div>
+      )}
+
+      <main className="w-full">
+        {/* السطر الأول الثابت دائماً مهما تغيّر ترتيب المجموعات: حكاية الشمساوية + نسخ ومشاركة */}
+        <div className="border-b border-[#0B152B]/12 dark:border-[#F3EBD9]/15">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AlShamsBrandIcon size="xs" isDark={isDarkMode} />
+              <span
+                style={{ fontFamily: activeHeadingFont, color: navyColor }}
+                className="text-base sm:text-xl font-black tracking-tight truncate"
+              >
+                {aboutCfg.pageHeaderTitle || 'حكاية الشمساوية'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyAboutLink}
+                title={copiedUrl ? 'تم النسخ' : 'نسخ الرابط'}
+                aria-label="نسخ الرابط"
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                  copiedUrl
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white/90 dark:bg-[#101E3A] border-[#D8CBB3] dark:border-[#243963] text-[#0B152B] dark:text-[#FAF6EE] hover:border-[#EA580C]'
+                }`}
+              >
+                {copiedUrl ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleShareAboutLink}
+                title="مشاركة الحكاية"
+                aria-label="مشاركة الحكاية"
+                className="w-9 h-9 rounded-xl border bg-white/90 dark:bg-[#101E3A] border-[#D8CBB3] dark:border-[#243963] text-[#0B152B] dark:text-[#FAF6EE] hover:border-[#EA580C] flex items-center justify-center transition cursor-pointer"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {visibleSectionIds.map((sectionId) => (
+          <React.Fragment key={sectionId}>{renderSectionById(sectionId)}</React.Fragment>
+        ))}
       </main>
+
+      {/* Photo Lightbox Modal */}
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            aria-label="إغلاق الصورة"
+            className="absolute top-4 left-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="معاينة الصورة"
+            referrerPolicy="no-referrer"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"
+          />
+        </div>
+      )}
 
       {/* Context-aware Floating Shamousa Widget */}
       <ShamousaLandingWidget

@@ -730,12 +730,15 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
       {activeTab === 'about_story' && (
         <AdminAboutCmsEditor
           config={cms.aboutPageConfig || DEFAULT_ABOUT_PAGE_CMS}
-          onChange={(updater) =>
+          saving={saving}
+          onSaveToCloud={() => handlePersist(cms, true)}
+          onChange={(updater) => {
+            hasDirtyChangesRef.current = true;
             setCms((prev) => ({
               ...prev,
               aboutPageConfig: updater(prev.aboutPageConfig || DEFAULT_ABOUT_PAGE_CMS),
-            }))
-          }
+            }));
+          }}
         />
       )}
 

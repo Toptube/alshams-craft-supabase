@@ -19,6 +19,7 @@ import {
 } from '../types/artisanGrowth';
 import { UserProfile } from '../types';
 import { markOnboardingStepManualDone } from '../services/onboardingJourneyService';
+import { maybeUploadDataUrlToStorage } from '../services/mediaStorageService';
 
 export function resolveAudienceRoleFromUser(profile?: UserProfile | null): AudienceRole {
   if (!profile) return 'customers';
@@ -179,10 +180,25 @@ export async function saveMemberPersonalProfile(payload: {
   error?: string;
 }> {
   try {
+    const nextPayload = { ...payload };
+    if (typeof nextPayload.personalAvatar === 'string' && nextPayload.personalAvatar.startsWith('data:image/')) {
+      nextPayload.personalAvatar = await maybeUploadDataUrlToStorage(
+        nextPayload.personalAvatar,
+        'avatars',
+        'avatar'
+      );
+    }
+    if (typeof nextPayload.brandLogoEn === 'string' && nextPayload.brandLogoEn.startsWith('data:image/')) {
+      nextPayload.brandLogoEn = await maybeUploadDataUrlToStorage(
+        nextPayload.brandLogoEn,
+        'logos',
+        'logo-en'
+      );
+    }
     const res = await authedFetch('/api/member-profile', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(nextPayload),
     });
     const json = await res.json().catch(() => ({}));
     if (res.ok && json?.success && json?.profile) {
@@ -239,10 +255,14 @@ export async function addMemberShowcasePost(payload: {
   error?: string;
 }> {
   try {
+    const uploadedImg =
+      typeof payload.imageUrl === 'string' && payload.imageUrl.startsWith('data:image/')
+        ? (await maybeUploadDataUrlToStorage(payload.imageUrl, 'showcase', 'post')) || payload.imageUrl
+        : payload.imageUrl;
     const res = await authedFetch('/api/member-profile/showcase', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, imageUrl: uploadedImg }),
     });
     const json = await res.json().catch(() => ({}));
     if (res.ok && json?.success) {

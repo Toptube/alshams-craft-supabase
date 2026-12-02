@@ -35,6 +35,9 @@ import {
   Crown,
   HelpCircle,
   Coins,
+  Bell,
+  Loader2,
+  HandHeart,
 } from 'lucide-react';
 import {
   AdminPageId,
@@ -44,6 +47,8 @@ import {
   formatWhatsAppPhone,
 } from './adminTypes';
 import { playSuccessSound } from '../../lib/sounds';
+import { authedFetch } from '../../lib/apiClient';
+import { sendServerTestPush, subscribeToWebPush } from '../../lib/pushNotifications';
 
 interface AdminHomeViewProps {
   workshops: EnrichedWorkshopProfile[];
@@ -65,6 +70,7 @@ interface AdminHomeViewProps {
     field: 'hideStorefront' | 'hideFromMarket'
   ) => void;
   onOpenLandingDesignInjector?: () => void;
+  onOpenAboutCmsEditor?: () => void;
   onOpenThemeStoreGovernance?: () => void;
   onSyncUnifiedMaterialsToDb?: () => void;
   syncingMaterialsToDb?: boolean;
@@ -87,12 +93,97 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
   onOpenAudit,
   onToggleWorkshopVisibility,
   onOpenLandingDesignInjector,
+  onOpenAboutCmsEditor,
   onOpenThemeStoreGovernance,
   onSyncUnifiedMaterialsToDb,
   syncingMaterialsToDb = false,
 }) => {
   const [quickSearch, setQuickSearch] = useState('');
   const [showManageMenu, setShowManageMenu] = useState(false);
+  const [migratingMedia, setMigratingMedia] = useState(false);
+  const [migrationNote, setMigrationNote] = useState<string | null>(null);
+  const [testingPush, setTestingPush] = useState(false);
+  const [pushTestNote, setPushTestNote] = useState<string | null>(null);
+
+  const handleRunStorageMigration = async () => {
+    if (migratingMedia) return;
+    setMigratingMedia(true);
+    setMigrationNote('جاري فحص وترحيل الصور الحالية إلى Supabase Storage...');
+    let totalMoved = 0;
+    try {
+      for (let round = 0; round < 30; round++) {
+        const res = await authedFetch('/api/admin/storage/migrate-existing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ batchSize: 12 }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+          setMigrationNote(data?.error || 'تعذر تشغيل الترحيل — تأكد من تشغيل كود SQL في Supabase أولاً.');
+          return;
+        }
+        const movedNow = Number(data.migratedCount || 0);
+        totalMoved += movedNow;
+        const remaining = Number(data.remainingEstimate || 0);
+        if (movedNow === 0 || remaining === 0) {
+          playSuccessSound();
+          setMigrationNote(
+            totalMoved > 0
+              ? `تم ترحيل ${totalMoved} صورة بنجاح إلى Supabase Storage (alshams-media) وأصبحت قاعدة البيانات خفيفة بالكامل.`
+              : 'كل الصور الحالية موجودة بالفعل على Supabase Storage ولا توجد صور قديمة تحتاج ترحيل.'
+          );
+          return;
+        }
+        setMigrationNote(`تم ترحيل ${totalMoved} صورة حتى الآن... جاري استكمال الباقي (${remaining} متبقي).`);
+      }
+      setMigrationNote(`تم ترحيل ${totalMoved} صورة — يمكنك الضغط مرة أخرى لاستكمال باقي الدفعات.`);
+    } catch {
+      setMigrationNote('حدث خطأ اتصال أثناء الترحيل، يرجى المحاولة مرة أخرى.');
+    } finally {
+      setMigratingMedia(false);
+    }
+  };
+
+  const handleVerifyMobileOrderPush = async () => {
+    if (testingPush) return;
+    setTestingPush(true);
+    setPushTestNote(null);
+    try {
+      const isIos =
+        typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+      const isStandalone =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true);
+
+      if (isIos && !isStandalone) {
+        setPushTestNote(
+          'على الآيفون: افتح المنظومة من سفاري واضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية»، وافتحها من الأيقونة لتصلك الإشعارات الفورية.'
+        );
+        return;
+      }
+
+      if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          setPushTestNote('يرجى السماح بالإشعارات من إعدادات المتصفح أولاً لتصلك تنبيهات الأوردرات.');
+          return;
+        }
+      }
+
+      await subscribeToWebPush({ isSuperAdmin: true });
+      const sent = await sendServerTestPush({ isSuperAdmin: true });
+      if (sent) {
+        playSuccessSound();
+        setPushTestNote('تم إرسال إشعار أوردر تجريبي فعلي لجهازك الآن — جرب قفل الشاشة وتأكد من وصول الصوت والاهتزاز.');
+      } else {
+        setPushTestNote('تعذر إرسال الإشعار التجريبي — تأكد من تثبيت التطبيق والسماح بالإشعارات على هذا الجهاز.');
+      }
+    } catch {
+      setPushTestNote('تعذر فحص الإشعارات حالياً، يرجى المحاولة مرة أخرى.');
+    } finally {
+      setTestingPush(false);
+    }
+  };
 
   const matchingWorkshops = useMemo(() => {
     const q = quickSearch.trim().toLowerCase();
@@ -239,6 +330,14 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
       icon: <Globe className="w-5 h-5 sm:w-6 sm:h-6 text-[#C2410C] dark:text-[#FBBF24]" />,
       circleClass: 'bg-amber-100 dark:bg-amber-950/60 border-amber-300/60 dark:border-amber-700/60',
       onClick: () => onNavigatePage('landing_cms'),
+    },
+    {
+      id: 'about_story_cms',
+      label: 'صفحة من نحن (حكاية الشمساوية)',
+      icon: <HandHeart className="w-5 h-5 sm:w-6 sm:h-6 text-[#EA580C] dark:text-[#FBBF24]" />,
+      circleClass: 'bg-orange-100 dark:bg-orange-950/60 border-orange-300/60 dark:border-orange-700/60',
+      onClick: () =>
+        onOpenAboutCmsEditor ? onOpenAboutCmsEditor() : onNavigatePage('landing_cms'),
     },
     {
       id: 'feature_visibility',
@@ -679,6 +778,64 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
             لا توجد ورش مسجلة مطابقة للبحث الحالي.
           </p>
         )}
+      </section>
+
+      {/* أدوات السحابة وإشعارات الأوردرات الفورية (السوبر أدمن) */}
+      <section className="rounded-3xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-2">
+            <CloudUpload className="w-4 h-4 text-[#EA580C]" />
+            <span>تخزين الصور السحابي وإشعارات الأوردرات الفورية</span>
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="rounded-2xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] p-3.5 space-y-2.5">
+            <div className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
+              ترحيل الصور الحالية إلى Supabase Storage
+            </div>
+            <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
+              ينقل شعارات الورش وصور المنتجات والملفات الشخصية المخزنة قديماً إلى حاوية (alshams-media) تلقائياً بعد تشغيل كود SQL في Supabase.
+            </p>
+            <button
+              type="button"
+              onClick={handleRunStorageMigration}
+              disabled={migratingMedia}
+              className="w-full py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
+            >
+              {migratingMedia ? <Loader2 className="w-4 h-4 animate-spin" /> : <CloudUpload className="w-4 h-4" />}
+              <span>{migratingMedia ? 'جاري الترحيل...' : 'بدء ترحيل الصور الآن'}</span>
+            </button>
+            {migrationNote && (
+              <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 bg-white/70 dark:bg-[#0B1328] p-2 rounded-xl border border-emerald-300/60 dark:border-emerald-800/60">
+                {migrationNote}
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] p-3.5 space-y-2.5">
+            <div className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
+              فحص إشعارات الأوردرات (أندرويد وآيفون)
+            </div>
+            <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
+              يرسل تنبيه أوردر فوري حقيقي لهذا الجهاز عبر Web Push المجاني للتأكد من وصول الصوت والاهتزاز حتى مع إغلاق التطبيق.
+            </p>
+            <button
+              type="button"
+              onClick={handleVerifyMobileOrderPush}
+              disabled={testingPush}
+              className="w-full py-2.5 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
+            >
+              {testingPush ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bell className="w-4 h-4" />}
+              <span>{testingPush ? 'جاري إرسال الإشعار...' : 'إرسال إشعار أوردر تجريبي لموبايلي'}</span>
+            </button>
+            {pushTestNote && (
+              <p className="text-[11px] font-bold text-[#9A3412] dark:text-amber-300 bg-white/70 dark:bg-[#0B1328] p-2 rounded-xl border border-amber-300/60 dark:border-amber-800/60">
+                {pushTestNote}
+              </p>
+            )}
+          </div>
+        </div>
       </section>
     </div>
   );

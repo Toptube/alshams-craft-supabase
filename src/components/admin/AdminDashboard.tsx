@@ -290,7 +290,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
     'materials' | 'products' | 'contacts' | 'treasuries' | 'orders'
   >(initialRoute.catalogSubTab || 'products');
   const [landingCmsInitialTab, setLandingCmsInitialTab] = useState<
-    'header_hero' | 'design_injector'
+    'header_hero' | 'design_injector' | 'about_story'
   >('header_hero');
 
   // Workshops State (Enriched with real product & order metrics)
@@ -2489,6 +2489,10 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
           onToggleWorkshopVisibility={handleToggleWorkshopVisibility}
           onOpenLandingDesignInjector={() => {
             setLandingCmsInitialTab('design_injector');
+            handleNavigatePage('landing_cms');
+          }}
+          onOpenAboutCmsEditor={() => {
+            setLandingCmsInitialTab('about_story');
             handleNavigatePage('landing_cms');
           }}
           onOpenThemeStoreGovernance={() => setIsGlobalThemeStoreOpen(true)}

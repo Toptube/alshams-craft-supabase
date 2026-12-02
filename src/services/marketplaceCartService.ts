@@ -484,7 +484,23 @@ export function saveCentralMarketplaceOrder(order: InvoiceRecord): void {
         body: JSON.stringify(cloudPayload),
       })
         .then(async (res) => {
-          if (!res.ok) {
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            if (data && typeof window !== 'undefined') {
+              window.dispatchEvent(
+                new CustomEvent('alshams_order_cloud_synced', {
+                  detail: {
+                    orderId: normalizedOrder.id,
+                    orderNumber: normalizedOrder.invoiceNumber,
+                    workshopWhatsappUrl: data.workshopWhatsappUrl || '',
+                    workshopBrandName: data.workshopBrandName || '',
+                    whatsappAutoSent: Boolean(data.whatsappAutoSent),
+                    push: data.push || null,
+                  },
+                })
+              );
+            }
+          } else {
             const { error } = await supabase.from('marketplace_orders').insert({
               id: cloudPayload.id,
               order_number: cloudPayload.order_number,

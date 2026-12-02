@@ -145,14 +145,57 @@ export interface AboutPageSectionCms {
   moreDetails: string[];
   ctaLabel: string;
   imageUrl?: string;
+  galleryUrls?: string[];
   bgImageUrl?: string;
   videos?: AboutEmbeddedVideoItem[];
   defaultOpen?: boolean;
 }
 
+export type AboutCustomSectionCtaAction =
+  | 'join_family'
+  | 'join_supplier'
+  | 'open_market'
+  | 'open_suppliers_market'
+  | 'open_calculator'
+  | 'custom_url';
+
+export interface AboutCustomSection {
+  id: string;
+  eyebrow: string;
+  headline: string;
+  headlineHighlight?: string;
+  subheadline: string;
+  bodyParagraphs: string[];
+  bulletPoints?: string[];
+  ctaLabel?: string;
+  ctaAction?: AboutCustomSectionCtaAction;
+  ctaUrl?: string;
+  imageUrl?: string;
+  galleryUrls?: string[];
+  bgImageUrl?: string;
+  videos?: AboutEmbeddedVideoItem[];
+  themeStyle?: 'light' | 'warm' | 'dark';
+  layoutStyle?: 'split_right' | 'split_left' | 'centered';
+  defaultOpen?: boolean;
+}
+
+export const DEFAULT_ABOUT_SECTION_ORDER: string[] = [
+  'hero',
+  'origin',
+  'founder',
+  'tygos',
+  'familyHeart',
+  'ecosystem',
+  'vision',
+  'finalInvitation',
+];
+
 export interface AboutPageCmsConfig {
   pageHeaderTitle?: string;
   themePreset?: string;
+  sectionOrder?: string[];
+  hiddenSectionIds?: string[];
+  customSections?: AboutCustomSection[];
   typography?: {
     headingFont: string;
     bodyFont: string;
@@ -210,13 +253,49 @@ export interface AboutPageCmsConfig {
     primaryCtaLabel: string;
     supplierCtaLabel: string;
     marketCtaLabel: string;
+    imageUrl?: string;
+    galleryUrls?: string[];
+    bgImageUrl?: string;
     videos?: AboutEmbeddedVideoItem[];
   };
+}
+
+export function resolveAboutSectionOrder(cfg: AboutPageCmsConfig): string[] {
+  const customIds = (Array.isArray(cfg.customSections) ? cfg.customSections : [])
+    .map((s) => s?.id)
+    .filter((id): id is string => Boolean(id));
+  const validSet = new Set<string>([...DEFAULT_ABOUT_SECTION_ORDER, ...customIds]);
+  const rawOrder = Array.isArray(cfg.sectionOrder) ? cfg.sectionOrder : [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const id of rawOrder) {
+    if (validSet.has(id) && !seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  for (const id of DEFAULT_ABOUT_SECTION_ORDER) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  for (const id of customIds) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  return result;
 }
 
 export const DEFAULT_ABOUT_PAGE_CMS: AboutPageCmsConfig = {
   pageHeaderTitle: 'حكاية الشمساوية',
   themePreset: 'shamsawiyah_royal',
+  sectionOrder: [...DEFAULT_ABOUT_SECTION_ORDER],
+  hiddenSectionIds: [],
+  customSections: [],
   typography: {
     headingFont: 'Cairo',
     bodyFont: 'Cairo',
@@ -1312,6 +1391,15 @@ export function normalizeLandingCmsConfig(raw?: Partial<LandingCmsConfig> | null
     aboutPageConfig: {
       pageHeaderTitle: r.aboutPageConfig?.pageHeaderTitle || DEFAULT_ABOUT_PAGE_CMS.pageHeaderTitle,
       themePreset: r.aboutPageConfig?.themePreset || DEFAULT_ABOUT_PAGE_CMS.themePreset,
+      sectionOrder: Array.isArray(r.aboutPageConfig?.sectionOrder)
+        ? r.aboutPageConfig!.sectionOrder
+        : [...DEFAULT_ABOUT_SECTION_ORDER],
+      hiddenSectionIds: Array.isArray(r.aboutPageConfig?.hiddenSectionIds)
+        ? r.aboutPageConfig!.hiddenSectionIds
+        : [],
+      customSections: Array.isArray(r.aboutPageConfig?.customSections)
+        ? r.aboutPageConfig!.customSections.filter((s): s is AboutCustomSection => Boolean(s && s.id))
+        : [],
       typography: {
         ...DEFAULT_ABOUT_PAGE_CMS.typography!,
         ...(r.aboutPageConfig?.typography || {}),

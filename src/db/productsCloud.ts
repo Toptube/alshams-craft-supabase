@@ -3,6 +3,7 @@ import { tenantStorage } from './dexieDB';
 import type { SavedProductRecord, UserProfile } from '../types';
 import { publishProductToMarketplace, fetchWorkshopMarketplaceProducts } from './marketplaceCloud';
 import { flushOfflineMutations, getPendingOfflineMutationsCount } from './offlineMutationQueue';
+import { maybeUploadDataUrlToStorage, maybeUploadGalleryToStorage } from '../services/mediaStorageService';
 import {
   markManyDirty,
   getPending,
@@ -106,9 +107,32 @@ export async function upsertProductToCloud(
   workshopId: string,
   primaryMaterialName?: string
 ): Promise<boolean> {
+  let enrichedRecord = record;
+  try {
+    const needsMainUpload = typeof record.imageUrl === 'string' && record.imageUrl.startsWith('data:image/');
+    const needsGalleryUpload =
+      Array.isArray(record.galleryUrls) &&
+      record.galleryUrls.some((u) => typeof u === 'string' && u.startsWith('data:image/'));
+    if (needsMainUpload || needsGalleryUpload) {
+      const [uploadedMain, uploadedGallery] = await Promise.all([
+        needsMainUpload
+          ? maybeUploadDataUrlToStorage(record.imageUrl, 'products', record.id || 'prod')
+          : Promise.resolve(record.imageUrl || null),
+        needsGalleryUpload
+          ? maybeUploadGalleryToStorage(record.galleryUrls, 'products', record.id || 'prod')
+          : Promise.resolve(record.galleryUrls || []),
+      ]);
+      enrichedRecord = {
+        ...record,
+        ...(uploadedMain ? { imageUrl: uploadedMain } : {}),
+        ...(needsGalleryUpload ? { galleryUrls: uploadedGallery } : {}),
+      };
+    }
+  } catch {}
+
   const { error } = await supabase
     .from('products')
-    .upsert(productToCloudRow(record, workshopId, primaryMaterialName), { onConflict: 'id' });
+    .upsert(productToCloudRow(enrichedRecord, workshopId, primaryMaterialName), { onConflict: 'id' });
   if (error) console.warn('[productsCloud] upsert failed:', error.message);
   return !error;
 }

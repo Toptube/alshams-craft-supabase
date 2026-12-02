@@ -118,6 +118,26 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
   // Form error
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [workshopOrderWa, setWorkshopOrderWa] = useState<{
+    url: string;
+    brandName: string;
+    autoSent: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const onCloudSynced = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.workshopWhatsappUrl) {
+        setWorkshopOrderWa({
+          url: String(detail.workshopWhatsappUrl),
+          brandName: String(detail.workshopBrandName || ''),
+          autoSent: Boolean(detail.whatsappAutoSent),
+        });
+      }
+    };
+    window.addEventListener('alshams_order_cloud_synced', onCloudSynced);
+    return () => window.removeEventListener('alshams_order_cloud_synced', onCloudSynced);
+  }, []);
   const [submittedOrder, setSubmittedOrder] = useState<InvoiceRecord | null>(null);
   const [ratesVersion, setRatesVersion] = useState(0);
   const [loyaltyConfig, setLoyaltyConfig] = useState(() => loadLoyaltyConfig());
@@ -784,8 +804,23 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
               </div>
             </div>
 
-            {/* Support Contact */}
-            <div className="p-3.5 rounded-2xl bg-[#E9E2D4] dark:bg-amber-500/10 border border-[#D4CCBC] dark:border-amber-500/30 text-xs text-[#0C1427] dark:text-[#CBD5E1] space-y-2">
+            {/* Direct Workshop WhatsApp Alert + Support Contact */}
+            <div className="p-3.5 rounded-2xl bg-[#E9E2D4] dark:bg-amber-500/10 border border-[#D4CCBC] dark:border-amber-500/30 text-xs text-[#0C1427] dark:text-[#CBD5E1] space-y-2.5">
+              {workshopOrderWa?.url && !submittedOrder.isClientDataHiddenFromArtisan && (
+                <div className="pb-2.5 border-b border-[#D4CCBC] dark:border-amber-500/20 space-y-2">
+                  <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                    تم إرسال إشعار فوري لهاتف صاحب الورشة{workshopOrderWa.brandName ? ` (${workshopOrderWa.brandName})` : ''} — ويمكنك أيضاً إرسال تفاصيل طلبك مباشرة على واتساب الورشة بضغطة واحدة:
+                  </p>
+                  <a
+                    href={workshopOrderWa.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md transition w-full sm:w-auto"
+                  >
+                    <span>إرسال تفاصيل الأوردر فوراً لواتساب الورشة 📲</span>
+                  </a>
+                </div>
+              )}
               <div className="flex items-center justify-center gap-2 text-[#C2410C] dark:text-amber-300 font-bold">
                 <Phone className="w-4 h-4" />
                 <span>واتساب خدمة العملاء والمتابعة: {OFFICIAL_SUPPORT_PHONE}</span>
@@ -799,7 +834,7 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
                 )}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md transition"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0C1427] hover:bg-[#1A2B54] text-white font-black text-xs shadow-md transition"
               >
                 <span>مراسلة خدمة العملاء عبر واتساب 📲</span>
               </a>

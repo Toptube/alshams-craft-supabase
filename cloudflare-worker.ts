@@ -54,6 +54,10 @@ interface CloudflareEnv {
   VAPID_SUBJECT?: string;
   ANDROID_TWA_PACKAGE_NAME?: string;
   ANDROID_TWA_SHA256?: string;
+  // Optional WhatsApp Order Alert integration (Meta Cloud API or custom webhook — 100% optional)
+  WHATSAPP_CLOUD_TOKEN?: string;
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+  WHATSAPP_ORDER_WEBHOOK_URL?: string;
 }
 
 const DEFAULT_TAYGOS_V1 = 'https://taygos-apis-768687356856.europe-west2.run.app/api/v1';
@@ -1901,10 +1905,52 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
 
     const dbSaved = Boolean(insertRes && (insertRes.ok || insertRes.status === 409));
 
-    // Fire instant encrypted background Web Push to store owner + Super Admin
+    // Resolve workshop email + brand + phone so Web Push reaches ALL owner devices (by workshopId OR email) + WhatsApp alert link
+    let wsEmail = '';
+    let wsBrand = '';
+    let wsPhone = '';
+    try {
+      const wsRow = await querySingleSupabaseRow(env, 'workshops', 'id', workshopId, false);
+      if (wsRow) {
+        wsEmail = String(wsRow.email || '').trim().toLowerCase();
+        wsBrand = String(wsRow.brand_name || '').trim();
+        wsPhone = String(wsRow.phone_number || wsRow.phone || '').trim();
+      }
+    } catch {}
+
+    const itemsSummary = Array.isArray(dbPayload.items) && dbPayload.items.length > 0
+      ? dbPayload.items
+          .slice(0, 6)
+          .map((it: any) => `• ${it?.productName || it?.product_name || 'منتج'} ×${it?.quantity || 1}`)
+          .join('\n')
+      : '• مشغولات يدوية مختارة';
+
+    const cleanIntlPhone = formatEgyptWhatsappPhone(wsPhone);
+    const hideClient = Boolean(body?.isClientDataHiddenFromArtisan);
+    const waText = [
+      `🛍️ *أوردر جديد من منظومة الشمساوية*`,
+      `رقم الطلب: #${orderNumber}`,
+      wsBrand ? `المتجر: ${wsBrand}` : '',
+      !hideClient ? `العميل: ${customerName}` : '',
+      !hideClient && dbPayload.customer_phone ? `هاتف العميل: ${dbPayload.customer_phone}` : '',
+      `المحافظة: ${dbPayload.governorate}`,
+      `القطع:\n${itemsSummary}`,
+      `الإجمالي: ${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
+      dbPayload.deposit_paid > 0 ? `دفعة الجدية: ${Math.round(dbPayload.deposit_paid).toLocaleString('en-US')} ج.م` : '',
+      `المتبقي عند الاستلام: ${Math.round(dbPayload.remaining_amount).toLocaleString('en-US')} ج.م`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const workshopWhatsappUrl =
+      !hideClient && cleanIntlPhone
+        ? `https://wa.me/${cleanIntlPhone}?text=${encodeURIComponent(waText)}`
+        : '';
+
+    // Fire instant high-urgency encrypted background Web Push to store owner (workshopId + email) + Super Admin
     const pushResult = await sendWebPushToTargets(
       env,
-      { workshopId, isSuperAdmin: true },
+      { workshopId, email: wsEmail || undefined, isSuperAdmin: true },
       {
         title: `🛍️ أوردر جديد (#${orderNumber})!`,
         body: `العميل ${customerName} أكد طلباً بقيمة ${Math.round(totalAmount).toLocaleString('en-US')} ج.م — افتح المتجر لتأكيد الأوردر الآن.`,
@@ -1916,6 +1962,19 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       }
     ).catch(() => ({ sent: 0, failed: 0, matched: 0 }));
 
+    // Optional server-side background WhatsApp dispatch if Meta Cloud API or Webhook is configured
+    let whatsappAutoSent = false;
+    if (cleanIntlPhone) {
+      whatsappAutoSent = await dispatchOptionalBackgroundWhatsappAlert(env, {
+        toPhone: cleanIntlPhone,
+        text: waText,
+        orderNumber,
+        workshopId,
+        brandName: wsBrand,
+        totalAmount,
+      }).catch(() => false);
+    }
+
     if (!dbSaved) {
       return jsonResponse(
         { ok: false, error: 'تعذر حفظ الطلب في السحابة', push: pushResult },
@@ -1923,7 +1982,15 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       );
     }
 
-    return jsonResponse({ ok: true, id: dbPayload.id, order_number: orderNumber, push: pushResult });
+    return jsonResponse({
+      ok: true,
+      id: dbPayload.id,
+      order_number: orderNumber,
+      push: pushResult,
+      workshopWhatsappUrl,
+      workshopBrandName: wsBrand,
+      whatsappAutoSent,
+    });
   }
 
   // 6. Public Account Login Meta & Client Portal
@@ -2378,6 +2445,10 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     if (orderId) {
       return handleEdgeAdminUpdateMarketplaceOrder(request, env, orderId);
     }
+  }
+
+  if (path === '/api/admin/storage/migrate-existing' && method === 'POST') {
+    return handleEdgeAdminMigrateImagesToStorage(request, env);
   }
 
   // Default fallback for unmapped advanced Express-only routes
@@ -3137,6 +3208,438 @@ async function handleEdgeAdminUpdateMarketplaceOrder(
     return jsonResponse({ success: false, error: 'تعذر تحديث الطلب' }, 502);
   }
   return jsonResponse({ success: true, cloudSynced: true });
+}
+
+// ============================================================================
+// WhatsApp Helpers + Automatic Batch Migration to Supabase Storage (alshams-media)
+// ============================================================================
+
+function formatEgyptWhatsappPhone(raw: string): string {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) return digits.slice(2);
+  if (digits.startsWith('20') && digits.length >= 11) return digits;
+  if (digits.startsWith('01') && digits.length === 11) return `2${digits}`;
+  if (digits.length === 10 && digits.startsWith('1')) return `20${digits}`;
+  return digits.length >= 10 ? digits : '';
+}
+
+async function dispatchOptionalBackgroundWhatsappAlert(
+  env: CloudflareEnv,
+  payload: {
+    toPhone: string;
+    text: string;
+    orderNumber: string;
+    workshopId: string;
+    brandName: string;
+    totalAmount: number;
+  }
+): Promise<boolean> {
+  // Option A: Official Meta WhatsApp Cloud API (if configured in Cloudflare Secrets)
+  if (env.WHATSAPP_CLOUD_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) {
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/v20.0/${encodeURIComponent(env.WHATSAPP_PHONE_NUMBER_ID)}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.WHATSAPP_CLOUD_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: payload.toPhone,
+            type: 'text',
+            text: { body: payload.text },
+          }),
+        }
+      );
+      if (res.ok) return true;
+    } catch {}
+  }
+
+  // Option B: Optional Webhook URL (e.g., n8n / Make / custom free bridge configured by admin)
+  if (env.WHATSAPP_ORDER_WEBHOOK_URL && /^https:\/\//i.test(env.WHATSAPP_ORDER_WEBHOOK_URL)) {
+    try {
+      const res = await fetch(env.WHATSAPP_ORDER_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) return true;
+    } catch {}
+  }
+
+  return false;
+}
+
+const EDGE_MEDIA_BUCKET = 'alshams-media';
+
+function decodeBase64DataImage(dataUri: string): { bytes: Uint8Array; mime: string; ext: string } | null {
+  const m = String(dataUri || '').match(
+    /^data:(image\/(?:webp|jpeg|jpg|png|gif));base64,([A-Za-z0-9+/=\s]+)$/i
+  );
+  if (!m) return null;
+  const rawMime = m[1].toLowerCase();
+  const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  const ext =
+    mime === 'image/webp'
+      ? 'webp'
+      : mime === 'image/png'
+      ? 'png'
+      : mime === 'image/gif'
+      ? 'gif'
+      : 'jpg';
+  const clean = m[2].replace(/\s+/g, '');
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { bytes, mime, ext };
+}
+
+async function uploadDataUriToEdgeSupabaseStorage(
+  env: CloudflareEnv,
+  dataUri: string,
+  objectKeyBase: string
+): Promise<string | null> {
+  const supaUrl = (env.SUPABASE_URL || env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const serviceKey = (env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!supaUrl || !serviceKey) return null;
+
+  const decoded = decodeBase64DataImage(dataUri);
+  if (!decoded || decoded.bytes.byteLength === 0 || decoded.bytes.byteLength > 2 * 1024 * 1024) {
+    return null;
+  }
+
+  const safePath = `${objectKeyBase.replace(/[^a-zA-Z0-9/_-]+/g, '-')}.${decoded.ext}`;
+  const uploadRes = await fetch(
+    `${supaUrl}/storage/v1/object/${EDGE_MEDIA_BUCKET}/${safePath}`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        'Content-Type': decoded.mime,
+        'x-upsert': 'true',
+        'cache-control': '31536000',
+      },
+      body: decoded.bytes.slice().buffer,
+    }
+  );
+
+  if (!uploadRes.ok) return null;
+  return `${supaUrl}/storage/v1/object/public/${EDGE_MEDIA_BUCKET}/${safePath}`;
+}
+
+async function handleEdgeAdminMigrateImagesToStorage(
+  request: Request,
+  env: CloudflareEnv
+): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ ok: false, error: 'صلاحيات السوبر أدمن مطلوبة لتشغيل ترحيل الصور' }, 403);
+  }
+
+  const supaUrl = (env.SUPABASE_URL || env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const serviceKey = (env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!supaUrl || !serviceKey) {
+    return jsonResponse({ ok: false, error: 'مفتاح Supabase Service Role غير مهيأ على الخادم' }, 500);
+  }
+
+  // 1) Verify bucket alshams-media exists (must run SQL first)
+  const bucketCheck = await fetch(`${supaUrl}/storage/v1/bucket/${EDGE_MEDIA_BUCKET}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${serviceKey}`,
+      apikey: serviceKey,
+    },
+  });
+  if (!bucketCheck.ok) {
+    return jsonResponse(
+      {
+        ok: false,
+        bucketReady: false,
+        error: 'لم يتم إنشاء حاوية الصور (alshams-media) في Supabase بعد — يرجى تشغيل كود SQL في Supabase SQL Editor أولاً ثم الضغط على ترحيل.',
+      },
+      400
+    );
+  }
+
+  const body: any = await request.json().catch(() => ({}));
+  const maxUploads = Math.min(Math.max(Number(body?.batchSize || 12), 1), 25);
+  let migratedCount = 0;
+  let remainingBase64Rows = 0;
+  const stats = { workshops: 0, memberProfiles: 0, marketplaceProducts: 0, products: 0 };
+
+  // Helper to PATCH a Supabase row safely
+  const patchRow = async (table: string, idCol: string, idVal: string, patch: Record<string, any>) => {
+    await supabaseRestFetch(env, `${table}?${idCol}=eq.${encodeURIComponent(idVal)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify(patch),
+    });
+  };
+
+  // A) workshops (logo_data / logo_url)
+  const wsRes = await supabaseRestFetch(
+    env,
+    'workshops?select=id,logo_url,logo_data&limit=300'
+  );
+  if (wsRes && wsRes.ok) {
+    const wsRows: any = await wsRes.json().catch(() => []);
+    if (Array.isArray(wsRows)) {
+      for (const ws of wsRows) {
+        const rawLogo =
+          typeof ws.logo_data === 'string' && ws.logo_data.startsWith('data:image/')
+            ? ws.logo_data
+            : typeof ws.logo_url === 'string' && ws.logo_url.startsWith('data:image/')
+            ? ws.logo_url
+            : '';
+        if (!rawLogo) continue;
+        if (migratedCount >= maxUploads) {
+          remainingBase64Rows++;
+          continue;
+        }
+        const pubUrl = await uploadDataUriToEdgeSupabaseStorage(
+          env,
+          rawLogo,
+          `migrated/workshops/${ws.id}-logo`
+        );
+        if (pubUrl) {
+          await patchRow('workshops', 'id', String(ws.id), {
+            logo_url: pubUrl,
+            logo_data: null,
+            updated_at: new Date().toISOString(),
+          });
+          migratedCount++;
+          stats.workshops++;
+        }
+      }
+    }
+  }
+
+  // B) member_profiles (personal_avatar + showcase_posts[].imageUrl)
+  const mpRes = await supabaseRestFetch(
+    env,
+    'member_profiles?select=member_id,personal_avatar,showcase_posts&limit=300'
+  );
+  if (mpRes && mpRes.ok) {
+    const mpRows: any = await mpRes.json().catch(() => []);
+    if (Array.isArray(mpRows)) {
+      for (const mp of mpRows) {
+        const hasBase64Avatar =
+          typeof mp.personal_avatar === 'string' && mp.personal_avatar.startsWith('data:image/');
+        const posts = Array.isArray(mp.showcase_posts) ? mp.showcase_posts : [];
+        const hasBase64Post = posts.some(
+          (p: any) => typeof p?.imageUrl === 'string' && p.imageUrl.startsWith('data:image/')
+        );
+        if (!hasBase64Avatar && !hasBase64Post) continue;
+        if (migratedCount >= maxUploads) {
+          remainingBase64Rows++;
+          continue;
+        }
+        const patch: Record<string, any> = {};
+        let changed = false;
+        if (hasBase64Avatar && migratedCount < maxUploads) {
+          const pubUrl = await uploadDataUriToEdgeSupabaseStorage(
+            env,
+            mp.personal_avatar,
+            `migrated/avatars/${mp.member_id}-avatar`
+          );
+          if (pubUrl) {
+            patch.personal_avatar = pubUrl;
+            migratedCount++;
+            changed = true;
+          }
+        }
+        if (hasBase64Post) {
+          const updatedPosts = [...posts];
+          for (let i = 0; i < updatedPosts.length; i++) {
+            const p = updatedPosts[i];
+            if (typeof p?.imageUrl === 'string' && p.imageUrl.startsWith('data:image/')) {
+              if (migratedCount >= maxUploads) {
+                remainingBase64Rows++;
+                break;
+              }
+              const pubUrl = await uploadDataUriToEdgeSupabaseStorage(
+                env,
+                p.imageUrl,
+                `migrated/showcase/${mp.member_id}-${p.id || i}`
+              );
+              if (pubUrl) {
+                updatedPosts[i] = { ...p, imageUrl: pubUrl };
+                migratedCount++;
+                changed = true;
+              }
+            }
+          }
+          if (changed) patch.showcase_posts = updatedPosts;
+        }
+        if (changed) {
+          patch.updated_at = new Date().toISOString();
+          await patchRow('member_profiles', 'member_id', String(mp.member_id), patch);
+          stats.memberProfiles++;
+        }
+      }
+    }
+  }
+
+  // C) marketplace_products (image_url + dimensions.__artisanExt.gallery_urls)
+  const mktRes = await supabaseRestFetch(
+    env,
+    'marketplace_products?select=id,image_url,dimensions&limit=300'
+  );
+  if (mktRes && mktRes.ok) {
+    const mktRows: any = await mktRes.json().catch(() => []);
+    if (Array.isArray(mktRows)) {
+      for (const row of mktRows) {
+        const hasMain = typeof row.image_url === 'string' && row.image_url.startsWith('data:image/');
+        const extGal: string[] = Array.isArray(row.dimensions?.__artisanExt?.gallery_urls)
+          ? row.dimensions.__artisanExt.gallery_urls
+          : [];
+        const hasGal = extGal.some((u) => typeof u === 'string' && u.startsWith('data:image/'));
+        if (!hasMain && !hasGal) continue;
+        if (migratedCount >= maxUploads) {
+          remainingBase64Rows++;
+          continue;
+        }
+        const patch: Record<string, any> = {};
+        let changed = false;
+        if (hasMain && migratedCount < maxUploads) {
+          const pubUrl = await uploadDataUriToEdgeSupabaseStorage(
+            env,
+            row.image_url,
+            `migrated/marketplace/${row.id}-main`
+          );
+          if (pubUrl) {
+            patch.image_url = pubUrl;
+            migratedCount++;
+            changed = true;
+          }
+        }
+        if (hasGal) {
+          const nextGal = [...extGal];
+          let galChanged = false;
+          for (let i = 0; i < nextGal.length; i++) {
+            if (typeof nextGal[i] === 'string' && nextGal[i].startsWith('data:image/')) {
+              if (migratedCount >= maxUploads) {
+                remainingBase64Rows++;
+                break;
+              }
+              const pubUrl = await uploadDataUriToEdgeSupabaseStorage(
+                env,
+                nextGal[i],
+                `migrated/marketplace/${row.id}-g${i}`
+              );
+              if (pubUrl) {
+                nextGal[i] = pubUrl;
+                migratedCount++;
+                galChanged = true;
+              }
+            }
+          }
+          if (galChanged) {
+            patch.dimensions = {
+              ...(row.dimensions || {}),
+              __artisanExt: {
+                ...(row.dimensions?.__artisanExt || {}),
+                gallery_urls: nextGal,
+              },
+            };
+            changed = true;
+          }
+        }
+        if (changed) {
+          patch.updated_at = new Date().toISOString();
+          await patchRow('marketplace_products', 'id', String(row.id), patch);
+          stats.marketplaceProducts++;
+        }
+      }
+    }
+  }
+
+  // D) products (image_url + local_record.imageUrl + local_record.galleryUrls)
+  const prodRes = await supabaseRestFetch(
+    env,
+    'products?select=id,image_url,local_record&limit=300'
+  );
+  if (prodRes && prodRes.ok) {
+    const prodRows: any = await prodRes.json().catch(() => []);
+    if (Array.isArray(prodRows)) {
+      for (const row of prodRows) {
+        const lr = row.local_record && typeof row.local_record === 'object' ? row.local_record : null;
+        const mainB64 =
+          typeof row.image_url === 'string' && row.image_url.startsWith('data:image/')
+            ? row.image_url
+            : typeof lr?.imageUrl === 'string' && lr.imageUrl.startsWith('data:image/')
+            ? lr.imageUrl
+            : '';
+        const lrGal: string[] = Array.isArray(lr?.galleryUrls) ? lr.galleryUrls : [];
+        const hasGal = lrGal.some((u) => typeof u === 'string' && u.startsWith('data:image/'));
+        if (!mainB64 && !hasGal) continue;
+        if (migratedCount >= maxUploads) {
+          remainingBase64Rows++;
+          continue;
+        }
+        const patch: Record<string, any> = {};
+        const nextLr = lr ? { ...lr } : null;
+        let changed = false;
+        if (mainB64 && migratedCount < maxUploads) {
+          const pubUrl = await uploadDataUriToEdgeSupabaseStorage(
+            env,
+            mainB64,
+            `migrated/products/${row.id}-main`
+          );
+          if (pubUrl) {
+            patch.image_url = pubUrl;
+            if (nextLr) nextLr.imageUrl = pubUrl;
+            migratedCount++;
+            changed = true;
+          }
+        }
+        if (hasGal && nextLr) {
+          const nextGal = [...lrGal];
+          let galChanged = false;
+          for (let i = 0; i < nextGal.length; i++) {
+            if (typeof nextGal[i] === 'string' && nextGal[i].startsWith('data:image/')) {
+              if (migratedCount >= maxUploads) {
+                remainingBase64Rows++;
+                break;
+              }
+              const pubUrl = await uploadDataUriToEdgeSupabaseStorage(
+                env,
+                nextGal[i],
+                `migrated/products/${row.id}-g${i}`
+              );
+              if (pubUrl) {
+                nextGal[i] = pubUrl;
+                migratedCount++;
+                galChanged = true;
+              }
+            }
+          }
+          if (galChanged) {
+            nextLr.galleryUrls = nextGal;
+            changed = true;
+          }
+        }
+        if (changed) {
+          if (nextLr) patch.local_record = nextLr;
+          patch.updated_at = new Date().toISOString();
+          await patchRow('products', 'id', String(row.id), patch);
+          stats.products++;
+        }
+      }
+    }
+  }
+
+  return jsonResponse({
+    ok: true,
+    bucketReady: true,
+    migratedCount,
+    remainingEstimate: remainingBase64Rows,
+    stats,
+  });
 }
 
 async function fetchEdgeMemberProfileRow(env: CloudflareEnv, candidates: string[]): Promise<any | null> {
