@@ -114,3 +114,86 @@ export async function maybeUploadGalleryToStorage(
   );
   return results.filter((u): u is string => Boolean(u));
 }
+
+const PUBLIC_BUCKET_MARKER = `/storage/v1/object/public/${ALSHAMS_MEDIA_BUCKET}/`;
+
+export function extractAlshamsMediaObjectPath(url: string | null | undefined): string | null {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  const idx = trimmed.indexOf(PUBLIC_BUCKET_MARKER);
+  if (idx === -1) return null;
+  const raw = trimmed.slice(idx + PUBLIC_BUCKET_MARKER.length).split('?')[0];
+  try {
+    const decoded = decodeURIComponent(raw).replace(/^\/+/, '');
+    if (!decoded || decoded.includes('..')) return null;
+    return decoded;
+  } catch {
+    const clean = raw.replace(/^\/+/, '');
+    return clean && !clean.includes('..') ? clean : null;
+  }
+}
+
+/**
+ * Deletes all Supabase Storage (`alshams-media`) image files belonging to a permanently deleted product.
+ * Attempts direct Supabase Storage removal first (user-owned paths), then invokes the authenticated
+ * edge cleanup route so legacy/migrated paths are also removed cleanly.
+ */
+export async function deleteProductMediaFromStorage(
+  urls: Array<string | null | undefined>
+): Promise<number> {
+  const uniqueUrls = Array.from(
+    new Set(
+      urls
+        .filter((u): u is string => typeof u === 'string' && u.includes(PUBLIC_BUCKET_MARKER))
+        .map((u) => u.trim())
+    )
+  );
+  if (uniqueUrls.length === 0) return 0;
+
+  const objectPaths = uniqueUrls
+    .map((u) => extractAlshamsMediaObjectPath(u))
+    .filter((p): p is string => Boolean(p));
+
+  let deleted = 0;
+
+  // 1) Direct authenticated Supabase Storage delete (works for `<uid>/...` files)
+  if (objectPaths.length > 0) {
+    try {
+      const { data, error } = await supabase.storage
+        .from(ALSHAMS_MEDIA_BUCKET)
+        .remove(objectPaths);
+      if (!error && Array.isArray(data)) {
+        deleted = data.length;
+      }
+    } catch {
+      // Fall through to server-side cleanup
+    }
+  }
+
+  // 2) Server-side authenticated cleanup (handles migrated/ paths with service role)
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (token) {
+      const res = await fetch('/api/media/delete-storage-urls', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ urls: uniqueUrls }),
+      });
+      if (res.ok) {
+        const json: any = await res.json().catch(() => null);
+        if (typeof json?.deletedCount === 'number' && json.deletedCount > deleted) {
+          deleted = json.deletedCount;
+        }
+      }
+    }
+  } catch {
+    // Best-effort cleanup
+  }
+
+  return deleted;
+}
+

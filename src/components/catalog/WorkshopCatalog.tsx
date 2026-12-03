@@ -56,6 +56,7 @@ import {
   Send,
   Archive,
   Plus,
+  Trash2,
 } from 'lucide-react';
 import { compressImageFile } from '../../utils/imageCompressor';
 import html2canvas from 'html2canvas';
@@ -70,7 +71,12 @@ import {
   generateArtisanQuotationPDF,
   extractQuotationDataFromRecord,
 } from '../../services/quotationPdfGenerator';
-import { flushProductSync, syncAllWorkshopProductsAndStore } from '../../db/productsCloud';
+import {
+  flushProductSync,
+  syncAllWorkshopProductsAndStore,
+  permanentlyDeleteProduct,
+} from '../../db/productsCloud';
+import { ProductDeleteConfirmModal } from '../common/ProductDeleteConfirmModal';
 import { flushOfflineMutations, getPendingOfflineMutationsCount } from '../../db/offlineMutationQueue';
 import { pendingCount, PRODUCTS_PULLED_EVENT } from '../../db/productSyncQueue';
 import { playSuccessSound, playAlertSound } from '../../lib/sounds';
@@ -118,6 +124,8 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
   const [isDirectAddOpen, setIsDirectAddOpen] = useState<boolean>(() => Boolean(initialOpenDirectAdd));
   const [statusColorFilter, setStatusColorFilter] = useState<'all' | CatalogStatusColor>('all');
+  const [deleteTarget, setDeleteTarget] = useState<SavedProductRecord | null>(null);
+  const [isDeletingProduct, setIsDeletingProduct] = useState<boolean>(false);
   const catalogUserSub = useUserSubscription(profile);
   const canShowShamousa = shouldShowShamousaUi(
     catalogUserSub,
@@ -900,28 +908,57 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
     }
   };
 
-  // Toggle publish status in store
+  // Toggle publish/visibility status in store (Eye / EyeOff icon)
   const handleTogglePublishInStore = async (p: SavedProductRecord) => {
     try {
-      const current = p.isPublishedInStore !== false;
+      const currentlyVisibleInStore = Boolean(p.inStore && p.isPublishedInStore !== false);
+      const nextVisible = !currentlyVisibleInStore;
       const updated: SavedProductRecord = {
         ...p,
-        isPublishedInStore: !current,
+        inStore: nextVisible,
+        isPublishedInStore: nextVisible,
         updatedAt: Date.now(),
       };
       await tenantStorage.mutateProduct(updated);
-      if (updated.inMarket && updated.isPublishedInStore) {
+      if (updated.inMarket && nextVisible) {
         publishProductToMarketplace(updated, profile).catch(() => {});
       }
       setAllProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      playSuccessSound();
       setNotice(
-        !current
-          ? `تم تفعيل نشر "${p.productName}" في المتجر للعملاء`
-          : `تم إيقاف نشر "${p.productName}" (محفوظ كمسودة في المتجر)`
+        nextVisible
+          ? `تم إظهار "${p.productName}" في متجرك للعملاء`
+          : `تم إخفاء "${p.productName}" من المتجر مؤقتاً (يظل محفوظاً في الكتالوج)`
       );
-      setTimeout(() => setNotice(''), 3000);
+      setTimeout(() => setNotice(''), 3500);
     } catch (err: any) {
       console.error('Failed to toggle publish status in store:', err);
+    }
+  };
+
+  // Permanent deletion from Catalog, Store, Cloud DB, and Supabase Storage (alshams-media)
+  const handleConfirmPermanentDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeletingProduct(true);
+    try {
+      const target = deleteTarget;
+      await permanentlyDeleteProduct(target, tenantId);
+      setAllProducts((prev) => prev.filter((item) => item.id !== target.id));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(target.id);
+        return next;
+      });
+      setDeleteTarget(null);
+      playSuccessSound();
+      setNotice(`تم حذف "${target.productName}" وصوره نهائياً من الكتالوج والمتجر وقاعدة البيانات.`);
+      setTimeout(() => setNotice(''), 4000);
+    } catch (err: any) {
+      playAlertSound();
+      setNotice('تعذر إتمام الحذف: ' + (err?.message || 'حاول مرة أخرى'));
+      setTimeout(() => setNotice(''), 4000);
+    } finally {
+      setIsDeletingProduct(false);
     }
   };
 
@@ -1991,28 +2028,33 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                         </td>
 
                         {/* 8. الإجراءات */}
-                        <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-center gap-1.5">
+                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-[260px] mx-auto">
                             <button
                               type="button"
-                              onClick={() => handleExportToStore(p)}
-                              title={p.inStore ? 'المشغولة معروضة في متجري' : 'تصدير إلى متجري'}
-                              className={`p-1.5 rounded-lg transition cursor-pointer flex items-center gap-1 ${
-                                p.inStore
-                                  ? 'bg-amber-600 text-white font-bold shadow-xs'
-                                  : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-amber-100 hover:text-amber-800 dark:hover:bg-amber-950/40'
+                              onClick={() => handleTogglePublishInStore(p)}
+                              title={
+                                p.inStore && p.isPublishedInStore !== false
+                                  ? 'ظاهر في المتجر — اضغط للإخفاء مؤقتاً (يبقى بالكتالوج)'
+                                  : 'مخفي من المتجر — اضغط للإظهار في متجرك'
+                              }
+                              className={`p-1.5 rounded-lg transition cursor-pointer flex items-center justify-center shrink-0 ${
+                                p.inStore && p.isPublishedInStore !== false
+                                  ? 'bg-emerald-600 text-white shadow-xs hover:bg-emerald-700'
+                                  : 'bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-emerald-100 hover:text-emerald-700'
                               }`}
                             >
-                              <Store className="w-3.5 h-3.5" />
-                              <span className="text-[10px] hidden xl:inline">
-                                {p.inStore ? 'في متجري' : 'تصدير إلى متجري'}
-                              </span>
+                              {p.inStore && p.isPublishedInStore !== false ? (
+                                <Eye className="w-3.5 h-3.5" />
+                              ) : (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              )}
                             </button>
                             <button
                               type="button"
                               onClick={() => handleOpenEditSpecs(p)}
                               title={tr('catalog_edit_specs')}
-                              className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition cursor-pointer"
+                              className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition cursor-pointer shrink-0"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
@@ -2020,7 +2062,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                               type="button"
                               onClick={() => onSelectRecordToLoad(p)}
                               title="فتح في الحاسبة للتسعير"
-                              className="p-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 transition cursor-pointer"
+                              className="p-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 transition cursor-pointer shrink-0"
                             >
                               <Calculator className="w-3.5 h-3.5" />
                             </button>
@@ -2028,8 +2070,8 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                               type="button"
                               disabled={exportingQuoteId === p.id}
                               onClick={() => handleExportProductQuotation(p)}
-                              title="تصدير عرض سعر رسمي PDF 📄✨"
-                              className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition cursor-pointer"
+                              title="تصدير عرض سعر رسمي PDF"
+                              className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition cursor-pointer shrink-0"
                             >
                               {exportingQuoteId === p.id ? (
                                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -2045,8 +2087,8 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                                   product: normalizeLocalProductToPostPayload(p, profile),
                                 })
                               }
-                              title="صمّم لي بوست إعلاني بـ QR كود مع صقر ✨"
-                              className="p-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/40 text-[#EA580C] dark:text-amber-300 hover:bg-orange-100 transition cursor-pointer"
+                              title="صمّم بوست إعلاني بـ QR كود مع صقر"
+                              className="p-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/40 text-[#EA580C] dark:text-amber-300 hover:bg-orange-100 transition cursor-pointer shrink-0"
                             >
                               <Sparkles className="w-3.5 h-3.5" />
                             </button>
@@ -2054,17 +2096,18 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                               type="button"
                               onClick={() => onOpenWhatsAppShare(p)}
                               title="مشاركة عرض سعر واتساب"
-                              className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition cursor-pointer"
+                              className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition cursor-pointer shrink-0"
                             >
                               <Share2 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleHideFromCatalog(p)}
-                              title="إزالة من الكتالوج فقط (تبقى في الأرشيف)"
-                              className="p-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
+                              onClick={() => setDeleteTarget(p)}
+                              title="حذف المنتج نهائياً (مع صوره)"
+                              aria-label="حذف المنتج"
+                              className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white transition cursor-pointer shrink-0"
                             >
-                              <Archive className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </td>
@@ -2279,55 +2322,67 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                     </div>
                   </div>
 
-                  {/* Actions */}
-                  <div className="flex items-center justify-between pt-1 text-xs" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditSpecs(p)}
-                      className="text-amber-600 dark:text-amber-400 font-bold hover:underline flex items-center gap-1"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>{tr('catalog_edit_specs')}</span>
-                    </button>
-
-                    <div className="flex items-center gap-1.5">
+                  {/* Actions — Clean wrapped icon bar with proper spacing (zero overflow or clipping) */}
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-stone-100 dark:border-stone-800 text-xs"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => handleExportToStore(p)}
-                        className={`px-2 py-1.5 rounded-xl font-bold flex items-center gap-1 text-xs transition cursor-pointer ${
-                          p.inStore
-                            ? 'bg-amber-600 text-white shadow-xs'
-                            : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-amber-100 dark:hover:bg-amber-950/40'
+                        onClick={() => handleTogglePublishInStore(p)}
+                        className={`px-2.5 py-1.5 rounded-xl font-black flex items-center gap-1 text-[11px] transition cursor-pointer shrink-0 ${
+                          p.inStore && p.isPublishedInStore !== false
+                            ? 'bg-emerald-600 text-white shadow-xs hover:bg-emerald-700'
+                            : 'bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-emerald-100'
                         }`}
-                        title={p.inStore ? 'المشغولة معروضة في متجري' : 'تصدير إلى متجري'}
+                        title={
+                          p.inStore && p.isPublishedInStore !== false
+                            ? 'ظاهر بالمتجر — اضغط للإخفاء مؤقتاً'
+                            : 'مخفي من المتجر — اضغط للإظهار بالمتجر'
+                        }
                       >
-                        <Store className="w-3.5 h-3.5" />
-                        <span>{p.inStore ? 'بمتجري' : 'تصدير'}</span>
+                        {p.inStore && p.isPublishedInStore !== false ? (
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>{p.inStore && p.isPublishedInStore !== false ? 'بالمتجر' : 'مخفي'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditSpecs(p)}
+                        className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/50 hover:bg-amber-100 transition cursor-pointer shrink-0"
+                        title={tr('catalog_edit_specs')}
+                        aria-label={tr('catalog_edit_specs')}
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
                       </button>
 
                       <button
                         type="button"
                         onClick={() => onSelectRecordToLoad(p)}
-                        className="px-2 py-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 font-bold flex items-center gap-1 text-xs cursor-pointer hover:bg-stone-200"
+                        className="p-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 transition cursor-pointer shrink-0"
                         title="فتح في الحاسبة للتسعير"
+                        aria-label="فتح في الحاسبة"
                       >
                         <Calculator className="w-3.5 h-3.5" />
-                        <span>الحاسبة</span>
                       </button>
 
                       <button
                         type="button"
                         disabled={exportingQuoteId === p.id}
                         onClick={() => handleExportProductQuotation(p)}
-                        className="px-2 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1 border border-amber-300/40 text-xs cursor-pointer hover:bg-amber-100 disabled:opacity-50"
-                        title="تصدير عرض سعر رسمي PDF 📄✨"
+                        className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300/40 hover:bg-amber-100 transition cursor-pointer disabled:opacity-50 shrink-0"
+                        title="تصدير عرض سعر رسمي PDF"
+                        aria-label="عرض سعر PDF"
                       >
                         {exportingQuoteId === p.id ? (
                           <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                         ) : (
                           <FileText className="w-3.5 h-3.5" />
                         )}
-                        <span>عرض سعر</span>
                       </button>
 
                       <button
@@ -2338,23 +2393,33 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                             product: normalizeLocalProductToPostPayload(p, profile),
                           })
                         }
-                        className="px-2.5 py-1.5 rounded-xl bg-orange-50 dark:bg-orange-950/50 text-[#EA580C] dark:text-amber-300 font-black flex items-center gap-1 border border-orange-300/50 text-xs cursor-pointer hover:bg-orange-100"
-                        title="صمّم لي بوست إعلاني بـ QR كود مع صقر ✨"
+                        className="p-2 rounded-xl bg-orange-50 dark:bg-orange-950/50 text-[#EA580C] dark:text-amber-300 border border-orange-300/50 hover:bg-orange-100 transition cursor-pointer shrink-0"
+                        title="صمّم بوست إعلاني بـ QR كود مع صقر"
+                        aria-label="صمم بوست"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>صمّم بوست</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => onOpenWhatsAppShare(p)}
-                        className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold flex items-center gap-1 border border-emerald-300/40 text-xs cursor-pointer hover:bg-emerald-100"
+                        className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300/40 hover:bg-emerald-100 transition cursor-pointer shrink-0"
                         title="مشاركة عرض سعر واتساب"
+                        aria-label="مشاركة واتساب"
                       >
                         <Share2 className="w-3.5 h-3.5" />
-                        <span>واتساب</span>
                       </button>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(p)}
+                      className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-200/70 dark:border-rose-800/50 hover:bg-rose-600 hover:text-white transition cursor-pointer shrink-0"
+                      title="حذف المنتج نهائياً"
+                      aria-label="حذف المنتج"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               );
@@ -3569,6 +3634,28 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
           </div>
         </div>
       </div>
+
+      {/* نافذة تأكيد الحذف النهائي مع اقتراح الإخفاء المؤقت برمز العين */}
+      <ProductDeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        productName={deleteTarget?.productName || ''}
+        productImage={deleteTarget?.imageUrl || deleteTarget?.input?.productImageUrl || null}
+        context="catalog"
+        isVisibleInStore={Boolean(deleteTarget?.inStore && deleteTarget?.isPublishedInStore !== false)}
+        isDeleting={isDeletingProduct}
+        onHideInstead={async () => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target.inStore && target.isPublishedInStore !== false) {
+            await handleTogglePublishInStore(target);
+          } else {
+            await handleHideFromCatalog(target);
+          }
+        }}
+        onConfirmPermanentDelete={handleConfirmPermanentDelete}
+        onClose={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

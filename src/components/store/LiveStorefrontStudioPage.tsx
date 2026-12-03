@@ -29,6 +29,7 @@ import {
   Phone,
   Loader2,
   Globe,
+  Trash2,
 } from 'lucide-react';
 import { SavedProductRecord, UserProfile } from '../../types';
 import {
@@ -71,11 +72,15 @@ import {
   saveWorkshopStoreLayout,
 } from '../../db/marketplaceCloud';
 import {
+  deleteSupplierCatalogItem,
   fetchSupplierCatalog,
   getCurrentSupplierFromSupabase,
   updateSupplierStoreConfig,
   upsertSupplierCatalogItem,
 } from '../../db/supplierService';
+import { permanentlyDeleteProduct } from '../../db/productsCloud';
+import { deleteProductMediaFromStorage } from '../../services/mediaStorageService';
+import { ProductDeleteConfirmModal } from '../common/ProductDeleteConfirmModal';
 import { getWorkshopCleanSlug } from '../../utils/slugify';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { playButtonClickSound, playSuccessSound, triggerHaptic } from '../../lib/sounds';
@@ -452,6 +457,13 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
     setHasUnsavedChanges(true);
   };
 
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'artisan'; item: SavedProductRecord }
+    | { kind: 'supplier'; item: SupplierCatalogItem }
+    | null
+  >(null);
+  const [isDeletingItem, setIsDeletingItem] = useState(false);
+
   // Toggle Artisan Product active/hidden immediately
   const handleToggleArtisanProductActive = async (product: SavedProductRecord) => {
     const currentlyActive = product.inStore !== false && product.isPublishedInStore !== false;
@@ -466,7 +478,43 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
     await tenantStorage.mutateProduct(updated);
     playSuccessSound();
     triggerHaptic(15);
-    showToast(nextActive ? `تم تفعيل «${product.productName}» في المتجر` : `تم إخفاء «${product.productName}» مؤقتاً`);
+    showToast(
+      nextActive
+        ? `تم إظهار «${product.productName}» في المتجر`
+        : `تم إخفاء «${product.productName}» من المتجر (يظل بالكتالوج)`
+    );
+  };
+
+  // Permanent delete from Store + Catalog + Cloud DB + Supabase Storage (alshams-media)
+  const handleConfirmPermanentDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeletingItem(true);
+    try {
+      if (deleteTarget.kind === 'artisan') {
+        const target = deleteTarget.item;
+        await permanentlyDeleteProduct(target, tenantId);
+        setArtisanProducts((prev) => prev.filter((p) => p.id !== target.id));
+        setDeleteTarget(null);
+        playSuccessSound();
+        triggerHaptic(20);
+        showToast(`تم حذف «${target.productName}» وصوره نهائياً من المتجر والكتالوج`);
+      } else {
+        const target = deleteTarget.item;
+        const ok = await deleteSupplierCatalogItem(target.id);
+        await deleteProductMediaFromStorage(Array.isArray(target.images) ? target.images : []).catch(() => 0);
+        if (ok) {
+          setSupplierItems((prev) => prev.filter((i) => i.id !== target.id));
+          setDeleteTarget(null);
+          playSuccessSound();
+          triggerHaptic(20);
+          showToast(`تم حذف «${target.name}» وصوره نهائياً`);
+        } else {
+          showToast('تعذر حذف الصنف، حاول مرة أخرى');
+        }
+      }
+    } finally {
+      setIsDeletingItem(false);
+    }
   };
 
   // Save Artisan Product from Editor Modal
@@ -768,7 +816,7 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
           </div>
 
           {/* Left cluster: Copy Link + Advanced Settings + Publish */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-full">
             <button
               type="button"
               onClick={() => {
@@ -1352,18 +1400,30 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
                                           </button>
                                         </div>
 
-                                        <button
-                                          type="button"
-                                          onClick={() => handleToggleSupplierItemActive(item)}
-                                          className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 transition cursor-pointer ${
-                                            isActive
-                                              ? 'bg-emerald-600 text-white'
-                                              : 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200'
-                                          }`}
-                                        >
-                                          {isActive ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                                          <span>{isActive ? 'مفعّل' : 'مخفي'}</span>
-                                        </button>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleToggleSupplierItemActive(item)}
+                                            title={isActive ? 'ظاهر بالمتجر — اضغط للإخفاء مؤقتاً' : 'مخفي — اضغط للإظهار بالمتجر'}
+                                            className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 transition cursor-pointer shrink-0 ${
+                                              isActive
+                                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                                : 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200 hover:bg-emerald-600 hover:text-white'
+                                            }`}
+                                          >
+                                            {isActive ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                                            <span>{isActive ? 'ظاهر' : 'مخفي'}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setDeleteTarget({ kind: 'supplier', item })}
+                                            title="حذف الصنف نهائياً"
+                                            aria-label="حذف الصنف"
+                                            className="w-6 h-6 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                          </button>
+                                        </div>
                                       </div>
 
                                       {/* Clickable Body -> Direct Edit */}
@@ -1488,18 +1548,34 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
                                           </button>
                                         </div>
 
-                                        <button
-                                          type="button"
-                                          onClick={() => handleToggleArtisanProductActive(product)}
-                                          className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 transition cursor-pointer ${
-                                            isActive
-                                              ? 'bg-emerald-600 text-white'
-                                              : 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200'
-                                          }`}
-                                        >
-                                          {isActive ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                                          <span>{isActive ? 'مفعّل' : 'مخفي'}</span>
-                                        </button>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleToggleArtisanProductActive(product)}
+                                            title={
+                                              isActive
+                                                ? 'ظاهر في المتجر — اضغط للإخفاء مؤقتاً (يبقى في الكتالوج)'
+                                                : 'مخفي من المتجر — اضغط للإظهار في المتجر'
+                                            }
+                                            className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 transition cursor-pointer shrink-0 ${
+                                              isActive
+                                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                                : 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200 hover:bg-emerald-600 hover:text-white'
+                                            }`}
+                                          >
+                                            {isActive ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                                            <span>{isActive ? 'ظاهر' : 'مخفي'}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setDeleteTarget({ kind: 'artisan', item: product })}
+                                            title="حذف المنتج أو إزالته من المتجر"
+                                            aria-label="حذف المنتج"
+                                            className="w-6 h-6 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                          </button>
+                                        </div>
                                       </div>
 
                                       {/* Clickable Body -> Open Direct Editor */}
@@ -1725,6 +1801,50 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
           onSave={handleSaveSupplierItem}
         />
       )}
+
+      {/* نافذة تأكيد الحذف النهائي مع اقتراح الإخفاء من المتجر فقط برمز العين */}
+      <ProductDeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        productName={
+          deleteTarget?.kind === 'artisan'
+            ? deleteTarget.item.productName
+            : deleteTarget?.item.name || ''
+        }
+        productImage={
+          deleteTarget?.kind === 'artisan'
+            ? deleteTarget.item.imageUrl || deleteTarget.item.input?.productImageUrl || null
+            : deleteTarget?.item.images?.[0] || null
+        }
+        context="store"
+        isVisibleInStore={
+          deleteTarget?.kind === 'artisan'
+            ? deleteTarget.item.inStore !== false && deleteTarget.item.isPublishedInStore !== false
+            : deleteTarget?.item.inStore !== false
+        }
+        isDeleting={isDeletingItem}
+        onHideInstead={async () => {
+          if (!deleteTarget) return;
+          const current = deleteTarget;
+          setDeleteTarget(null);
+          if (current.kind === 'artisan') {
+            const currentlyVisible =
+              current.item.inStore !== false && current.item.isPublishedInStore !== false;
+            if (currentlyVisible) {
+              await handleToggleArtisanProductActive(current.item);
+            } else {
+              showToast(`«${current.item.productName}» مخفي بالفعل من المتجر وموجود بالكتالوج`);
+            }
+          } else {
+            if (current.item.inStore !== false) {
+              await handleToggleSupplierItemActive(current.item);
+            } else {
+              showToast(`«${current.item.name}» مخفي بالفعل من المتجر`);
+            }
+          }
+        }}
+        onConfirmPermanentDelete={handleConfirmPermanentDelete}
+        onClose={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

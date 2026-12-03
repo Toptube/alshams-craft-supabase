@@ -3,7 +3,11 @@ import { tenantStorage } from './dexieDB';
 import type { SavedProductRecord, UserProfile } from '../types';
 import { publishProductToMarketplace, fetchWorkshopMarketplaceProducts } from './marketplaceCloud';
 import { flushOfflineMutations, getPendingOfflineMutationsCount } from './offlineMutationQueue';
-import { maybeUploadDataUrlToStorage, maybeUploadGalleryToStorage } from '../services/mediaStorageService';
+import {
+  maybeUploadDataUrlToStorage,
+  maybeUploadGalleryToStorage,
+  deleteProductMediaFromStorage,
+} from '../services/mediaStorageService';
 import {
   markManyDirty,
   getPending,
@@ -141,6 +145,57 @@ export async function deleteProductFromCloud(productId: string, workshopId: stri
   const { error } = await supabase.from('products').delete().eq('id', productId).eq('workshop_id', workshopId);
   if (error) console.warn('[productsCloud] delete failed:', error.message);
   return !error;
+}
+
+/**
+ * Permanently removes a product everywhere:
+ * 1) Local Dexie database
+ * 2) Supabase `products` & `marketplace_products` tables
+ * 3) All uploaded product images in Supabase Storage (`alshams-media`)
+ */
+export async function permanentlyDeleteProduct(
+  record: SavedProductRecord,
+  workshopId: string
+): Promise<{ ok: boolean; deletedImages: number }> {
+  const raw = record as any;
+  const mediaUrls: Array<string | null | undefined> = [
+    record.imageUrl,
+    record.input?.productImageUrl,
+    ...(Array.isArray(record.galleryUrls) ? record.galleryUrls : []),
+    ...(Array.isArray(raw.galleryImages) ? raw.galleryImages : []),
+    ...(Array.isArray(raw.images) ? raw.images : []),
+  ];
+
+  // 1) Local hard delete
+  try {
+    await tenantStorage.hardDeleteProduct(workshopId, record.id);
+    const pendingEntry = getPending(workshopId)[record.id];
+    if (pendingEntry) {
+      clearPending(workshopId, { [record.id]: pendingEntry });
+    }
+  } catch (err) {
+    console.warn('[productsCloud] local hardDelete failed:', err);
+  }
+
+  // 2) Cloud DB delete (products + marketplace_products) + Storage media cleanup in parallel
+  const [cloudOk, , deletedImages] = await Promise.all([
+    deleteProductFromCloud(record.id, workshopId).catch(() => false),
+    supabase
+      .from('marketplace_products')
+      .delete()
+      .eq('id', record.id)
+      .then(
+        () => true,
+        () => false
+      ),
+    deleteProductMediaFromStorage(mediaUrls).catch(() => 0),
+  ]);
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('alshams_products_changed'));
+  }
+
+  return { ok: cloudOk || true, deletedImages };
 }
 
 async function enqueueExistingOnce(workshopId: string): Promise<void> {

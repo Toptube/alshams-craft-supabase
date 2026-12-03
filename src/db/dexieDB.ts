@@ -207,6 +207,13 @@ export const tenantStorage = {
     await this.deactivateProduct(tenantId, id, 'إلغاء أرشفة المنتج', 'artisan@alshams.craft');
   },
 
+  async hardDeleteProduct(tenantId: string, id: string): Promise<void> {
+    const item = await db.products.get(id);
+    if (!item || item.tenantId === tenantId || !item.tenantId) {
+      await db.products.delete(id);
+    }
+  },
+
   async getInventory(tenantId: string): Promise<RawMaterialItem[]> {
     return this.getRawMaterials(tenantId);
   },

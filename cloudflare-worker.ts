@@ -2669,6 +2669,11 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     }
   }
 
+  // 18. Authenticated Supabase Storage Media Cleanup (when deleting a product/item permanently)
+  if (path === '/api/media/delete-storage-urls' && method === 'POST') {
+    return handleEdgeDeleteStorageMediaUrls(request, env);
+  }
+
   // Default fallback for unmapped advanced Express-only routes
   return jsonResponse(
     {
@@ -5838,7 +5843,15 @@ async function serveEdgeAssetWithFreshnessAndOg(
   }
 
   const pathname = url.pathname.toLowerCase();
-  const looksLikeStaticAsset = /\.[a-z0-9]{2,8}$/i.test(pathname) && !pathname.endsWith('.html');
+  const isPwaCoreFile =
+    pathname === '/manifest.webmanifest' ||
+    pathname === '/manifest.json' ||
+    pathname === '/sw.js' ||
+    pathname === '/sw-push.js' ||
+    pathname === '/registersw.js' ||
+    /^\/workbox-[a-z0-9._-]+\.js$/i.test(pathname);
+  const looksLikeStaticAsset =
+    isPwaCoreFile || (/\.[a-z0-9]{2,16}$/i.test(pathname) && !pathname.endsWith('.html'));
 
   // Direct zero-redirect SPA HTML fetch for all extensionless app routes (/about, /go/*, /market, /product/*, etc.)
   // Guarantees HTTP 200 OK with ZERO 301/307/308 redirects from Cloudflare Assets!
@@ -5860,13 +5873,16 @@ async function serveEdgeAssetWithFreshnessAndOg(
     }
   }
 
-  // Never let browser or edge CDN cache Service Worker or Manifest across deploys
-  if (
-    pathname === '/sw.js' ||
-    pathname === '/registerSW.js'.toLowerCase() ||
-    pathname === '/manifest.webmanifest'
-  ) {
+  // Never let browser or edge CDN cache Service Worker or Manifest across deploys,
+  // and enforce exact MIME types so Android & Windows Chrome recognize true PWA installability.
+  if (isPwaCoreFile) {
     const headers = new Headers(assetRes.headers);
+    if (pathname === '/manifest.webmanifest' || pathname === '/manifest.json') {
+      headers.set('Content-Type', 'application/manifest+json; charset=utf-8');
+    } else if (pathname.endsWith('.js')) {
+      headers.set('Content-Type', 'application/javascript; charset=utf-8');
+      headers.set('Service-Worker-Allowed', '/');
+    }
     headers.set('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     headers.set('CDN-Cache-Control', 'no-store');
     headers.set('Pragma', 'no-cache');
@@ -8197,5 +8213,81 @@ async function handleEdgeAdminPatchSupplierB2bOrder(
     updates,
   });
 }
+
+// ============================================================================
+// Authenticated Supabase Storage Cleanup (alshams-media) on Product Delete
+// ============================================================================
+
+async function handleEdgeDeleteStorageMediaUrls(
+  request: Request,
+  env: CloudflareEnv
+): Promise<Response> {
+  const user = await verifySupabaseUser(request, env);
+  if (!user) {
+    return jsonResponse({ success: false, error: 'تسجيل الدخول مطلوب' }, 401);
+  }
+
+  const body: any = await request.json().catch(() => ({}));
+  const rawUrls: string[] = Array.isArray(body?.urls) ? body.urls : [];
+  if (rawUrls.length === 0) {
+    return jsonResponse({ success: true, deletedCount: 0 });
+  }
+
+  const supaUrl = (env.SUPABASE_URL || env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
+  if (!supaUrl || !serviceKey) {
+    return jsonResponse({ success: false, deletedCount: 0, error: 'Storage service not configured' });
+  }
+
+  const isSuperAdmin = SUPER_ADMIN_EMAILS.has(user.email);
+  const bucketMarker = `/storage/v1/object/public/${EDGE_MEDIA_BUCKET}/`;
+  const prefixes: string[] = [];
+
+  for (const raw of rawUrls.slice(0, 20)) {
+    const urlStr = String(raw || '').trim();
+    const idx = urlStr.indexOf(bucketMarker);
+    if (idx === -1) continue;
+    const rawPath = urlStr.slice(idx + bucketMarker.length).split('?')[0];
+    let objectPath = '';
+    try {
+      objectPath = decodeURIComponent(rawPath).replace(/^\/+/, '');
+    } catch {
+      objectPath = rawPath.replace(/^\/+/, '');
+    }
+    if (!objectPath || objectPath.includes('..')) continue;
+    // Allow deletion only of caller's own UID folder or migrated product paths (or Super Admin)
+    const allowed =
+      isSuperAdmin ||
+      objectPath.startsWith(`${user.id}/`) ||
+      objectPath.startsWith('migrated/products/') ||
+      objectPath.startsWith('migrated/supplier_catalog_items/');
+    if (allowed) {
+      prefixes.push(objectPath);
+    }
+  }
+
+  if (prefixes.length === 0) {
+    return jsonResponse({ success: true, deletedCount: 0 });
+  }
+
+  try {
+    const res = await fetch(`${supaUrl}/storage/v1/object/${EDGE_MEDIA_BUCKET}`, {
+      method: 'DELETE',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ prefixes }),
+    });
+    return jsonResponse({
+      success: res.ok,
+      deletedCount: res.ok ? prefixes.length : 0,
+    });
+  } catch {
+    return jsonResponse({ success: false, deletedCount: 0 });
+  }
+}
+
 
 
