@@ -1355,7 +1355,7 @@ export const LandingSystemsDrawer: React.FC<LandingSystemsDrawerProps> = ({
                         {isEn ? 'Build Your Own Plan (Flexible)' : 'فصّل اشتراكك بمزاجك (الباقات)'}
                       </span>
                       <span className="text-[10px] font-black shrink-0" style={{ color: theme.accentText }}>
-                        {isEn ? '0 EGP Now' : '0 ج.م الآن'}
+                        {isEn ? 'Free Now' : 'مجاناً لفترة محدودة'}
                       </span>
                     </div>
                     <p className="text-[11px] truncate mt-0.5" style={{ color: theme.mutedColor }}>

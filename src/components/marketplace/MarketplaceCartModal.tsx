@@ -1299,7 +1299,7 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
                 {shippingCost === 0 &&
                 (isThresholdFreeShipping || isCouponFreeShipping || isProductFreeShipping) ? (
                   <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
-                    شحن مجاني (0 ج.م) ✓
+                    شحن مجاني بالكامل ✓
                   </span>
                 ) : (
                   <span className="font-mono font-bold text-[#0C1427] dark:text-[#F7F3EA]">{shippingCost} ج.م</span>

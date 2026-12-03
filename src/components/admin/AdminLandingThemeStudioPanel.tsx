@@ -49,7 +49,7 @@ const DEFAULT_LANDING_OFFER: WelcomeOfferPopupConfig = {
   badge: 'عرض الإطلاق المجاني — منظومة الشمساوية',
   headline: 'ابدأ مجاناً وفعّل متجرك العالمي الآن!',
   description: 'سجّل حسابك كفنان أو مورد واحصل على متجر إلكتروني متكامل وباقة التأسيس مجاناً لفترة محدودة.',
-  rewardHighlight: '0 ج.م لفترة محدودة',
+  rewardHighlight: 'مجاناً لفترة محدودة',
   couponCode: 'SHAMS2026',
   ctaLabel: 'ابدأ حسابك المجاني الآن',
   ctaAction: 'register',

@@ -447,7 +447,7 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
               <Sliders className="w-4 h-4 shrink-0" />
               <span>اشتراكك بمزاجك</span>
               <span aria-hidden="true" className="opacity-40">·</span>
-              <span className="text-emerald-700 dark:text-emerald-400">عرض الإطلاق: كل الباقات 0 ج.م لفترة محدودة</span>
+              <span className="text-emerald-700 dark:text-emerald-400">عرض الإطلاق: كل الباقات مجاناً لفترة محدودة</span>
             </div>
             <h2 className="text-base sm:text-xl font-black text-[#0C1427] dark:text-[#F7F3EA] leading-snug">
               افتح بس اللي تحتاجه في {isSupplier ? 'لوحة المورد' : 'ورشتك'} — وبدّل في أي وقت من غير ما تضيع بياناتك
@@ -472,8 +472,8 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
                   التكلفة الآن
                 </span>
                 <div className="flex items-baseline justify-center gap-1.5">
-                  <span className="text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-400">
-                    0 ج.م
+                  <span className="font-sans text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-400">
+                    مجاناً
                   </span>
                   {regularTotalMonthly > 0 && (
                     <span className="text-[11px] line-through text-[#94A3B8]">
@@ -696,14 +696,11 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
                     <div className="font-mono tabular-nums">
                       {pkg.isAlwaysFree ? (
                         <div className="flex items-baseline gap-1.5">
-                          <span className="text-sm font-black text-emerald-700 dark:text-emerald-400">0 ج.م</span>
-                          <span className="font-sans text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8]">
-                            / للأبد
-                          </span>
+                          <span className="font-sans text-sm font-black text-emerald-700 dark:text-emerald-400">مجاناً للأبد</span>
                         </div>
                       ) : (
                         <div className="flex items-baseline gap-2">
-                          <span className="text-sm font-black text-[#C2410C] dark:text-[#FBBF24]">0 ج.م الآن</span>
+                          <span className="font-sans text-xs sm:text-sm font-black text-[#C2410C] dark:text-[#FBBF24]">مجاناً لفترة محدودة</span>
                           <span className="text-[11px] line-through text-[#94A3B8]">
                             {pkg.monthlyPriceEgp} ج.م/شهر
                           </span>
@@ -992,8 +989,8 @@ export const MySubscriptionsPage: React.FC<MySubscriptionsPageProps> = ({
               {selectedIds.length} من {packages.length} باقات
             </strong>{' '}
             ·{' '}
-            <strong className="font-black text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
-              0 ج.م الآن
+            <strong className="font-black text-emerald-700 dark:text-emerald-400 font-sans">
+              مجاناً لفترة محدودة
             </strong>{' '}
             · التعديل يحفظ كل بياناتك القديمة ويربطها تلقائياً.
           </span>
@@ -1162,7 +1159,7 @@ export const PackageSelectionOnboardingModal: React.FC<PackageSelectionOnboardin
                         {title}
                       </span>
                       <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-400">
-                        {pkg.isAlwaysFree ? 'مجانية للأبد' : '0 ج.م (مجاناً لفترة محدودة)'}
+                        {pkg.isAlwaysFree ? 'مجانية للأبد' : 'مجاناً لفترة محدودة'}
                       </span>
                     </div>
                     <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-relaxed">

@@ -553,7 +553,7 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
                     <span className="text-[10px] font-sans" style={{ color: theme.mutedColor }}>عمل معروض</span>
                   </div>
                   <div className="rounded-lg p-2 border" style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}>
-                    <span className="block text-sm font-black">0 ج.م</span>
+                    <span className="block text-sm font-black font-sans text-emerald-600 dark:text-emerald-400">مجاناً</span>
                     <span className="text-[10px] font-sans" style={{ color: theme.mutedColor }}>مجانية للأبد</span>
                   </div>
                 </div>
@@ -1479,7 +1479,7 @@ export const PackageFunnelLandingPage: React.FC<PackageFunnelLandingPageProps> =
             </div>
 
             <p className="text-xs font-bold" style={{ color: theme.mutedColor }}>
-              الباقة الأساسية مجانية للأبد · وهذه الباقة مفتوحة حالياً مجاناً (0 ج.م) بمناسبة الإطلاق · تفصيل اشتراكك على قد شغلك بس.
+              الباقة الأساسية مجانية للأبد · وهذه الباقة مفتوحة حالياً مجاناً لفترة محدودة بمناسبة الإطلاق · تفصيل اشتراكك على قد شغلك بس.
             </p>
           </div>
 

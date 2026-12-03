@@ -352,7 +352,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         },
         {
           q: 'Are all other pro packages really free for a limited time?',
-          a: `Yes! To celebrate our launch, you can activate the Global Storefront (${storefrontThemesCount} themes and growing automatically), Cost Calculator, Inventory & Treasuries, HR Payroll, and Supplier Barcode POS completely free (0 EGP) for a limited time.`,
+          a: `Yes! To celebrate our launch, you can activate the Global Storefront (${storefrontThemesCount} themes and growing automatically), Cost Calculator, Inventory & Treasuries, HR Payroll, and Supplier Barcode POS completely free for a limited time.`,
         },
         {
           q: 'Does the platform still work if my workshop or shop loses internet?',
@@ -370,7 +370,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         },
         {
           q: 'هل فعلاً باقي الباقات مجانية حالياً لفترة محدودة؟',
-          a: `نعم! بمناسبة الإطلاق، يمكنك تفعيل باقات المتجر العالمي (${storefrontThemesCount} سمة حالياً وتزيد تلقائياً)، حاسبة التكاليف، المخازن والخزائن، الموارد البشرية، وكاشير نقاط البيع للموردين مجاناً بالكامل (0 ج.م) لفترة محدودة.`,
+          a: `نعم! بمناسبة الإطلاق، يمكنك تفعيل باقات المتجر العالمي (${storefrontThemesCount} سمة حالياً وتزيد تلقائياً)، حاسبة التكاليف، المخازن والخزائن، الموارد البشرية، وكاشير نقاط البيع للموردين مجاناً بالكامل لفترة محدودة.`,
         },
         {
           q: 'هل المنظومة تعمل لو الإنترنت قطع في الورشة أو المحل؟',
@@ -794,7 +794,7 @@ ${
               <span aria-hidden="true">·</span>
               <span>{isEn ? 'Core + Personal Profile Free Forever' : 'الأساسي + صفحتك الشخصية مجاناً للأبد'}</span>
               <span aria-hidden="true">·</span>
-              <span>{isEn ? 'Launch Offer: All Packages 0 EGP' : 'عرض الإطلاق: كل الباقات 0 ج.م لفترة محدودة'}</span>
+              <span>{isEn ? 'Launch Offer: All Packages Free for a Limited Time' : 'عرض الإطلاق: اشترك الآن مجاناً لفترة محدودة'}</span>
             </div>
           </div>
 
@@ -904,13 +904,13 @@ ${
             ? [
                 { num: `${storefrontThemesCount}`, label: 'Ready Global Storefront Themes (Growing Automatically)' },
                 { num: '7', label: 'Integrated Suites: ERP · POS · FCA · CRM · HR · AI · Cloud' },
-                { num: '0 EGP', label: 'Core Package + Personal Profile Free Forever' },
+                { num: 'Free', label: 'Core Package + Personal Profile Free Forever' },
                 { num: '100%', label: 'Works Seamlessly Online in the Cloud & Offline' },
               ]
             : [
                 { num: `${storefrontThemesCount}`, label: 'سمات متجر عالمية جاهزة (تزيد تلقائياً)' },
                 { num: '7', label: 'أنظمة مدمجة: ERP · POS · FCA · CRM · HR · AI · Cloud' },
-                { num: '0 ج.م', label: 'الباقة الأساسية + صفحتي الشخصية مجانية للأبد' },
+                { num: 'مجاناً', label: 'الباقة الأساسية + صفحتي الشخصية مجانية للأبد' },
                 { num: '100%', label: 'يعمل أونلاين سحابياً وأوفلاين بدون إنترنت' },
               ]
           ).map((kpi, idx) => (
@@ -1079,7 +1079,7 @@ ${
               </h2>
               <p className="text-xs sm:text-sm font-semibold leading-relaxed" style={{ color: theme.mutedColor }}>
                 {isEn
-                  ? 'Start with the Core Package + your Personal Profile free forever. From «My Subscriptions», toggle only the modules you need (Storefront only, Costing & Stock, Shamousa alone or with Saqr, or the full suite) — and switch anytime without losing a single record. During launch, every package is 0 EGP!'
+                  ? 'Start with the Core Package + your Personal Profile free forever. From «My Subscriptions», toggle only the modules you need (Storefront only, Costing & Stock, Shamousa alone or with Saqr, or the full suite) — and switch anytime without losing a single record. During launch, every package is completely free for a limited time!'
                   : 'الباقة الأساسية وصفحتك الشخصية مجاناً للأبد، ومن جوه «اشتراكاتي» تقدر تفتح اللي تحتاجه بس (متجر بس، حاسبة ومخزن بس، شموسة لوحدها أو مع صقر، أو المنظومة كلها) وتبدّل في أي وقت من غير ما تضيع أي بيانات — وحالياً كل الباقات مجاناً بالكامل لفترة محدودة!'}
               </p>
             </div>
@@ -1181,10 +1181,10 @@ ${
                             {isEn
                               ? pkg.isAlwaysFree
                                 ? 'Free Forever'
-                                : '0 EGP Now'
+                                : 'Free for a Limited Time'
                               : pkg.isAlwaysFree
                               ? 'مجانية للأبد'
-                              : '0 ج.م الآن'}
+                              : 'مجاناً لفترة محدودة'}
                           </span>
                         </div>
                         <h3 className="text-sm sm:text-base font-black leading-snug">{titleText}</h3>
@@ -1224,8 +1224,8 @@ ${
                       </span>
                     ) : (
                       <div className="flex items-baseline gap-1.5">
-                        <span className="font-black" style={{ color: theme.accentText }}>
-                          {isEn ? '0 EGP' : '0 ج.م'}
+                        <span className="font-sans font-black" style={{ color: theme.accentText }}>
+                          {isEn ? 'Free Now' : 'مجاناً لفترة محدودة'}
                         </span>
                         <span className="line-through opacity-60 text-[11px]" style={{ color: theme.mutedColor }}>
                           {pkg.monthlyPriceEgp} {isEn ? 'EGP/mo' : 'ج.م/شهر'}
@@ -1268,8 +1268,8 @@ ${
                         : `تفصيلتك الحالية: اخترت ${activeCount} من ${subscriptionPackages.length} باقات`}
                     </span>
                     <span aria-hidden="true" style={{ color: theme.mutedColor }}>·</span>
-                    <span className="font-mono tabular-nums" style={{ color: theme.accentText }}>
-                      {isEn ? '0 EGP Today' : 'تكلفتك اليوم: 0 ج.م'}
+                    <span className="font-sans font-black" style={{ color: theme.accentText }}>
+                      {isEn ? 'Free for a Limited Time' : 'اشترك الآن مجاناً لفترة محدودة'}
                     </span>
                     {regularSum > 0 && (
                       <span className="font-mono tabular-nums line-through text-[11px]" style={{ color: theme.mutedColor }}>
