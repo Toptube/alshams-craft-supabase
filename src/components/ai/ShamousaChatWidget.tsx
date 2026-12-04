@@ -39,6 +39,7 @@ import { authedFetch } from '../../lib/apiClient';
 import type { UserProfile } from '../../types';
 import { DraggableShamosa } from './DraggableShamosa';
 import { db, tenantStorage } from '../../db/dexieDB';
+import { compressImageFile } from '../../utils/imageCompressor';
 import { fetchMemberPersonalProfile, getCachedMemberPersonalProfile } from '../../db/memberProfileService';
 import { getWorkOrdersFromSupabase } from '../../db/workshopInvoicesCloud';
 import { playTaskDoneSound, playButtonClickSound, playSuccessSound } from '../../lib/sounds';
@@ -1154,9 +1155,26 @@ export const ShamousaChatWidget: React.FC<ShamousaChatWidgetProps> = ({
     }
   }, [messages, isOpen, activeTab, shamousaSpeech.isEnabled]);
 
-  const handleAttachmentSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAttachmentSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+    if (file.type.startsWith('image/')) {
+      try {
+        const compressed = await compressImageFile(file, {
+          maxWidth: 1024,
+          maxHeight: 1024,
+          targetMaxKb: 130,
+          initialQuality: 0.78,
+        });
+        const detectedMime = compressed.match(/^data:(image\/[a-z+.-]+);/i)?.[1] || 'image/webp';
+        setPendingAttachment({ base64: compressed, mimeType: detectedMime, name: file.name });
+        setTimeout(() => inputRef.current?.focus(), 100);
+        return;
+      } catch {
+        // Fall through only for non-decodable formats
+      }
+    }
     const reader = new FileReader();
     reader.onload = (event) => {
       const base64 = event.target?.result as string;
@@ -1164,7 +1182,6 @@ export const ShamousaChatWidget: React.FC<ShamousaChatWidgetProps> = ({
       setTimeout(() => inputRef.current?.focus(), 100);
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   // Daily Tasks state

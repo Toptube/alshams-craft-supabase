@@ -68,7 +68,7 @@ import {
   detectSocialPlatform,
   getSkillLevelMeta,
 } from '../../types/artisanGrowth';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, compressImageDataUrl } from '../../utils/imageCompressor';
 import { playButtonClickSound, playErrorSound, playSuccessSound } from '../../lib/sounds';
 import { ArtisanAvatar } from '../brand/BrandAssets';
 import { archiveReplacedImage } from '../../services/imageRollbackService';
@@ -404,33 +404,40 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
   const handleConfirmCroppedImage = async (croppedDataUrl: string) => {
     const mode = cropperState.mode;
     setCropperState({ isOpen: false, imageSrc: null, mode: 'cover' });
+    const safeCompressed = await compressImageDataUrl(croppedDataUrl, {
+      maxWidth: mode === 'avatar' ? 512 : 1280,
+      maxHeight: mode === 'avatar' ? 512 : 720,
+      targetMaxKb: mode === 'avatar' ? 75 : 120,
+      initialQuality: 0.78,
+    }).catch(() => croppedDataUrl);
+
     if (mode === 'avatar') {
       const rollbackSlot = `profile_logo_${currentUserProfile?.workshopId || currentUserProfile?.id || targetMemberId || 'default'}`;
       archiveReplacedImage(
         rollbackSlot,
         'صورتي الشخصية وشعار البراند',
         personalAvatarDraft || rawProfile?.brandLogo || '',
-        croppedDataUrl
+        safeCompressed
       );
-      setPersonalAvatarDraft(croppedDataUrl);
-      // Immediately persist cropped avatar to cloud
-      const res = await saveMemberPersonalProfile({ personalAvatar: croppedDataUrl }).catch(() => null);
+      setPersonalAvatarDraft(safeCompressed);
+      // Immediately persist compressed cropped avatar to cloud
+      const res = await saveMemberPersonalProfile({ personalAvatar: safeCompressed }).catch(() => null);
       if (res?.success && res.profile) {
         setRawProfile(res.profile);
-        setPersonalAvatarDraft(res.profile.personalAvatar || croppedDataUrl);
+        setPersonalAvatarDraft(res.profile.personalAvatar || safeCompressed);
         playSuccessSound();
-        setSaveFeedback({ text: '✓ تم قص وحفظ صورتك الشخصية في السحابة بنجاح!' });
+        setSaveFeedback({ text: '✓ تم ضغط وقص وحفظ صورتك الشخصية في السحابة بنجاح!' });
         setTimeout(() => setSaveFeedback(null), 3200);
       }
     } else {
-      setCoverImageDraft(croppedDataUrl);
-      // Immediately persist cropped cover image to cloud
-      const res = await saveMemberPersonalProfile({ coverImage: croppedDataUrl }).catch(() => null);
+      setCoverImageDraft(safeCompressed);
+      // Immediately persist compressed cropped cover image to cloud
+      const res = await saveMemberPersonalProfile({ coverImage: safeCompressed }).catch(() => null);
       if (res?.success && res.profile) {
         setRawProfile(res.profile);
-        setCoverImageDraft(res.profile.coverImage || croppedDataUrl);
+        setCoverImageDraft(res.profile.coverImage || safeCompressed);
         playSuccessSound();
-        setSaveFeedback({ text: '✓ تم ضبط وحفظ صورة الغلاف في السحابة بنجاح!' });
+        setSaveFeedback({ text: '✓ تم ضغط وحفظ صورة الغلاف في السحابة بنجاح!' });
         setTimeout(() => setSaveFeedback(null), 3200);
       }
     }

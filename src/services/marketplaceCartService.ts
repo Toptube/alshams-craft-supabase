@@ -113,6 +113,11 @@ export function addToCart(item: MarketplaceCartItem): MarketplaceCartItem[] {
 
   if (existingIndex > -1) {
     current[existingIndex].quantity += item.quantity;
+    if (Number.isFinite(item.price) && item.price > 0) {
+      current[existingIndex].price = item.price;
+    }
+    if (item.productName) current[existingIndex].productName = item.productName;
+    if (item.imageUrl) current[existingIndex].imageUrl = item.imageUrl;
     if (item.customNotes) {
       current[existingIndex].customNotes = item.customNotes;
     }
@@ -125,6 +130,66 @@ export function addToCart(item: MarketplaceCartItem): MarketplaceCartItem[] {
 
   saveStoredCart(current);
   return current;
+}
+
+/**
+ * Synchronizes prices of items already sitting in the customer's cart against fresh live cloud products.
+ * Ensures any price edit by an artisan reflects instantly in the cart & checkout screen.
+ */
+export function syncCartPricesWithLiveCatalog(liveProducts: Array<any>): MarketplaceCartItem[] {
+  const current = getStoredCart();
+  if (!Array.isArray(current) || current.length === 0 || !Array.isArray(liveProducts) || liveProducts.length === 0) {
+    return current;
+  }
+  const byId = new Map<string, any>();
+  liveProducts.forEach((p) => {
+    if (p && p.id) byId.set(String(p.id), p);
+  });
+
+  let changed = false;
+  const updated = current.map((item) => {
+    const live = byId.get(String(item.productId));
+    if (!live) return item;
+    let nextPrice = Number(live.store_price ?? live.storePrice ?? live.retail_price ?? live.retailPrice ?? 0);
+    const variants: any[] = Array.isArray(live.size_variants)
+      ? live.size_variants
+      : Array.isArray(live.sizeVariants)
+      ? live.sizeVariants
+      : [];
+    if (item.selectedSize && variants.length > 0) {
+      const matched = variants.find((v) => String(v?.label || '').trim() === String(item.selectedSize).trim());
+      if (matched) {
+        const vp = Number(matched.egpPrice ?? matched.price ?? 0);
+        if (vp > 0) nextPrice = vp;
+      }
+    }
+    const disc = live.product_discount || live.productDiscount;
+    if (disc?.enabled && nextPrice > 0) {
+      const notExpired = !disc.endsAt || new Date(disc.endsAt).getTime() > Date.now();
+      if (notExpired) {
+        if (disc.type === 'percent' && Number(disc.value) > 0 && Number(disc.value) < 100) {
+          nextPrice = Math.max(1, Math.round(nextPrice * (1 - Number(disc.value) / 100)));
+        } else if (disc.type === 'fixed' && Number(disc.value) > 0) {
+          nextPrice = Math.max(1, Math.round(nextPrice - Number(disc.value)));
+        }
+      }
+    }
+
+    if (nextPrice > 0 && Math.abs(nextPrice - Number(item.price || 0)) >= 0.5) {
+      changed = true;
+      return {
+        ...item,
+        price: nextPrice,
+        productName: live.product_name || live.productName || item.productName,
+      };
+    }
+    return item;
+  });
+
+  if (changed) {
+    saveStoredCart(updated);
+  }
+  return updated;
 }
 
 export function updateCartItemQuantity(cartItemId: string, newQty: number): MarketplaceCartItem[] {

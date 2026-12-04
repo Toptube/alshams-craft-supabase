@@ -55,6 +55,7 @@ import {
   saveStoredMarketBuilderConfig,
   compressImageFileToDataUrl,
 } from '../../types/marketplaceBuilder';
+import { compressImageDataUrl } from '../../utils/imageCompressor';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
 import { WORLD_STOREFRONT_THEME_LIST, normalizeStorefrontThemeId } from '../../lib/storefrontThemes';
@@ -130,6 +131,85 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
   const [dragCatIndex, setDragCatIndex] = useState<number | null>(null);
   const [dragMatrixIndex, setDragMatrixIndex] = useState<number | null>(null);
   const [editingGovRates, setEditingGovRates] = useState(false);
+  const [optimizingCloudMedia, setOptimizingCloudMedia] = useState(false);
+  const [cloudMediaProgress, setCloudMediaProgress] = useState<string | null>(null);
+
+  const handleCompressLegacyCloudMedia = async () => {
+    if (optimizingCloudMedia) return;
+    setOptimizingCloudMedia(true);
+    setCloudMediaProgress('جاري فحص الصور الثقيلة المخزنة في قاعدة البيانات...');
+    try {
+      const { data: sessData } = await supabase.auth.getSession();
+      const token = sessData?.session?.access_token;
+      if (!token) throw new Error('يرجى تسجيل الدخول بحساب السوبر أدمن أولاً');
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      };
+
+      let totalFixed = 0;
+      let totalSavedKb = 0;
+      let safetyLoops = 0;
+
+      while (safetyLoops < 15) {
+        safetyLoops += 1;
+        const scanRes = await fetch('/api/admin/media/heavy-scan', { headers, cache: 'no-store' });
+        const scanJson: any = await scanRes.json().catch(() => null);
+        if (!scanRes.ok || !scanJson?.ok) {
+          throw new Error(scanJson?.error || 'تعذر فحص الصور السحابية حالياً');
+        }
+        const batch: any[] = Array.isArray(scanJson.items) ? scanJson.items : [];
+        if (batch.length === 0) break;
+
+        for (const item of batch) {
+          setCloudMediaProgress(
+            `جاري ضغط "${item.label}" (${item.sizeKb} ك.ب → ≤ 95 ك.ب)... [تم تنظيف ${totalFixed}]`
+          );
+          const isLogo = item.column === 'logo_url' || item.column === 'personal_avatar';
+          const compressed = await compressImageDataUrl(item.dataUrl, {
+            maxWidth: isLogo ? 512 : 960,
+            maxHeight: isLogo ? 512 : 960,
+            targetMaxKb: isLogo ? 75 : 95,
+            initialQuality: 0.78,
+            preserveTransparency: item.column === 'logo_url',
+          });
+          const repRes = await fetch('/api/admin/media/replace-compressed', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              table: item.table,
+              id: item.id,
+              column: item.column,
+              compressedDataUrl: compressed,
+            }),
+          });
+          const repJson: any = await repRes.json().catch(() => null);
+          if (repRes.ok && repJson?.ok) {
+            totalFixed += 1;
+            totalSavedKb += Math.max(0, Number(item.sizeKb || 0) - Number(repJson.newSizeKb || 80));
+          }
+        }
+        if (scanJson.totalCount <= batch.length) break;
+      }
+
+      if (totalFixed === 0) {
+        const msg = '✅ قاعدة البيانات نظيفة 100% — لا توجد أي صور ثقيلة تحتاج للضغط!';
+        setCloudMediaProgress(msg);
+        onNotifySuccess(msg);
+      } else {
+        const savedMb = (totalSavedKb / 1024).toFixed(2);
+        const msg = `✅ تم ضغط ونقل ${totalFixed} صورة ثقيلة بنجاح وتوفير ${savedMb} ميجا من قاعدة البيانات!`;
+        setCloudMediaProgress(msg);
+        onNotifySuccess(msg);
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'حدث خطأ أثناء ضغط الصور السحابية';
+      setCloudMediaProgress(msg);
+      onNotifyError(msg);
+    } finally {
+      setOptimizingCloudMedia(false);
+    }
+  };
   const [syncingFxRates, setSyncingFxRates] = useState(false);
   const [isThemeStoreOpen, setIsThemeStoreOpen] = useState(false);
   const [showProCustomizer, setShowProCustomizer] = useState(false);
@@ -3044,6 +3124,32 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
               </button>
             </div>
           )}
+
+          {/* Cloud Heavy-Image Compressor & Storage Optimizer */}
+          <div className="rounded-2xl bg-gradient-to-br from-emerald-50 to-amber-50/60 dark:from-emerald-950/30 dark:to-[#0D162E] border-2 border-emerald-500/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-sm font-black text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-emerald-600" />
+                <span>ضاغط ومنظّف الصور السحابية القديمة (تحويل الميجا ← كيلوبايت)</span>
+              </div>
+              <p className="text-xs font-bold text-[#475569] dark:text-[#94A3B8]">
+                يفحص كل صور المنتجات والمتاجر القديمة المخزنة في قاعدة البيانات، ويضغط أي صورة ثقيلة تلقائياً لأقل من 95 كيلوبايت وينقلها للتخزين السحابي السريع.
+              </p>
+              {cloudMediaProgress && (
+                <div className="text-xs font-black text-emerald-700 dark:text-emerald-300 pt-1">
+                  {cloudMediaProgress}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={optimizingCloudMedia}
+              onClick={handleCompressLegacyCloudMedia}
+              className="shrink-0 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-black shadow-md cursor-pointer transition"
+            >
+              {optimizingCloudMedia ? 'جاري ضغط وتنظيف الصور...' : 'ضغط وتنظيف الصور القديمة الآن'}
+            </button>
+          </div>
 
           {/* Central Orders Search & Management */}
           <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 space-y-3">

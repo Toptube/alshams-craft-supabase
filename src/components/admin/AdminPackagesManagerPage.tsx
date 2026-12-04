@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { compressImageFile } from '../../utils/imageCompressor';
+import { maybeUploadDataUrlToStorage } from '../../services/mediaStorageService';
 import {
   ArrowDown,
   ArrowRight,
@@ -233,15 +235,20 @@ export const AdminPackagesManagerPage: React.FC<AdminPackagesManagerPageProps> =
     }
   };
 
-  const handleUploadLandingImage = (file: File | null, field: 'ogImageUrl' | 'heroImageUrl') => {
+  const handleUploadLandingImage = async (file: File | null, field: 'ogImageUrl' | 'heroImageUrl') => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setLandingDraft((prev) => ({ ...prev, [field]: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1200,
+        maxHeight: 800,
+        targetMaxKb: 120,
+        initialQuality: 0.78,
+      });
+      const hostedUrl = (await maybeUploadDataUrlToStorage(compressed, 'about', `pkg-${field}`)) || compressed;
+      setLandingDraft((prev) => ({ ...prev, [field]: hostedUrl }));
+    } catch {
+      showQuickNotice('تعذّر ضغط الصورة المرفوعة — جرّب صورة أخرى');
+    }
   };
 
   const handleSaveLandingEditor = async () => {

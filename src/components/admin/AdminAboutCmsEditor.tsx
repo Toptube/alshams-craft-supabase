@@ -37,6 +37,7 @@ import {
 import { buildStandaloneFunnelUrl } from '../../data/packageFunnels';
 import { ARABIC_FONT_OPTIONS } from '../../lib/themeFonts';
 import { maybeUploadDataUrlToStorage } from '../../services/mediaStorageService';
+import { compressImageFile } from '../../utils/imageCompressor';
 
 interface AdminAboutCmsEditorProps {
   config: AboutPageCmsConfig;
@@ -144,35 +145,20 @@ export const AdminAboutCmsEditor: React.FC<AdminAboutCmsEditorProps> = ({
     } catch {}
   };
 
-  /** Prepares a clean image and uploads it directly to Supabase Storage (alshams-media) */
+  /** Prepares a clean compressed image (<=130KB) and uploads it directly to Supabase Storage (alshams-media) */
   const prepareAndUploadImage = async (file: File, prefix: string): Promise<string> => {
-    const dataUrl = await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const maxDim = 1440;
-          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(String(reader.result || ''));
-            return;
-          }
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', 0.85));
-        };
-        img.onerror = () => resolve(String(reader.result || ''));
-        img.src = String(reader.result || '');
-      };
-      reader.onerror = () => resolve('');
-      reader.readAsDataURL(file);
-    });
-
-    if (!dataUrl) return '';
-    return (await maybeUploadDataUrlToStorage(dataUrl, 'about', prefix)) || dataUrl;
+    try {
+      const dataUrl = await compressImageFile(file, {
+        maxWidth: 1200,
+        maxHeight: 1200,
+        targetMaxKb: 130,
+        initialQuality: 0.78,
+      });
+      if (!dataUrl) return '';
+      return (await maybeUploadDataUrlToStorage(dataUrl, 'about', prefix)) || dataUrl;
+    } catch {
+      return '';
+    }
   };
 
   const handleSingleImageUpload = async (

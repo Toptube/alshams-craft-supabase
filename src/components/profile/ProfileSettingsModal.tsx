@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { UserProfile, Gender, ThemeMode, getDefaultFamilyNickname } from '../../types';
 import { COUNTRIES_CONFIG, getGenderArtistTitle } from '../../utils/macrameMath';
 import { tenantStorage } from '../../db/dexieDB';
+import { compressImageFile } from '../../utils/imageCompressor';
+import { maybeUploadDataUrlToStorage } from '../../services/mediaStorageService';
 import { updateWorkshopProfileInSupabase } from '../../db/supabaseService';
 import { updateSupplierProfileInBackend } from '../../db/supplierService';
 import {
@@ -513,53 +515,31 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     }
   };
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        // Enforce max dimension <= 256px
-        const maxDim = 256;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          // Ensure <= 150KB (150 * 1024 = 153,600 bytes)
-          let compressed = canvas.toDataURL('image/png');
-          if (compressed.length > 150 * 1024 * 1.37) {
-            compressed = canvas.toDataURL('image/jpeg', 0.85);
-          }
-          if (compressed.length > 150 * 1024 * 1.37) {
-            compressed = canvas.toDataURL('image/jpeg', 0.65);
-          }
-          const rollbackSlot = `profile_logo_${profile.workshopId || profile.id || 'default'}`;
-          archiveReplacedImage(rollbackSlot, 'شعار البراند وصورتي الشخصية', logoUrl, compressed);
-          setLogoUrl(compressed);
-        } else {
-          const rawUrl = reader.result as string;
-          const rollbackSlot = `profile_logo_${profile.workshopId || profile.id || 'default'}`;
-          archiveReplacedImage(rollbackSlot, 'شعار البراند وصورتي الشخصية', logoUrl, rawUrl);
-          setLogoUrl(rawUrl);
-        }
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 512,
+        maxHeight: 512,
+        targetMaxKb: 75,
+        initialQuality: 0.8,
+        preserveTransparency: true,
+      });
+      const hosted =
+        (await maybeUploadDataUrlToStorage(
+          compressed,
+          'logos',
+          String(profile.workshopId || profile.id || 'logo')
+        )) || compressed;
+      const rollbackSlot = `profile_logo_${profile.workshopId || profile.id || 'default'}`;
+      archiveReplacedImage(rollbackSlot, 'شعار البراند وصورتي الشخصية', logoUrl, hosted);
+      setLogoUrl(hosted);
+    } catch {
+      setValidationError('تعذر ضغط صورة الشعار — جرّب صورة أخرى أصغر أو بصيغة JPG/PNG.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const toggleSupplierBusinessType = (t: SupplierBusinessType) => {

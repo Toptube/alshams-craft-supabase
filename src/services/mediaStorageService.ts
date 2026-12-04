@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { compressImageDataUrl } from '../utils/imageCompressor';
 
 export const ALSHAMS_MEDIA_BUCKET = 'alshams-media';
 
@@ -40,11 +41,11 @@ function sanitizeSegment(raw: string): string {
 }
 
 /**
- * Automatically uploads a compact data:image/... URI to Supabase Storage (`alshams-media`)
- * scoped to the authenticated user's UID folder (`<auth.uid()>/<folder>/...`).
+ * Automatically compresses ANY heavy data:image/... URI (so no multi-MB image ever enters the DB/Storage)
+ * and uploads it to Supabase Storage (`alshams-media`) scoped to the user's UID folder.
  *
  * Graceful fallback: if offline, unauthenticated, or bucket hasn't been created yet via SQL,
- * transparently returns the original compact dataUrl so uploads never break.
+ * transparently returns the COMPACT compressed dataUrl (<= ~120KB) so uploads never bloat the DB.
  */
 export async function maybeUploadDataUrlToStorage(
   value: string | null | undefined,
@@ -52,11 +53,27 @@ export async function maybeUploadDataUrlToStorage(
   filePrefix = 'img'
 ): Promise<string | null> {
   if (!value || typeof value !== 'string') return value ?? null;
-  const trimmed = value.trim();
+  let trimmed = value.trim();
   if (!trimmed) return null;
 
   // Already a hosted HTTP/relative URL — keep as-is
   if (!trimmed.startsWith('data:image/')) return trimmed;
+
+  // Hard universal compression guard: crush any data:image/... exceeding ~140KB BEFORE uploading or falling back
+  if (trimmed.length > 190_000 && typeof document !== 'undefined') {
+    try {
+      const isSmallBrandAsset = folder === 'avatars' || folder === 'logos';
+      trimmed = await compressImageDataUrl(trimmed, {
+        maxWidth: isSmallBrandAsset ? 512 : 960,
+        maxHeight: isSmallBrandAsset ? 512 : 960,
+        targetMaxKb: isSmallBrandAsset ? 75 : 115,
+        initialQuality: 0.78,
+        preserveTransparency: folder === 'logos',
+      });
+    } catch {
+      // Keep trimmed if canvas cannot decode (e.g. animated gif)
+    }
+  }
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) return trimmed;
   if (Date.now() < bucketUnavailableUntil) return trimmed;

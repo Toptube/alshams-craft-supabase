@@ -18,6 +18,7 @@ import {
   syncPlatformSettingsFromCloud,
   getClientPrivacyActive,
   estimateDeliveryWindow,
+  syncCartPricesWithLiveCatalog,
 } from '../../services/marketplaceCartService';
 import {
   MarketplaceBuilderConfig,
@@ -229,6 +230,24 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
           ? rawItems.filter((i: any) => i && typeof i === 'object')
           : [];
         setCartItems(safeItems);
+
+        // Refresh live prices from cloud whenever checkout opens so artisan price edits reflect instantly
+        if (safeItems.length > 0) {
+          fetch('/api/marketplace/products', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((json: any) => {
+              const liveList = Array.isArray(json?.products)
+                ? json.products
+                : Array.isArray(json)
+                ? json
+                : [];
+              if (liveList.length > 0) {
+                const synced = syncCartPricesWithLiveCatalog(liveList);
+                setCartItems(synced);
+              }
+            })
+            .catch(() => {});
+        }
 
         const cust = customerUser || getStoredCustomerSession();
         syncPublicLoyaltyFromServer().then(({ config }) => setLoyaltyConfig(config));

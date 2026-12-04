@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { compressImageFile } from '../../utils/imageCompressor';
+import { maybeUploadDataUrlToStorage } from '../../services/mediaStorageService';
 import {
   ArrowRight,
   Save,
@@ -324,26 +326,22 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
     setTimeout(() => setCopiedToken(null), 1500);
   };
 
-  const handleMediaImageUpload = (slot: 'heroImageUrl' | 'materialsImageUrl' | 'supplierImageUrl', file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 1280;
-        const scale = Math.min(1, maxW / img.width);
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-          updateDesign((d) => ({ ...d, [slot]: dataUrl }));
-        }
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
+  const handleMediaImageUpload = async (
+    slot: 'heroImageUrl' | 'materialsImageUrl' | 'supplierImageUrl',
+    file: File
+  ) => {
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1280,
+        maxHeight: 900,
+        targetMaxKb: 130,
+        initialQuality: 0.78,
+      });
+      const hosted = (await maybeUploadDataUrlToStorage(compressed, 'about', `landing-${slot}`)) || compressed;
+      updateDesign((d) => ({ ...d, [slot]: hosted }));
+    } catch {
+      // Ignore corrupt file
+    }
   };
 
   const handleAssetUpload = async (

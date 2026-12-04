@@ -80,6 +80,7 @@ import {
   getStoredCart,
   getStoredCustomerSession,
   syncPlatformSettingsFromCloud,
+  syncCartPricesWithLiveCatalog,
 } from '../../services/marketplaceCartService';
 import {
   WishlistItem,
@@ -349,8 +350,8 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
   useEffect(() => {
     let isMounted = true;
     syncPlatformSettingsFromCloud().catch(() => {});
-    const load = async () => {
-      setLoading(true);
+    const load = async (silent = false) => {
+      if (!silent) setLoading(true);
       setErrorNotice(null);
       try {
         let data = await fetchPublicStorefrontBySlug(slug);
@@ -416,7 +417,9 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               });
             }
 
-            if (typeof navigator === 'undefined' || navigator.onLine) {
+            // Only fall back to direct Supabase query if Worker /api/store/:slug returned 0 products
+            // (Avoids re-downloading large rows or overwriting fresh no-store Worker prices with a stale view!)
+            if (mergedMap.size === 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
               try {
                 const sourceTable = isOwnerPreview ? 'marketplace_products' : 'public_marketplace_products';
                 const { data: marketData } = await supabase
@@ -513,30 +516,34 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
             setLayoutCols(resolvedCols === 1 ? 1 : resolvedCols === 3 ? 3 : 2);
             setProductOrder(resolvedOrder || []);
 
+            const normalizedLiveProducts = finalProducts
+              .filter(
+                (p: any) =>
+                  p.status !== 'rejected' &&
+                  !rejectedIds.has(p.id) &&
+                  !p.dimensions?.__artisanExt?.hiddenInStore &&
+                  (p.workshop_id || p.workshopId) === targetWorkshopId
+              )
+              .map((p: any) =>
+                normalizeCloudProduct({
+                  ...p,
+                  brand_name: data!.workshop.brandName,
+                  artist_name: data!.workshop.artistName,
+                  phone_number: p.phone_number || data!.workshop.phoneNumber,
+                  logo_url: p.logo_url || data!.workshop.logoUrl,
+                  store_slug: data!.workshop.storeSlug,
+                })
+              );
+
+            syncCartPricesWithLiveCatalog(normalizedLiveProducts);
+
             setStoreData({
               workshop: {
                 ...data.workshop,
                 storeLayoutCols: resolvedCols,
                 storeProductOrder: resolvedOrder,
               },
-              products: finalProducts
-                .filter(
-                  (p: any) =>
-                    p.status !== 'rejected' &&
-                    !rejectedIds.has(p.id) &&
-                    !p.dimensions?.__artisanExt?.hiddenInStore &&
-                    (p.workshop_id || p.workshopId) === targetWorkshopId
-                )
-                .map((p: any) =>
-                  normalizeCloudProduct({
-                    ...p,
-                    brand_name: data!.workshop.brandName,
-                    artist_name: data!.workshop.artistName,
-                    phone_number: p.phone_number || data!.workshop.phoneNumber,
-                    logo_url: p.logo_url || data!.workshop.logoUrl,
-                    store_slug: data!.workshop.storeSlug,
-                  })
-                ),
+              products: normalizedLiveProducts,
             });
           } else {
             const fallbackWid = ownerProfile?.tenantId || ownerProfile?.workshopId || ownerProfile?.id || slug;
@@ -621,8 +628,48 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
     };
 
     load();
+
+    // Instant Realtime + tab-focus sync so any artisan price/theme edit appears live on customer screens
+    let refreshTimer: number | null = null;
+    const scheduleSilentRefresh = () => {
+      if (refreshTimer) window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => {
+        if (isMounted) load(true);
+      }, 250);
+    };
+
+    const rtSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const rtChannel = supabase
+      .channel(`storefront_live_prices_${slug}_${rtSuffix}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'marketplace_products' },
+        scheduleSilentRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'workshops' },
+        scheduleSilentRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_settings' },
+        scheduleSilentRefresh
+      )
+      .subscribe();
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') scheduleSilentRefresh();
+    };
+    window.addEventListener('focus', scheduleSilentRefresh);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
     return () => {
       isMounted = false;
+      if (refreshTimer) window.clearTimeout(refreshTimer);
+      window.removeEventListener('focus', scheduleSilentRefresh);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      supabase.removeChannel(rtChannel).catch(() => {});
     };
   }, [slug, isOwnerPreview]);
 

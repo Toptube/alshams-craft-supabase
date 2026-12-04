@@ -15,6 +15,7 @@ import {
   addProductReview,
   getProductReviews,
   syncPlatformSettingsFromCloud,
+  syncCartPricesWithLiveCatalog,
 } from '../../services/marketplaceCartService';
 import { fetchApprovedMarketplaceProducts } from '../../db/marketplaceCloud';
 import { supabase } from '../../lib/supabase';
@@ -594,7 +595,9 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         });
 
         if (isMounted) {
-          setProducts(Array.from(combinedMap.values()));
+          const finalList = Array.from(combinedMap.values());
+          setProducts(finalList);
+          syncCartPricesWithLiveCatalog(finalList);
         }
       } catch (err) {
         console.warn('Error fetching marketplace products:', err);
@@ -621,8 +624,19 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       )
       .subscribe();
 
+    const onWindowFocus = () => {
+      if (isMounted) fetchMarketplace();
+    };
+    const onVisibility = () => {
+      if (isMounted && document.visibilityState === 'visible') fetchMarketplace();
+    };
+    window.addEventListener('focus', onWindowFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
       isMounted = false;
+      window.removeEventListener('focus', onWindowFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
       supabase.removeChannel(channel).catch(() => {});
     };
   }, [profile]);

@@ -3558,9 +3558,15 @@ async function handleNativeEdgeApi(
     }
   }
 
-  // 18. Authenticated Supabase Storage Media Cleanup (when deleting a product/item permanently)
+  // 18. Authenticated Supabase Storage Media Cleanup & Legacy Heavy-Image Compressor
   if (path === '/api/media/delete-storage-urls' && method === 'POST') {
     return handleEdgeDeleteStorageMediaUrls(request, env);
+  }
+  if (path === '/api/admin/media/heavy-scan' && method === 'GET') {
+    return handleEdgeAdminScanHeavyMedia(request, env);
+  }
+  if (path === '/api/admin/media/replace-compressed' && method === 'POST') {
+    return handleEdgeAdminReplaceCompressedMedia(request, env);
   }
 
   // 19. 100% Free Zero-Key Auto-Translation Engine (Google GTX + MyMemory + optional AI backup)
@@ -4421,9 +4427,18 @@ async function loadEdgeWorkshopStoreConfig(
   workshopId: string,
   wsRow?: any
 ): Promise<Record<string, any>> {
-  const inlineSc =
-    wsRow?.store_config && typeof wsRow.store_config === 'object' ? wsRow.store_config : {};
-  if (!workshopId) return { ...inlineSc };
+  const inlineSc: Record<string, any> =
+    wsRow?.store_config && typeof wsRow.store_config === 'object' ? { ...wsRow.store_config } : {};
+  if (wsRow?.telegram_chat_id && !inlineSc.telegramChatId) {
+    inlineSc.telegramChatId = String(wsRow.telegram_chat_id).trim();
+  }
+  if (wsRow?.telegram_bot_token && !inlineSc.telegramBotToken) {
+    inlineSc.telegramBotToken = String(wsRow.telegram_bot_token).trim();
+  }
+  if (typeof wsRow?.telegram_enabled === 'boolean' && typeof inlineSc.telegramEnabled !== 'boolean') {
+    inlineSc.telegramEnabled = wsRow.telegram_enabled;
+  }
+  if (!workshopId) return inlineSc;
   try {
     const res = await supabaseRestFetch(
       env,
@@ -4435,7 +4450,7 @@ async function loadEdgeWorkshopStoreConfig(
       return { ...inlineSc, ...stored };
     }
   } catch {}
-  return { ...inlineSc };
+  return inlineSc;
 }
 
 async function saveEdgeWorkshopStoreConfig(
@@ -4457,6 +4472,23 @@ async function saveEdgeWorkshopStoreConfig(
       updated_at: nowIso,
     }),
   });
+  // Best-effort mirror into workshops columns once SQL migration adds store_config & telegram columns
+  try {
+    const tgChatId = String(mergedStoreConfig?.telegramChatId || mergedStoreConfig?.telegram_chat_id || '').trim();
+    const tgToken = String(mergedStoreConfig?.telegramBotToken || mergedStoreConfig?.telegram_bot_token || '').trim();
+    const wsPatch: Record<string, any> = {
+      store_config: mergedStoreConfig,
+      telegram_enabled: mergedStoreConfig?.telegramEnabled !== false,
+      updated_at: nowIso,
+    };
+    if (tgChatId) wsPatch.telegram_chat_id = tgChatId;
+    if (tgToken) wsPatch.telegram_bot_token = tgToken;
+    await supabaseRestFetch(env, `workshops?id=eq.${encodeURIComponent(workshopId)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(wsPatch),
+    }).catch(() => {});
+  } catch {}
   return Boolean(upRes && upRes.ok);
 }
 
@@ -6428,6 +6460,154 @@ async function uploadDataUriToEdgeSupabaseStorage(
 
   if (!uploadRes.ok) return null;
   return `${supaUrl}/storage/v1/object/public/${EDGE_MEDIA_BUCKET}/${safePath}`;
+}
+
+const ALLOWED_MEDIA_COMPRESSION_TARGETS: Record<string, Set<string>> = {
+  marketplace_products: new Set(['image_url']),
+  workshops: new Set(['logo_url']),
+  platform_suppliers: new Set(['logo_url']),
+  supplier_catalog_items: new Set(['image_url']),
+  member_profiles: new Set(['personal_avatar', 'cover_image']),
+};
+
+async function handleEdgeAdminScanHeavyMedia(
+  request: Request,
+  env: CloudflareEnv
+): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ ok: false, error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+
+  const heavyItems: Array<{
+    table: string;
+    id: string;
+    column: string;
+    label: string;
+    sizeKb: number;
+    dataUrl: string;
+  }> = [];
+  let totalHeavyCount = 0;
+  let totalHeavyBytes = 0;
+  const MAX_BATCH_RETURN = 6;
+  const THRESHOLD_CHARS = 150_000; // ~110 KB decoded
+
+  const scanSpecs: Array<{ table: string; idCol: string; labelCol: string; imgCols: string[] }> = [
+    { table: 'marketplace_products', idCol: 'id', labelCol: 'product_name', imgCols: ['image_url'] },
+    { table: 'workshops', idCol: 'id', labelCol: 'brand_name', imgCols: ['logo_url'] },
+    { table: 'platform_suppliers', idCol: 'id', labelCol: 'brand_name', imgCols: ['logo_url'] },
+    { table: 'supplier_catalog_items', idCol: 'id', labelCol: 'name', imgCols: ['image_url'] },
+    { table: 'member_profiles', idCol: 'id', labelCol: 'display_name', imgCols: ['personal_avatar', 'cover_image'] },
+  ];
+
+  for (const spec of scanSpecs) {
+    try {
+      const selectCols = Array.from(new Set([spec.idCol, spec.labelCol, ...spec.imgCols])).join(',');
+      const r = await supabaseRestFetch(env, `${spec.table}?select=${selectCols}&limit=250`);
+      if (!r || !r.ok) continue;
+      const rows: any = await r.json().catch(() => []);
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) {
+        const id = String(row?.[spec.idCol] || '').trim();
+        if (!id) continue;
+        const label = String(row?.[spec.labelCol] || id).trim();
+        for (const col of spec.imgCols) {
+          const val = String(row?.[col] || '');
+          if (val.startsWith('data:image/') && val.length > THRESHOLD_CHARS) {
+            const estBytes = Math.round(val.length * 0.73);
+            totalHeavyCount += 1;
+            totalHeavyBytes += estBytes;
+            if (heavyItems.length < MAX_BATCH_RETURN) {
+              heavyItems.push({
+                table: spec.table,
+                id,
+                column: col,
+                label,
+                sizeKb: Math.round(estBytes / 1024),
+                dataUrl: val,
+              });
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return jsonResponse({
+    ok: true,
+    totalCount: totalHeavyCount,
+    totalMb: Number((totalHeavyBytes / (1024 * 1024)).toFixed(2)),
+    items: heavyItems,
+  });
+}
+
+async function handleEdgeAdminReplaceCompressedMedia(
+  request: Request,
+  env: CloudflareEnv
+): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
+    return jsonResponse({ ok: false, error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
+  }
+
+  const body: any = await request.json().catch(() => null);
+  const table = String(body?.table || '').trim();
+  const column = String(body?.column || '').trim();
+  const id = String(body?.id || '').trim();
+  const compressedDataUrl = String(body?.compressedDataUrl || '').trim();
+
+  if (!ALLOWED_MEDIA_COMPRESSION_TARGETS[table]?.has(column) || !id) {
+    return jsonResponse({ ok: false, error: 'هدف غير صالح' }, 400);
+  }
+  if (!compressedDataUrl.startsWith('data:image/') || compressedDataUrl.length > 420_000) {
+    return jsonResponse({ ok: false, error: 'الصورة المضغوطة غير صالحة أو ما زالت كبيرة' }, 400);
+  }
+
+  // Upload the tiny compressed WebP/JPEG to Supabase Storage (falls back to compact dataUrl if bucket missing)
+  const storedUrl =
+    (await uploadDataUriToEdgeSupabaseStorage(
+      env,
+      compressedDataUrl,
+      `compressed/${table}/${id}-${column}-${Date.now()}`
+    ).catch(() => null)) || compressedDataUrl;
+
+  const patchPayload: Record<string, any> = {
+    [column]: storedUrl,
+    updated_at: new Date().toISOString(),
+  };
+
+  let patchRes = await supabaseRestFetch(
+    env,
+    `${table}?id=eq.${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(patchPayload),
+    }
+  );
+  if (patchRes && !patchRes.ok) {
+    // Retry without updated_at in case table doesn't have updated_at
+    patchRes = await supabaseRestFetch(
+      env,
+      `${table}?id=eq.${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ [column]: storedUrl }),
+      }
+    );
+  }
+
+  if (!patchRes || !patchRes.ok) {
+    return jsonResponse({ ok: false, error: 'تعذر تحديث الصورة في قاعدة البيانات' }, 502);
+  }
+
+  return jsonResponse({
+    ok: true,
+    storedInBucket: !storedUrl.startsWith('data:'),
+    url: storedUrl.startsWith('data:') ? 'compressed-inline' : storedUrl,
+    newSizeKb: Math.round((compressedDataUrl.length * 0.73) / 1024),
+  });
 }
 
 async function handleEdgeAdminMigrateImagesToStorage(

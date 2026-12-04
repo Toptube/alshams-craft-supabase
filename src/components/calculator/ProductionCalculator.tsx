@@ -1648,9 +1648,17 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
       });
       setProductImageUrl(compressed);
     } catch {
-      const reader = new FileReader();
-      reader.onload = () => setProductImageUrl(reader.result as string);
-      reader.readAsDataURL(file);
+      try {
+        const retryCompressed = await compressImageFile(file, {
+          maxWidth: 600,
+          maxHeight: 600,
+          targetMaxKb: 75,
+          initialQuality: 0.65,
+        });
+        setProductImageUrl(retryCompressed);
+      } catch {
+        setValidationWarning('تعذر ضغط الصورة المختارة — يرجى اختيار صورة صالحة بصيغة JPG أو PNG أو WebP.');
+      }
     }
     e.target.value = '';
   };
