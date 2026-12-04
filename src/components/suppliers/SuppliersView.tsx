@@ -787,7 +787,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                     <div className="flex items-center gap-2">
                       {ord.supplierSlug && (
                         <a
-                          href={`/#/supplier/${encodeURIComponent(ord.supplierSlug)}`}
+                          href={`/supplier/${encodeURIComponent(ord.supplierSlug)}`}
                           className="text-[11px] font-bold text-blue-600 hover:underline flex items-center gap-1"
                         >
                           <ExternalLink className="w-3 h-3" />

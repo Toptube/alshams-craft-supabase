@@ -261,7 +261,7 @@ export const WorkshopGrowthToolsModal: React.FC<WorkshopGrowthToolsModalProps> =
 
   // QR Passport URL
   const storeSlug = profile.storeSlug || profile.store_slug || profile.workshopId || profile.id;
-  const passportTargetUrl = `${window.location.origin}/#/store/${encodeURIComponent(storeSlug)}`;
+  const passportTargetUrl = `${window.location.origin}/store/${encodeURIComponent(storeSlug)}`;
   const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=6&data=${encodeURIComponent(
     passportTargetUrl
   )}`;

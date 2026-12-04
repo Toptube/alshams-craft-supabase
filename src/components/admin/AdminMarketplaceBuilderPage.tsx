@@ -2151,9 +2151,34 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                     },
                   }))
                 }
+                onAutoSaveTelegram={async (nextToken, nextChatId) => {
+                  const nextBuilder: MarketplaceBuilderConfig = {
+                    ...builder,
+                    whatsappSupport: {
+                      ...builder.whatsappSupport,
+                      telegramBotToken: nextToken.trim(),
+                      telegramChatId: nextChatId.trim(),
+                    },
+                  };
+                  setBuilder(nextBuilder);
+                  saveStoredMarketBuilderConfig(nextBuilder);
+                  try {
+                    await fetch('/api/platform-settings', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        key: 'marketplace_builder_config',
+                        value: nextBuilder,
+                      }),
+                    });
+                    onNotifySuccess('تم ربط وحفظ بوت تيليجرام الرسمي للإدارة وسوق الشمساوية وسوق الموردين سحابياً!');
+                  } catch {
+                    // ignore
+                  }
+                }}
                 brandName="إدارة منظومة الشمساوية"
-                title="بوت إشعارات طلبات المنظومة للإدارة (تيليجرام الرسمي — مجاني 100%)"
-                subtitle="فعّل بوت تيليجرام الرسمي مرة واحدة ليصلك إشعار فوري بكل طلب جديد على السوق أو المتاجر خلال ثانية واحدة ومعه زر مراسلة العميل على واتساب."
+                title="بوت إشعارات طلبات المنظومة للإدارة (سوق الشمساوية + سوق الموردين — مجاني 100%)"
+                subtitle="فعّل بوت تيليجرام الرسمي مرة واحدة ليصلك إشعار فوري خلال ثانية بكل طلب جديد على سوق الشمساوية أو سوق الموردين أو متاجر الفنانين والموردين حتى لو المتصفح مغلق."
                 compact
               />
             </div>

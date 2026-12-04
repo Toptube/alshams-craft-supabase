@@ -2103,9 +2103,9 @@ export const App: React.FC = () => {
 
     const timer = window.setTimeout(() => {
       if (cancelled) return;
-      // 1) Baseline + 15-second reliable cloud poll
+      // 1) Baseline + 45-second reliable cloud poll (Realtime WebSocket delivers instant alerts in <1s)
       pollCloudOrders();
-      pollIntervalId = window.setInterval(pollCloudOrders, 15000);
+      pollIntervalId = window.setInterval(pollCloudOrders, 45000);
       document.addEventListener('visibilitychange', handleVisiblePoll);
 
       // 2) Instant Supabase Realtime WebSocket push

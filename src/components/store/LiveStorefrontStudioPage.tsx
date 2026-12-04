@@ -632,10 +632,12 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
   };
 
   const handleCopyStoreLink = async () => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const origin =
+      ((typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_PUBLIC_APP_URL) ||
+        (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
     const url = isSupplier
-      ? `${origin}/#/supplier/${encodeURIComponent(storeSlug)}`
-      : `${origin}/#/store/${encodeURIComponent(storeSlug)}`;
+      ? `${origin}/supplier/${encodeURIComponent(storeSlug)}`
+      : `${origin}/store/${encodeURIComponent(storeSlug)}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);

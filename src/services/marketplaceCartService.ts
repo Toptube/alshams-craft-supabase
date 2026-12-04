@@ -404,7 +404,7 @@ export function resolveOrderSource(
   return 'manual';
 }
 
-export function saveCentralMarketplaceOrder(order: InvoiceRecord): void {
+export async function saveCentralMarketplaceOrder(order: InvoiceRecord): Promise<any> {
   try {
     const resolvedSource = resolveOrderSource(order);
     const normalizedOrder: InvoiceRecord = {
@@ -497,78 +497,80 @@ export function saveCentralMarketplaceOrder(order: InvoiceRecord): void {
     };
 
     if (typeof navigator !== 'undefined' && navigator.onLine) {
-      fetch('/api/marketplace/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cloudPayload),
-      })
-        .then(async (res) => {
-          if (res.ok) {
-            const data = await res.json().catch(() => null);
-            if (data && typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('alshams_order_cloud_synced', {
-                  detail: {
-                    orderId: data.id || normalizedOrder.id,
-                    orderNumber: data.order_number || normalizedOrder.invoiceNumber,
-                    workshopWhatsappUrl: data.workshopWhatsappUrl || '',
-                    workshopPhone: data.workshopPhone || '',
-                    workshopBrandName: data.workshopBrandName || '',
-                    whatsappAutoSent: Boolean(data.whatsappAutoSent),
-                    telegramAutoSent: Boolean(data.telegramAutoSent),
-                    requiredDeposit: Number(data.requiredDeposit ?? reqDep),
-                    depositVerified: Boolean(data.depositVerified),
-                    remainingAmount: Number(data.remainingAmount ?? totalAmt),
-                    push: data.push || null,
-                  },
-                })
-              );
-            }
-          } else {
-            const { error } = await supabase.from('marketplace_orders').insert({
-              id: cloudPayload.id,
-              order_number: cloudPayload.order_number,
-              workshop_id: cloudPayload.workshop_id,
-              customer_name: cloudPayload.customer_name,
-              customer_phone: cloudPayload.customer_phone,
-              customer_address: cloudPayload.customer_address,
-              governorate: cloudPayload.governorate,
-              items: cloudPayload.items,
-              subtotal: cloudPayload.subtotal,
-              shipping_fee: cloudPayload.shipping_fee,
-              total_amount: cloudPayload.total_amount,
-              deposit_paid: cloudPayload.deposit_paid,
-              remaining_amount: cloudPayload.remaining_amount,
-              payment_method: cloudPayload.payment_method,
-              status: cloudPayload.status,
-              notes: cloudPayload.notes,
-              created_at: cloudPayload.created_at,
-              updated_at: cloudPayload.updated_at,
-            });
-            if (error) {
-              enqueueOfflineMutation({ workshopId, type: 'order_create', payload: cloudPayload });
-            } else {
-              triggerCloudPushForWorkshop({
-                workshopId,
-                title: `🛍️ أوردر جديد (#${cloudPayload.order_number})!`,
-                body: `العميل ${cloudPayload.customer_name} أرسل طلباً بقيمة ${Math.round(cloudPayload.total_amount).toLocaleString('en-US')} ج.م — افتح المتجر الآن.`,
-                url: '/#orders',
-                kind: 'order',
-                tag: `order-${cloudPayload.order_number}`,
-                notifySuperAdmin: true,
-              }).catch(() => {});
-            }
-          }
-        })
-        .catch(() => {
-          enqueueOfflineMutation({ workshopId, type: 'order_create', payload: cloudPayload });
+      try {
+        const res = await fetch('/api/marketplace/orders', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cloudPayload),
         });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data && typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('alshams_order_cloud_synced', {
+                detail: {
+                  orderId: data.id || normalizedOrder.id,
+                  orderNumber: data.order_number || normalizedOrder.invoiceNumber,
+                  workshopWhatsappUrl: data.workshopWhatsappUrl || '',
+                  workshopPhone: data.workshopPhone || '',
+                  workshopBrandName: data.workshopBrandName || '',
+                  whatsappAutoSent: Boolean(data.whatsappAutoSent),
+                  telegramAutoSent: Boolean(data.telegramAutoSent),
+                  requiredDeposit: Number(data.requiredDeposit ?? reqDep),
+                  depositVerified: Boolean(data.depositVerified),
+                  remainingAmount: Number(data.remainingAmount ?? totalAmt),
+                  push: data.push || null,
+                },
+              })
+            );
+          }
+          return data;
+        } else {
+          const { error } = await supabase.from('marketplace_orders').insert({
+            id: cloudPayload.id,
+            order_number: cloudPayload.order_number,
+            workshop_id: cloudPayload.workshop_id,
+            customer_name: cloudPayload.customer_name,
+            customer_phone: cloudPayload.customer_phone,
+            customer_address: cloudPayload.customer_address,
+            governorate: cloudPayload.governorate,
+            items: cloudPayload.items,
+            subtotal: cloudPayload.subtotal,
+            shipping_fee: cloudPayload.shipping_fee,
+            total_amount: cloudPayload.total_amount,
+            deposit_paid: cloudPayload.deposit_paid,
+            remaining_amount: cloudPayload.remaining_amount,
+            payment_method: cloudPayload.payment_method,
+            status: cloudPayload.status,
+            notes: cloudPayload.notes,
+            created_at: cloudPayload.created_at,
+            updated_at: cloudPayload.updated_at,
+          });
+          if (error) {
+            enqueueOfflineMutation({ workshopId, type: 'order_create', payload: cloudPayload });
+          } else {
+            triggerCloudPushForWorkshop({
+              workshopId,
+              title: `🛍️ أوردر جديد (#${cloudPayload.order_number})!`,
+              body: `العميل ${cloudPayload.customer_name} أرسل طلباً بقيمة ${Math.round(cloudPayload.total_amount).toLocaleString('en-US')} ج.م — افتح المتجر الآن.`,
+              url: '/#orders',
+              kind: 'order',
+              tag: `order-${cloudPayload.order_number}`,
+              notifySuperAdmin: true,
+            }).catch(() => {});
+          }
+        }
+      } catch {
+        enqueueOfflineMutation({ workshopId, type: 'order_create', payload: cloudPayload });
+      }
     } else {
       enqueueOfflineMutation({ workshopId, type: 'order_create', payload: cloudPayload });
     }
   } catch (e) {
     console.warn('Failed saving central order:', e);
   }
+  return null;
 }
 
 export function mergeCloudOrdersIntoLocal(cloudOrders: any[]): InvoiceRecord[] {

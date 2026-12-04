@@ -594,11 +594,13 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
             return `• ${c.item.name} × ${c.quantity} ${c.item.unit}${unitP > 0 ? ` — ${Math.round(unitP * c.quantity).toLocaleString('en-US')} ${supplier.currencySymbol || 'ج.م'}` : ''}`;
           })
           .join('\n');
-        fetch('/api/supplier/orders/notify', {
+        await fetch('/api/supplier/orders/notify', {
           method: 'POST',
+          keepalive: true,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             supplierId: supplier.id,
+            supplierSlug: supplier.storeSlug || slug || '',
             orderNumber: res.order?.orderNumber || `SUP-${Date.now().toString().slice(-5)}`,
             buyerBrand: profile?.brandName || 'ورشة بالمنظومة',
             buyerName: buyerName.trim() || profile?.artistName || 'فنان',

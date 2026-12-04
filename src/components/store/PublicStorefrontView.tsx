@@ -1214,7 +1214,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
             className="hidden md:flex items-center gap-6 text-xs font-bold"
           >
             <a
-              href="/#/market"
+              href="/market"
               onClick={(e) => {
                 if (onNavigateToMarket) {
                   e.preventDefault();
@@ -1928,7 +1928,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               يمكنك استعراض كافة المنتجات المعتمدة عبر السوق الرئيسي.
             </p>
             <a
-              href="/#/market"
+              href="/market"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white font-bold text-xs transition"
             >
               <span>تصفح سوق الشمساوية</span>
@@ -3707,7 +3707,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
           {/* صف موحّد وأنيق في منتصف أسفل الصفحة: سوق الشمساوية وبجواره أيقونة الظرف للشكاوى والدعم الفني */}
           <div className="inline-flex items-center justify-center gap-3">
             <a
-              href="/#/market"
+              href="/market"
               onClick={(e) => {
                 if (onNavigateToMarket) {
                   e.preventDefault();

@@ -587,11 +587,13 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
             return `• ${c.item.name}${variantTxt} × ${c.quantity} ${c.item.unit}${unitP > 0 ? ` — ${Math.round(unitP * c.quantity).toLocaleString('en-US')} ${cartSummary.supplier.currencySymbol || 'ج.م'}` : ''}`;
           })
           .join('\n');
-        fetch('/api/supplier/orders/notify', {
+        await fetch('/api/supplier/orders/notify', {
           method: 'POST',
+          keepalive: true,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             supplierId: cartSummary.supplier.id,
+            supplierSlug: cartSummary.supplier.storeSlug || '',
             orderNumber: res.order.orderNumber,
             buyerBrand: buyerWorkshopBrand.trim() || profile?.brandName || 'ورشة بالشمساوية',
             buyerName: buyerName.trim() || profile?.artistName || 'فنان',
@@ -1004,7 +1006,7 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                   onClick={() => {
                     const slug = al.supplierSlug || al.supplierId;
                     if (onOpenSupplierStore) onOpenSupplierStore(slug);
-                    else window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+                    else window.location.href = `/supplier/${encodeURIComponent(slug)}`;
                   }}
                   className="min-w-[240px] max-w-[300px] shrink-0 text-right p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 transition cursor-pointer space-y-1"
                 >
@@ -1149,7 +1151,7 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                         type="button"
                         onClick={() => {
                           if (onOpenSupplierStore) onOpenSupplierStore(slug);
-                          else window.location.hash = `#/supplier/${encodeURIComponent(slug)}`;
+                          else window.location.href = `/supplier/${encodeURIComponent(slug)}`;
                         }}
                         className="py-2 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black flex items-center gap-1 cursor-pointer"
                       >

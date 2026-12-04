@@ -3161,7 +3161,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
             onNavigateToMarket={() => {
               setIsCustomerPreviewOpen(false);
               if (onOpenMarketplace) onOpenMarketplace();
-              else window.location.hash = '#/market';
+              else window.location.href = '/market';
             }}
             onLayoutChanged={(cols, nextOrder) => {
               setStoreLayoutCols(cols);

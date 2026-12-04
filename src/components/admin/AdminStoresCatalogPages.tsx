@@ -204,7 +204,7 @@ export const AdminStoresPage: React.FC<AdminStoresPageProps> = ({
 
                   <div className="p-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-between gap-2 text-[10px] font-mono">
                     <span className="truncate text-[#C2410C] dark:text-[#FBBF24]" dir="ltr">
-                      /#/store/{slug}
+                      /store/{slug}
                     </span>
                     <button
                       type="button"

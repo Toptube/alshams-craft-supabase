@@ -1013,7 +1013,7 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
   };
 
   const handleCopyFamilyLink = () => {
-    const shareUrl = `${window.location.origin}/#/family`;
+    const shareUrl = `${window.location.origin}/family`;
     navigator.clipboard?.writeText(shareUrl).catch(() => {});
     playButtonClickSound();
     setCopiedLink(true);

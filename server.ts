@@ -8326,24 +8326,60 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
       return d.length >= 10 ? d : '';
     };
 
+    const supplierSlug = String(body.supplierSlug || '').trim();
     let supPhone = '';
     let supBrand = '';
     let supTgToken = '';
     let supTgChatId = '';
     try {
-      const { data: supRow } = await supabaseAdminClient
+      let supRow: any = null;
+      const byId = await supabaseAdminClient
         .from('platform_suppliers')
-        .select('brand_name, phone, store_config')
+        .select('id, brand_name, phone, store_config')
         .eq('id', supplierId)
         .maybeSingle();
+      supRow = byId.data;
+      if (!supRow && supplierSlug) {
+        const bySlug = await supabaseAdminClient
+          .from('platform_suppliers')
+          .select('id, brand_name, phone, store_config')
+          .eq('store_slug', supplierSlug)
+          .maybeSingle();
+        supRow = bySlug.data;
+      }
+      if (!supRow) {
+        const byOwner = await supabaseAdminClient
+          .from('platform_suppliers')
+          .select('id, brand_name, phone, store_config')
+          .eq('owner_uid', supplierId)
+          .maybeSingle();
+        supRow = byOwner.data;
+      }
       if (supRow) {
-        supBrand = String((supRow as any).brand_name || '').trim();
-        const sc = (supRow as any).store_config || {};
-        supPhone = String(sc?.whatsappNumber || (supRow as any).phone || '').trim();
+        supBrand = String(supRow.brand_name || '').trim();
+        const sc = supRow.store_config || {};
+        supPhone = String(sc?.whatsappNumber || supRow.phone || '').trim();
         supTgToken = String(sc?.telegramBotToken || '').trim();
         supTgChatId = String(sc?.telegramChatId || '').trim();
       }
     } catch {}
+
+    let adminTgToken = '';
+    let adminTgChatId = '';
+    try {
+      const { data: cfgRow } = await supabaseAdminClient
+        .from('platform_settings')
+        .select('value')
+        .eq('key', 'marketplace_builder_config')
+        .maybeSingle();
+      const ws = (cfgRow as any)?.value?.whatsappSupport || {};
+      adminTgToken = String(ws.telegramBotToken || '').trim();
+      adminTgChatId = String(ws.telegramChatId || '').trim();
+    } catch {}
+    const defaultBotToken =
+      adminTgToken ||
+      String(process.env.TELEGRAM_ADMIN_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    const effectiveSupTgToken = supTgToken || defaultBotToken;
 
     const orderNumber = String(body.orderNumber || `SUP-${Date.now().toString().slice(-5)}`).trim();
     const cleanPhone = formatWa(supPhone);
@@ -8391,26 +8427,26 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
       `— ${supBrand || 'مورد منظومة الشمساوية'}`,
     ].join('\n');
 
-    let whatsappAutoSent = false;
-    if (supTgToken && supTgChatId) {
+    const sendSupTg = async (token: string, chatId: string, btnLabel: string): Promise<boolean> => {
+      if (!token || !chatId) return false;
       if (supPhotos.length === 1) {
-        await fetch(`https://api.telegram.org/bot${encodeURIComponent(supTgToken)}/sendPhoto`, {
+        await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendPhoto`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chat_id: supTgChatId, photo: supPhotos[0].url, caption: supPhotos[0].caption }),
+          body: JSON.stringify({ chat_id: chatId, photo: supPhotos[0].url, caption: supPhotos[0].caption }),
         }).catch(() => {});
       } else if (supPhotos.length >= 2) {
-        await fetch(`https://api.telegram.org/bot${encodeURIComponent(supTgToken)}/sendMediaGroup`, {
+        await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMediaGroup`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            chat_id: supTgChatId,
+            chat_id: chatId,
             media: supPhotos.map((p) => ({ type: 'photo', media: p.url, caption: p.caption })),
           }),
         }).catch(() => {});
       }
       const payload: Record<string, any> = {
-        chat_id: supTgChatId,
+        chat_id: chatId,
         text: msgText,
         disable_web_page_preview: true,
       };
@@ -8419,24 +8455,38 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
           inline_keyboard: [
             [
               {
-                text: '✅ تأكيد طلب التوريد ومراسلة المشتري على واتساب',
+                text: btnLabel,
                 url: `https://wa.me/${cleanBuyerPhone}?text=${encodeURIComponent(buyerConfirmText)}`,
               },
             ],
           ],
         };
       }
-      const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(supTgToken)}/sendMessage`, {
+      const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       }).catch(() => null);
-      if (r && r.ok) whatsappAutoSent = true;
+      return Boolean(r && r.ok);
+    };
+
+    let whatsappAutoSent = false;
+    if (effectiveSupTgToken && supTgChatId) {
+      whatsappAutoSent = await sendSupTg(
+        effectiveSupTgToken,
+        supTgChatId,
+        '✅ تأكيد طلب التوريد ومراسلة المشتري على واتساب'
+      );
+    }
+
+    if (adminTgChatId && adminTgChatId !== supTgChatId) {
+      await sendSupTg(defaultBotToken, adminTgChatId, '✅ مراسلة المشتري على واتساب (سوق الموردين)').catch(() => {});
     }
 
     res.json({
       ok: true,
       whatsappAutoSent,
+      telegramAutoSent: whatsappAutoSent,
       supplierWhatsappUrl: cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msgText)}` : '',
     });
   } catch (err: any) {

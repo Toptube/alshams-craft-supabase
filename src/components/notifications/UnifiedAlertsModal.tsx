@@ -1317,7 +1317,7 @@ export const UnifiedAlertsModal: React.FC<UnifiedAlertsModalProps> = ({
 
                       {(() => {
                         const txt = String(msg.content || msg.message || '');
-                        const match = txt.match(/#\/supplier\/([^\s\n]+)/i);
+                        const match = txt.match(/(?:#\/|\/)supplier\/([^\s\n]+)/i);
                         if (!match?.[1]) return null;
                         const slug = match[1];
                         return (
@@ -1325,7 +1325,7 @@ export const UnifiedAlertsModal: React.FC<UnifiedAlertsModalProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                window.location.hash = `#/supplier/${slug}`;
+                                window.location.href = `/supplier/${encodeURIComponent(slug)}`;
                                 onClose();
                               }}
                               className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs transition"

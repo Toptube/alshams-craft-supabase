@@ -792,10 +792,18 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
       setDepositCodeInput('');
       setDepositVerifyError('');
       setDepositVerifiedDone(advancePaymentAmount <= 0);
-      saveCentralMarketplaceOrder(newOrder);
+      const syncResult = await saveCentralMarketplaceOrder(newOrder);
 
       // Build instant 1-click WhatsApp link to send deposit receipt directly to Artisan (when !isOrderClientHidden)
-      const cleanWsIntl = formatWaIntlDigits(workshopWhatsappPhone);
+      const effectiveArtisanPhone =
+        (syncResult?.workshopPhone && String(syncResult.workshopPhone).trim()) ||
+        resolvedArtisanPhone ||
+        workshopWhatsappPhone;
+      const effectiveArtisanBrand =
+        (syncResult?.workshopBrandName && String(syncResult.workshopBrandName).trim()) ||
+        workshopBrandName ||
+        'الشمساوية';
+      const cleanWsIntl = formatWaIntlDigits(effectiveArtisanPhone);
       if (cleanWsIntl && !isOrderClientHidden) {
         const itemsText = (newOrder.items || [])
           .slice(0, 6)
@@ -803,7 +811,7 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
           .join('\n');
         const instantMsg = [
           `السلام عليكم ☀️`,
-          `أرسلت طلباً جديداً من متجر ${workshopBrandName || 'الشمساوية'}`,
+          `أرسلت طلباً جديداً من متجر ${effectiveArtisanBrand}`,
           `🔢 رقم الطلب: #${orderNum}`,
           `👤 العميل: ${clientName}`,
           `📞 الهاتف: ${clientPhone}`,
@@ -818,10 +826,10 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
           .filter(Boolean)
           .join('\n');
         setWorkshopOrderWa({
-          url: `https://wa.me/${cleanWsIntl}?text=${encodeURIComponent(instantMsg)}`,
-          phone: workshopWhatsappPhone,
-          brandName: workshopBrandName || '',
-          autoSent: false,
+          url: syncResult?.workshopWhatsappUrl || `https://wa.me/${cleanWsIntl}?text=${encodeURIComponent(instantMsg)}`,
+          phone: effectiveArtisanPhone,
+          brandName: effectiveArtisanBrand,
+          autoSent: Boolean(syncResult?.telegramAutoSent || syncResult?.whatsappAutoSent),
         });
       }
 

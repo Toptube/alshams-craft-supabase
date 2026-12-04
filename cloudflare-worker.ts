@@ -1242,7 +1242,14 @@ async function handleEdgeFalconStudio(body: any, env: CloudflareEnv): Promise<Re
 // Main Native Edge API Router
 // ============================================================================
 
-async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEnv): Promise<Response> {
+type EdgeExecutionContext = { waitUntil?: (promise: Promise<any>) => void };
+
+async function handleNativeEdgeApi(
+  request: Request,
+  url: URL,
+  env: CloudflareEnv,
+  ctx?: EdgeExecutionContext
+): Promise<Response> {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
 
@@ -2742,20 +2749,34 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
 
     let supPhone = '';
     let supKey = '';
+    const supplierSlug = String(body?.supplierSlug || '').trim();
     let supBrand = '';
     let supTgToken = '';
     let supTgChatId = '';
     try {
-      const supRow = await querySingleSupabaseRow(env, 'platform_suppliers', 'id', supplierId, false);
+      const supRow =
+        (await querySingleSupabaseRow(env, 'platform_suppliers', 'id', supplierId, false)) ||
+        (supplierSlug
+          ? await querySingleSupabaseRow(env, 'platform_suppliers', 'store_slug', supplierSlug, true)
+          : null) ||
+        (await querySingleSupabaseRow(env, 'platform_suppliers', 'owner_uid', supplierId, false));
       if (supRow) {
         supBrand = String(supRow.brand_name || '').trim();
         const sc = supRow.store_config && typeof supRow.store_config === 'object' ? supRow.store_config : {};
         supPhone = String(sc?.whatsappNumber || supRow.phone || supRow.phone_number || '').trim();
         supKey = String(sc?.whatsappAlertApiKey || '').trim();
-        supTgToken = String(sc?.telegramBotToken || '').trim();
-        supTgChatId = String(sc?.telegramChatId || '').trim();
+        supTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || '').trim();
+        supTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
       }
     } catch {}
+
+    const adminTarget = await resolveAdminAlertTarget(env).catch(() => ({
+      phone: '',
+      apiKey: '',
+      tgToken: String(env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim(),
+      tgChatId: '',
+    }));
+    const effectiveSupTgToken = supTgToken || adminTarget.tgToken;
 
     const cleanSupPhone = formatEgyptWhatsappPhone(supPhone);
     const cleanBuyerPhone = formatEgyptWhatsappPhone(buyerPhone);
@@ -2803,9 +2824,9 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       : '';
 
     let whatsappAutoSent = false;
-    if (supTgToken && supTgChatId) {
+    if (effectiveSupTgToken && supTgChatId) {
       const tg = await sendTelegramOrderAlert(
-        supTgToken,
+        effectiveSupTgToken,
         supTgChatId,
         msgText,
         buyerWaUrl,
@@ -2821,14 +2842,13 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     }
 
     try {
-      const adminTarget = await resolveAdminAlertTarget(env);
       if (adminTarget.tgToken && adminTarget.tgChatId && adminTarget.tgChatId !== supTgChatId) {
         await sendTelegramOrderAlert(
           adminTarget.tgToken,
           adminTarget.tgChatId,
           msgText,
           buyerWaUrl,
-          '✅ مراسلة المشتري على واتساب',
+          '✅ مراسلة المشتري على واتساب (سوق الموردين)',
           supPhotos
         );
       } else if (adminTarget.phone && adminTarget.apiKey && adminTarget.phone !== cleanSupPhone) {
@@ -2839,6 +2859,7 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     return jsonResponse({
       ok: true,
       whatsappAutoSent,
+      telegramAutoSent: whatsappAutoSent,
       supplierWhatsappUrl: cleanSupPhone
         ? `https://wa.me/${cleanSupPhone}?text=${encodeURIComponent(msgText)}`
         : '',
@@ -3274,11 +3295,11 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
   }
 
   if (path === '/api/store/config' && method === 'POST') {
-    return handleEdgeSaveStoreConfig(request, env);
+    return handleEdgeSaveStoreConfig(request, env, ctx);
   }
 
   if (path === '/api/workshop/orders' && method === 'GET') {
-    return handleEdgeGetWorkshopOrders(request, url, env);
+    return handleEdgeGetWorkshopOrders(request, url, env, ctx);
   }
 
   if (path === '/api/workshop/orders/resend-telegram' && method === 'POST') {
@@ -4126,27 +4147,21 @@ async function findEdgeWorkshopBySlug(env: CloudflareEnv, rawSlug: string): Prom
     (await querySingleSupabaseRow(env, 'workshops', 'id', clean, false));
   if (direct) return direct;
 
-  // Directory fallback for brand_name / artist_name slug matches
+  // Lightweight directory fallback (NO base64 logo_data / store_config scanned across 300 rows!)
   const target = normalizeEdgeSlugCompare(clean);
   const res = await supabaseRestFetch(
     env,
-    'workshops?select=id,owner_uid,brand_name,artist_name,email,phone_number,phone,country,governorate,city,store_slug,logo_url,logo_data,status,is_frozen,hide_storefront,hide_from_market,suspension_reason,rating_stars,medal,store_config,store_layout_cols,store_product_order,selected_crafts,family_name,gender&limit=300'
+    'workshops?select=id,store_slug,brand_name,artist_name,family_name&limit=300'
   );
   if (!res || !res.ok) return null;
   const rows: any = await res.json().catch(() => []);
   if (!Array.isArray(rows)) return null;
-  return (
-    rows.find((w: any) => {
-      const candidates = [
-        w.store_slug,
-        w.id,
-        w.brand_name,
-        w.artist_name,
-        w.family_name,
-      ];
-      return candidates.some((c) => c && normalizeEdgeSlugCompare(String(c)) === target);
-    }) || null
-  );
+  const matched = rows.find((w: any) => {
+    const candidates = [w.store_slug, w.id, w.brand_name, w.artist_name, w.family_name];
+    return candidates.some((c) => c && normalizeEdgeSlugCompare(String(c)) === target);
+  });
+  if (!matched?.id) return null;
+  return querySingleSupabaseRow(env, 'workshops', 'id', String(matched.id), false);
 }
 
 async function findEdgeSupplierBySlug(env: CloudflareEnv, rawSlug: string): Promise<any | null> {
@@ -4163,20 +4178,21 @@ async function findEdgeSupplierBySlug(env: CloudflareEnv, rawSlug: string): Prom
     (await querySingleSupabaseRow(env, 'platform_suppliers', 'id', clean, false));
   if (direct) return direct;
 
+  // Lightweight slug scan first, then fetch ONLY the single matched supplier row
   const target = normalizeEdgeSlugCompare(clean);
   const res = await supabaseRestFetch(
     env,
-    'platform_suppliers?select=id,owner_uid,brand_name,owner_name,email,phone,phone_number,country,governorate,store_slug,logo_url,status,rating_stars,medal,store_config,supply_sections,gender&limit=200'
+    'platform_suppliers?select=id,store_slug,brand_name,owner_name&limit=200'
   );
   if (!res || !res.ok) return null;
   const rows: any = await res.json().catch(() => []);
   if (!Array.isArray(rows)) return null;
-  return (
-    rows.find((s: any) => {
-      const candidates = [s.store_slug, s.id, s.brand_name, s.owner_name];
-      return candidates.some((c) => c && normalizeEdgeSlugCompare(String(c)) === target);
-    }) || null
-  );
+  const matched = rows.find((s: any) => {
+    const candidates = [s.store_slug, s.id, s.brand_name, s.owner_name];
+    return candidates.some((c) => c && normalizeEdgeSlugCompare(String(c)) === target);
+  });
+  if (!matched?.id) return null;
+  return querySingleSupabaseRow(env, 'platform_suppliers', 'id', String(matched.id), false);
 }
 
 async function handleEdgeGetPublicStore(env: CloudflareEnv, rawSlug: string): Promise<Response> {
@@ -4299,7 +4315,10 @@ async function handleEdgeGetPublicStore(env: CloudflareEnv, rawSlug: string): Pr
 async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Promise<Response> {
   const [prodsRes, wsRes] = await Promise.all([
     supabaseRestFetch(env, 'public_marketplace_products?select=*&order=created_at.desc&limit=300'),
-    supabaseRestFetch(env, 'public_workshops_directory?select=*&limit=400'),
+    supabaseRestFetch(
+      env,
+      'workshops?select=id,brand_name,artist_name,phone_number,phone,logo_url,store_slug,status,hide_from_market,is_frozen,rating_stars,medal&limit=400'
+    ),
   ]);
   const prods: any = prodsRes && prodsRes.ok ? await prodsRes.json().catch(() => []) : [];
   const wsRows: any = wsRes && wsRes.ok ? await wsRes.json().catch(() => []) : [];
@@ -4320,20 +4339,30 @@ async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Pr
         })
         .map((row: any) => {
           const ws = wsMap.get(String(row.workshop_id || ''));
+          const wsSlug = String(ws?.store_slug || ws?.id || row.workshop_id || '').trim();
+          const rawLogo = ws?.logo_url || null;
+          const safeLogo =
+            rawLogo && !String(rawLogo).startsWith('data:image/')
+              ? rawLogo
+              : wsSlug
+              ? `/api/og-image/store/${encodeURIComponent(wsSlug)}`
+              : null;
           return {
             ...row,
             cost_price: 0,
             brand_name: ws?.brand_name || row.brand_name || 'ورشة الشمساوية',
             artist_name: ws?.artist_name || row.artist_name || 'فنان الشمساوية',
             phone_number: ws?.phone_number || ws?.phone || row.phone_number || '',
-            logo_url: ws?.logo_data || ws?.logo_url || null,
-            store_slug: ws?.store_slug || ws?.id || row.workshop_id,
+            logo_url: safeLogo,
+            store_slug: wsSlug || row.workshop_id,
             workshop_rating_stars: ws?.rating_stars ?? 5,
             workshop_medal: ws?.medal ?? null,
           };
         })
     : [];
-  return jsonResponse({ success: true, products: list });
+  const res = jsonResponse({ success: true, products: list });
+  res.headers.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=30');
+  return res;
 }
 
 async function resolveCallerWorkshopId(
@@ -4488,7 +4517,11 @@ async function handleEdgeSaveStoreLayout(request: Request, env: CloudflareEnv): 
   });
 }
 
-async function handleEdgeSaveStoreConfig(request: Request, env: CloudflareEnv): Promise<Response> {
+async function handleEdgeSaveStoreConfig(
+  request: Request,
+  env: CloudflareEnv,
+  ctx?: EdgeExecutionContext
+): Promise<Response> {
   const caller = await verifySupabaseUser(request, env);
   if (!caller) {
     return jsonResponse({ error: 'يجب تسجيل الدخول لحفظ إعدادات المتجر' }, 401);
@@ -4565,7 +4598,7 @@ async function handleEdgeSaveStoreConfig(request: Request, env: CloudflareEnv): 
     }
   );
 
-  // If Telegram Bot credentials were just configured/saved, auto catch-up any unsent recent orders!
+  // Non-blocking background catch-up via ctx.waitUntil so saving store config responds in <100ms!
   let telegramCatchUpSent = 0;
   try {
     const nextToken = String(
@@ -4580,8 +4613,15 @@ async function handleEdgeSaveStoreConfig(request: Request, env: CloudflareEnv): 
         id: targetWid,
         store_config: mergedStoreConfig,
       };
-      const catchUp = await dispatchUnsentOrdersForWorkshopToTelegram(env, wsContext, caller.id, 5);
-      telegramCatchUpSent = catchUp.sentCount;
+      const catchUpJob = dispatchUnsentOrdersForWorkshopToTelegram(env, wsContext, caller.id, 5).catch(() => ({
+        sentCount: 0,
+      }));
+      if (ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(catchUpJob);
+      } else {
+        const catchUp = await catchUpJob;
+        telegramCatchUpSent = catchUp.sentCount;
+      }
     }
   } catch {}
 
@@ -4825,7 +4865,8 @@ async function handleEdgeResendWorkshopOrdersTelegram(
 async function handleEdgeGetWorkshopOrders(
   request: Request,
   url: URL,
-  env: CloudflareEnv
+  env: CloudflareEnv,
+  ctx?: EdgeExecutionContext
 ): Promise<Response> {
   const caller = await verifySupabaseUser(request, env);
   if (!caller) {
@@ -4902,7 +4943,7 @@ async function handleEdgeGetWorkshopOrders(
     };
   });
 
-  // Non-blocking catch-up: if Telegram is linked and there are recent unsent orders, fire up to 3 silently!
+  // Non-blocking background catch-up via ctx.waitUntil so order polling responds in <80ms!
   const sc = ws?.store_config && typeof ws.store_config === 'object' ? ws.store_config : {};
   const hasTg = Boolean(
     (sc.telegramBotToken || sc.telegram_bot_token || env.TELEGRAM_ADMIN_BOT_TOKEN) &&
@@ -4910,7 +4951,10 @@ async function handleEdgeGetWorkshopOrders(
       sc.telegramEnabled !== false
   );
   if (ws && hasTg && Array.isArray(rows) && rows.some((r: any) => !String(r?.notes || '').includes('tgSent=1'))) {
-    await dispatchUnsentOrdersForWorkshopToTelegram(env, ws, caller.id, 3).catch(() => {});
+    const catchUpJob = dispatchUnsentOrdersForWorkshopToTelegram(env, ws, caller.id, 3).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(catchUpJob);
+    }
   }
 
   return jsonResponse({ success: true, orders: mapped });
@@ -8168,23 +8212,15 @@ async function serveEdgeAssetWithFreshnessAndOg(
     const html = await assetRes.text();
     const ua = request.headers.get('User-Agent') || '';
     const isSocialOrSeoBot =
-      /whatsapp|facebookexternalhit|facebot|meta-externalagent|twitterbot|telegrambot|linkedinbot|discordbot|slackbot|pinterest|googlebot|bingbot|applebot|yandex|duckduckbot|embedly|vkshare|skypeuripreview|crawler|spider|preview|lighthouse/i.test(
+      /whatsapp|facebookexternalhit|facebot|meta-externalagent|twitterbot|telegrambot|linkedinbot|discordbot|slackbot|pinterest|googlebot|bingbot|applebot|yandex|duckduckbot|embedly|vkshare|skypeuripreview|crawler|spider|preview|lighthouse|okhttp|dalvik|cfnetwork|applecoremedia|viber|line\/|snapchat|kakaotalk|signal|zalo|messenger|curl|wget|python|axios|got|headless/i.test(
         ua
       );
 
     let updatedHtml = html.replace(/https:\/\/alshamsawya\.egcraft\.workers\.dev/gi, url.origin);
 
-    const isShareableDynamicRoute =
-      /^\/(s|w|store|catalog|artist|supplier|supplier-store|u|product|p|about)(\/|$)/i.test(url.pathname) ||
-      Boolean(
-        url.searchParams.get('store') ||
-          url.searchParams.get('s') ||
-          url.searchParams.get('workshop') ||
-          url.searchParams.get('supplier') ||
-          url.searchParams.get('product')
-      );
+    const forceOg = url.searchParams.get('og') === '1';
 
-    if (isSocialOrSeoBot || isShareableDynamicRoute) {
+    if (isSocialOrSeoBot || forceOg) {
       const og = await resolveDynamicOgForPath(url, env);
       const defaultImage = `${url.origin}/og-image.jpg`;
       const isCustomOgImage = og.image !== defaultImage;
@@ -8281,7 +8317,7 @@ async function serveEdgeAssetWithFreshnessAndOg(
 }
 
 export default {
-  async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
+  async fetch(request: Request, env: CloudflareEnv, ctx?: EdgeExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     // Android Digital Asset Links (TWA / Standalone Android APK readiness)
@@ -8337,7 +8373,7 @@ export default {
       }
 
       // Run natively on Cloudflare Edge using Variables & Secrets configured in Cloudflare Workers!
-      const edgeRes = await handleNativeEdgeApi(request, url, env);
+      const edgeRes = await handleNativeEdgeApi(request, url, env, ctx);
       return applySecurityHeaders(edgeRes);
     }
 

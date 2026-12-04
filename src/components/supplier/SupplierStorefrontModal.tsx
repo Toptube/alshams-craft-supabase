@@ -954,9 +954,39 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
                   setTelegramBotToken(nextToken);
                   setTelegramChatId(nextChatId);
                 }}
+                onAutoSaveTelegram={async (nextToken, nextChatId) => {
+                  setTelegramBotToken(nextToken);
+                  setTelegramChatId(nextChatId);
+                  try {
+                    const nextConfig: SupplierStoreConfig = {
+                      ...buildCurrentConfig(),
+                      telegramBotToken: nextToken.trim(),
+                      telegramChatId: nextChatId.trim(),
+                    };
+                    const res = await updateSupplierStoreConfig(nextConfig, {
+                      brandName: brandName.trim(),
+                      storeSlug: storeSlug.trim(),
+                      phone: phone.trim(),
+                      governorate: governorate.trim(),
+                    });
+                    if (res.success && res.supplier) {
+                      onProfileUpdated({
+                        ...profile,
+                        brandName: res.supplier.brandName,
+                        storeSlug: res.supplier.storeSlug,
+                        store_slug: res.supplier.storeSlug,
+                        phoneNumber: res.supplier.phone,
+                        governorate: res.supplier.governorate,
+                        storeConfig: res.supplier.storeConfig,
+                      });
+                    }
+                  } catch {
+                    // ignore
+                  }
+                }}
                 brandName={brandName || profile.brandName}
                 title="بوت إشعارات طلبات التوريد الفوري (تيليجرام الرسمي — مجاني 100%)"
-                subtitle="استقبل رسالة فورية خلال ثانية فور وصول أي طلب توريد خامات، ومعها زر مباشر لمراسلة الورشة على واتساب."
+                subtitle="استقبل رسالة فورية خلال ثانية فور وصول أي طلب توريد خامات (من متجرك أو من سوق الموردين) حتى لو المتصفح مغلق، ومعها زر مباشر لمراسلة الورشة على واتساب."
                 compact
               />
 
