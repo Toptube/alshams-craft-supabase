@@ -7679,6 +7679,8 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
     let wsBrand = '';
     let wsPhone = '';
     let wsKey = '';
+    let wsTgToken = '';
+    let wsTgChatId = '';
     if (isValidUuid(wid)) {
       try {
         const { data: wsRow } = await supabaseAdminClient
@@ -7691,14 +7693,53 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
           const sc = (wsRow as any).store_config || {};
           wsPhone = String(sc?.socialLinks?.whatsapp || sc?.socialLinks?.phone || (wsRow as any).phone_number || '').trim();
           wsKey = String(sc?.whatsappAlertApiKey || '').trim();
+          wsTgToken = String(sc?.telegramBotToken || '').trim();
+          wsTgChatId = String(sc?.telegramChatId || '').trim();
         }
       } catch {}
     }
+
+    const sendTelegramMsg = async (
+      token: string,
+      chatId: string,
+      text: string,
+      whatsappReplyUrl?: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!token || !chatId) return { ok: false, error: 'بيانات البوت ناقصة' };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8500);
+      try {
+        const payload: Record<string, any> = {
+          chat_id: chatId,
+          text,
+          disable_web_page_preview: true,
+        };
+        if (whatsappReplyUrl && /^https:\/\/wa\.me\//i.test(whatsappReplyUrl)) {
+          payload.reply_markup = {
+            inline_keyboard: [[{ text: '💬 فتح محادثة العميل على واتساب فوراً', url: whatsappReplyUrl }]],
+          };
+        }
+        const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+        const j: any = await r.json().catch(() => null);
+        if (r.ok && j?.ok) return { ok: true };
+        return { ok: false, error: j?.description || 'تعذر الإرسال عبر تيليجرام' };
+      } catch {
+        return { ok: false, error: 'انتهت مهلة الاتصال بخادم تيليجرام' };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
 
     const itemsSummary = Array.isArray(supaRow.items) && supaRow.items.length > 0
       ? supaRow.items.slice(0, 6).map((it: any) => `• ${it?.productName || it?.product_name || 'منتج'} ×${it?.quantity || 1}`).join('\n')
       : '• مشغولات يدوية مختارة';
     const cleanWsPhone = formatWaPhone(wsPhone);
+    const cleanCustomerPhone = formatWaPhone(supaRow.customer_phone);
     const waText = [
       `🛍️ *أوردر جديد من منظومة الشمساوية*`,
       `رقم الطلب: #${orderNumber}`,
@@ -7716,9 +7757,18 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
 
     const workshopWhatsappUrl =
       !isClientHidden && cleanWsPhone ? `https://wa.me/${cleanWsPhone}?text=${encodeURIComponent(waText)}` : '';
+    const customerReplyWaUrl =
+      !isClientHidden && cleanCustomerPhone
+        ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(
+            `أهلاً ${supaRow.customer_name}، تم استلام طلبك رقم #${orderNumber} من ${wsBrand || 'منظومة الشمساوية'} وجاري تأكيده الآن.`
+          )}`
+        : '';
 
     let whatsappAutoSent = false;
-    if (cleanWsPhone && wsKey) {
+    if (wsTgToken && wsTgChatId) {
+      const tg = await sendTelegramMsg(wsTgToken, wsTgChatId, waText.replace(/\*/g, ''), customerReplyWaUrl);
+      whatsappAutoSent = tg.ok;
+    } else if (cleanWsPhone && wsKey) {
       const r = await sendCallMeBot(cleanWsPhone, wsKey, waText);
       whatsappAutoSent = r.ok;
     }
@@ -7731,20 +7781,33 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
         .eq('key', 'global_platform_config')
         .maybeSingle();
       const wsSupport = (settingsRow as any)?.value?.marketBuilder?.whatsappSupport;
+      const adminTgToken = String(wsSupport?.telegramBotToken || process.env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim();
+      const adminTgChatId = String(wsSupport?.telegramChatId || process.env.TELEGRAM_ADMIN_CHAT_ID || '').trim();
       const adminPhone = formatWaPhone(String(wsSupport?.phone || process.env.ADMIN_WHATSAPP_PHONE || ''));
       const adminKey = String(wsSupport?.callmebotApiKey || process.env.CALLMEBOT_ADMIN_APIKEY || '').trim();
-      if (adminPhone && adminKey && adminPhone !== cleanWsPhone) {
-        const admText = [
-          `🔔 *أوردر جديد على منظومة الشمساوية*`,
-          `رقم الطلب: #${orderNumber}`,
-          wsBrand ? `الورشة: ${wsBrand}` : '',
-          `العميل: ${supaRow.customer_name} (${supaRow.customer_phone || '—'})`,
-          `المحافظة: ${supaRow.governorate}`,
-          `القطع:\n${itemsSummary}`,
-          `الإجمالي: ${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
-        ]
-          .filter(Boolean)
-          .join('\n');
+
+      const admText = [
+        `🔔 أوردر جديد على منظومة الشمساوية`,
+        `رقم الطلب: #${orderNumber}`,
+        wsBrand ? `الورشة: ${wsBrand}` : '',
+        `العميل: ${supaRow.customer_name} (${supaRow.customer_phone || '—'})`,
+        `المحافظة: ${supaRow.governorate}`,
+        `القطع:\n${itemsSummary}`,
+        `الإجمالي: ${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const adminCustWa = cleanCustomerPhone
+        ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(
+            `أهلاً ${supaRow.customer_name}، معك خدمة عملاء منظومة الشمساوية بخصوص طلبك رقم #${orderNumber}.`
+          )}`
+        : '';
+
+      if (adminTgToken && adminTgChatId && adminTgChatId !== wsTgChatId) {
+        const admTg = await sendTelegramMsg(adminTgToken, adminTgChatId, admText, adminCustWa);
+        adminWhatsappAutoSent = admTg.ok;
+      } else if (adminPhone && adminKey && adminPhone !== cleanWsPhone) {
         const admRes = await sendCallMeBot(adminPhone, adminKey, admText);
         adminWhatsappAutoSent = admRes.ok;
       }
@@ -7782,62 +7845,90 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/whatsapp/test', async (req: Request, res: Response) => {
+app.post('/api/alerts/telegram/detect-and-test', async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
-    const d = String(body.phone || '').replace(/\D+/g, '');
-    const phone = d.startsWith('00')
-      ? d.slice(2)
-      : d.startsWith('20') && d.length >= 11
-      ? d
-      : d.startsWith('01') && d.length === 11
-      ? `2${d}`
-      : d.length === 10 && d.startsWith('1')
-      ? `20${d}`
-      : d.length >= 10
-      ? d
-      : '';
-    const apiKey = String(body.apiKey || '').trim();
+    const botToken = String(body.botToken || '').trim();
+    let chatId = String(body.chatId || '').trim();
     const brand = String(body.brandName || 'منظومة الشمساوية').trim().slice(0, 80);
 
-    if (!phone) {
-      return res.status(400).json({ ok: false, error: 'رقم الواتساب غير صالح. اكتبه بصيغة 010xxxxxxxx أو الصيغة الدولية.' });
+    if (!botToken || !/^\d+:[A-Za-z0-9_-]{20,}$/.test(botToken)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'رمز البوت (Bot Token) غير صحيح. انسخه بالكامل من @BotFather مثل: 123456789:AAF...',
+      });
     }
-    if (!apiKey || apiKey.length < 4) {
-      return res.status(400).json({ ok: false, error: 'كود التفعيل (API Key) غير صالح.' });
+
+    let botUsername = '';
+    const meRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botToken)}/getMe`);
+    const meJson: any = await meRes.json().catch(() => null);
+    if (!meRes.ok || !meJson?.ok) {
+      return res.status(400).json({
+        ok: false,
+        error: 'رمز البوت (Bot Token) غير صالح أو تم إلغاؤه من BotFather.',
+      });
+    }
+    botUsername = String(meJson.result?.username || '').trim();
+
+    if (!chatId) {
+      const updRes = await fetch(
+        `https://api.telegram.org/bot${encodeURIComponent(botToken)}/getUpdates?limit=25`
+      );
+      const updJson: any = await updRes.json().catch(() => null);
+      const updates: any[] = Array.isArray(updJson?.result) ? updJson.result : [];
+      for (let i = updates.length - 1; i >= 0; i--) {
+        const cid =
+          updates[i]?.message?.chat?.id ??
+          updates[i]?.my_chat_member?.chat?.id ??
+          updates[i]?.channel_post?.chat?.id;
+        if (cid !== undefined && cid !== null) {
+          chatId = String(cid);
+          break;
+        }
+      }
+    }
+
+    if (!chatId) {
+      return res.status(400).json({
+        ok: false,
+        botUsername,
+        error: botUsername
+          ? `تم التحقق من البوت (@${botUsername}) بنجاح! افتح البوت على تيليجرام واضغط Start (أو أرسل له أي كلمة)، ثم اضغط زر الربط مرة أخرى.`
+          : 'افتح البوت الجديد على تيليجرام واضغط Start ثم أرسل له أي كلمة، وبعدها اضغط زر الربط مرة أخرى.',
+      });
     }
 
     const testText = [
-      `✅ *تم تفعيل إشعارات الطلبات المجانية بنجاح!*`,
+      `✅ تم تفعيل بوت إشعارات الطلبات المجاني بنجاح!`,
       `الحساب: ${brand}`,
-      `من الآن سيصلك أي طلب جديد تلقائياً على هذا الواتساب فور تأكيده من العملاء.`,
+      `من الآن سيصلك أي طلب جديد تلقائياً هنا في أقل من ثانية واحدة — ومعه زر مباشر لمراسلة العميل على واتساب.`,
       `— منظومة الشمساوية ☀️`,
     ].join('\n');
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8500);
-    try {
-      const endpoint = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
-        `+${phone}`
-      )}&text=${encodeURIComponent(testText)}&apikey=${encodeURIComponent(apiKey)}`;
-      const r = await fetch(endpoint, { method: 'GET', signal: controller.signal });
-      const bodyText = await r.text().catch(() => '');
-      const lower = bodyText.toLowerCase();
-      if (r.ok && (lower.includes('message queued') || lower.includes('message sent') || !lower.includes('error'))) {
-        if (lower.includes('apikey is invalid') || lower.includes('invalid apikey')) {
-          return res.status(400).json({ ok: false, error: 'كود التفعيل (API Key) غير صحيح أو لا يطابق هذا الرقم.' });
-        }
-        if (lower.includes('not activated') || lower.includes('please send')) {
-          return res.status(400).json({ ok: false, error: 'الرقم غير مُفعّل بعد لدى CallMeBot. أرسل رسالة التفعيل من نفس الرقم أولاً.' });
-        }
-        return res.json({ ok: true, phone });
-      }
-      return res.status(400).json({ ok: false, error: 'تعذر الإرسال عبر CallMeBot حالياً. تأكد من الرقم وكود التفعيل.' });
-    } finally {
-      clearTimeout(timer);
+    const sendRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: testText,
+        disable_web_page_preview: true,
+        reply_markup: {
+          inline_keyboard: [[{ text: '💬 فتح محادثة العميل على واتساب فوراً', url: 'https://wa.me/201000996059' }]],
+        },
+      }),
+    });
+    const sendJson: any = await sendRes.json().catch(() => null);
+    if (!sendRes.ok || !sendJson?.ok) {
+      return res.status(400).json({
+        ok: false,
+        botUsername,
+        error: 'تعذر إرسال رسالة الاختبار. تأكد أنك ضغطت Start داخل البوت ولم تقم بحظره.',
+      });
     }
+
+    return res.json({ ok: true, chatId, botUsername });
   } catch (err: any) {
-    return res.status(500).json({ ok: false, error: err?.message || 'تعذر الاتصال بخادم الإرسال' });
+    return res.status(500).json({ ok: false, error: err?.message || 'تعذر الاتصال بخادم تيليجرام' });
   }
 });
 
@@ -7858,8 +7949,9 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
     };
 
     let supPhone = '';
-    let supKey = '';
     let supBrand = '';
+    let supTgToken = '';
+    let supTgChatId = '';
     try {
       const { data: supRow } = await supabaseAdminClient
         .from('platform_suppliers')
@@ -7870,14 +7962,16 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
         supBrand = String((supRow as any).brand_name || '').trim();
         const sc = (supRow as any).store_config || {};
         supPhone = String(sc?.whatsappNumber || (supRow as any).phone || '').trim();
-        supKey = String(sc?.whatsappAlertApiKey || '').trim();
+        supTgToken = String(sc?.telegramBotToken || '').trim();
+        supTgChatId = String(sc?.telegramChatId || '').trim();
       }
     } catch {}
 
     const orderNumber = String(body.orderNumber || `SUP-${Date.now().toString().slice(-5)}`).trim();
     const cleanPhone = formatWa(supPhone);
+    const cleanBuyerPhone = formatWa(String(body.buyerPhone || ''));
     const msgText = [
-      `📦 *طلب توريد خامات جديد من منظومة الشمساوية*`,
+      `📦 طلب توريد خامات جديد من منظومة الشمساوية`,
       `رقم الطلب: #${orderNumber}`,
       supBrand ? `المورد: ${supBrand}` : '',
       `الورشة: ${String(body.buyerBrand || 'ورشة بالشمساوية')} (${String(body.buyerName || 'فنان')})`,
@@ -7889,10 +7983,22 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
       .join('\n');
 
     let whatsappAutoSent = false;
-    if (cleanPhone && supKey) {
-      const r = await fetch(
-        `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(`+${cleanPhone}`)}&text=${encodeURIComponent(msgText)}&apikey=${encodeURIComponent(supKey)}`
-      ).catch(() => null);
+    if (supTgToken && supTgChatId) {
+      const payload: Record<string, any> = {
+        chat_id: supTgChatId,
+        text: msgText,
+        disable_web_page_preview: true,
+      };
+      if (cleanBuyerPhone) {
+        payload.reply_markup = {
+          inline_keyboard: [[{ text: '💬 مراسلة المشتري على واتساب', url: `https://wa.me/${cleanBuyerPhone}` }]],
+        };
+      }
+      const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(supTgToken)}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).catch(() => null);
       if (r && r.ok) whatsappAutoSent = true;
     }
 

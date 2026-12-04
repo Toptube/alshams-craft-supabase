@@ -2139,17 +2139,21 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
               </div>
 
               <WhatsAppFreeAlertConfigCard
-                phone={builder.whatsappSupport.phone}
-                apiKey={builder.whatsappSupport.callmebotApiKey || ''}
-                onChangeApiKey={(nextKey) =>
+                botToken={builder.whatsappSupport.telegramBotToken || ''}
+                chatId={builder.whatsappSupport.telegramChatId || ''}
+                onChangeTelegram={(nextToken, nextChatId) =>
                   setBuilder((prev) => ({
                     ...prev,
-                    whatsappSupport: { ...prev.whatsappSupport, callmebotApiKey: nextKey },
+                    whatsappSupport: {
+                      ...prev.whatsappSupport,
+                      telegramBotToken: nextToken,
+                      telegramChatId: nextChatId,
+                    },
                   }))
                 }
                 brandName="إدارة منظومة الشمساوية"
-                title="إشعارات طلبات المنظومة التلقائية لواتساب الإدارة (مجاناً 100%)"
-                subtitle="فعّل الكود المجاني مرة واحدة ليصلك إشعار واتساب تلقائي فوري بكل طلب جديد يتم تسجيله على السوق أو المتاجر."
+                title="بوت إشعارات طلبات المنظومة للإدارة (تيليجرام الرسمي — مجاني 100%)"
+                subtitle="فعّل بوت تيليجرام الرسمي مرة واحدة ليصلك إشعار فوري بكل طلب جديد على السوق أو المتاجر خلال ثانية واحدة ومعه زر مراسلة العميل على واتساب."
                 compact
               />
             </div>

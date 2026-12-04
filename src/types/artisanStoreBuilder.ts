@@ -171,6 +171,8 @@ export interface ArtisanStoreConfig {
   hiddenSections?: StorefrontSectionId[];
   layoutCols?: 1 | 2 | 3;
   whatsappAlertApiKey?: string;
+  telegramBotToken?: string;
+  telegramChatId?: string;
   updatedAt?: string;
 }
 

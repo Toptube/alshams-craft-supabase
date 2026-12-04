@@ -80,12 +80,14 @@ interface CloudflareEnv {
   VAPID_SUBJECT?: string;
   ANDROID_TWA_PACKAGE_NAME?: string;
   ANDROID_TWA_SHA256?: string;
-  // Optional WhatsApp Order Alert integration (Free CallMeBot / Meta Cloud API / custom webhook)
+  // Optional Instant Order Alert integrations (Official Free Telegram Bot / Meta Cloud API / custom webhook)
   WHATSAPP_CLOUD_TOKEN?: string;
   WHATSAPP_PHONE_NUMBER_ID?: string;
   WHATSAPP_ORDER_WEBHOOK_URL?: string;
   CALLMEBOT_ADMIN_APIKEY?: string;
   ADMIN_WHATSAPP_PHONE?: string;
+  TELEGRAM_ADMIN_BOT_TOKEN?: string;
+  TELEGRAM_ADMIN_CHAT_ID?: string;
 }
 
 const DEFAULT_TAYGOS_V1 = 'https://taygos-apis-768687356856.europe-west2.run.app/api/v1';
@@ -1948,11 +1950,13 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
 
     const dbSaved = Boolean(insertRes && (insertRes.ok || insertRes.status === 409));
 
-    // Resolve workshop email + brand + store WhatsApp phone + free CallMeBot API key
+    // Resolve workshop email + brand + store WhatsApp phone + official free Telegram Bot credentials
     let wsEmail = '';
     let wsBrand = '';
     let wsPhone = '';
     let wsCallMeBotKey = '';
+    let wsTgToken = '';
+    let wsTgChatId = '';
     try {
       const wsRow = await querySingleSupabaseRow(env, 'workshops', 'id', workshopId, false);
       if (wsRow) {
@@ -1967,6 +1971,8 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
             ''
         ).trim();
         wsCallMeBotKey = String(sc?.whatsappAlertApiKey || '').trim();
+        wsTgToken = String(sc?.telegramBotToken || '').trim();
+        wsTgChatId = String(sc?.telegramChatId || '').trim();
       }
     } catch {}
 
@@ -1978,6 +1984,7 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       : '• مشغولات يدوية مختارة';
 
     const cleanIntlPhone = formatEgyptWhatsappPhone(wsPhone);
+    const cleanCustomerPhone = formatEgyptWhatsappPhone(dbPayload.customer_phone);
     const hideClient = Boolean(body?.isClientDataHiddenFromArtisan);
     const waText = [
       `🛍️ *أوردر جديد من منظومة الشمساوية*`,
@@ -1999,6 +2006,13 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
         ? `https://wa.me/${cleanIntlPhone}?text=${encodeURIComponent(waText)}`
         : '';
 
+    const customerReplyWaUrl =
+      !hideClient && cleanCustomerPhone
+        ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(
+            `أهلاً ${customerName}، تم استلام طلبك رقم #${orderNumber} من ${wsBrand || 'منظومة الشمساوية'} وجاري تأكيده الآن.`
+          )}`
+        : '';
+
     // Fire instant high-urgency encrypted background Web Push to store owner (workshopId + email) + Super Admin
     const pushResult = await sendWebPushToTargets(
       env,
@@ -2014,9 +2028,18 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       }
     ).catch(() => ({ sent: 0, failed: 0, matched: 0 }));
 
-    // Automatic background WhatsApp alert to Workshop Owner (Free CallMeBot OR Meta Cloud API OR Webhook)
-    let whatsappAutoSent = false;
-    if (cleanIntlPhone) {
+    // Instant official free Telegram Bot alert to Workshop Owner (with 1-tap customer WhatsApp button!)
+    let telegramAutoSent = false;
+    if (wsTgToken && wsTgChatId) {
+      const tgRes = await sendTelegramOrderAlert(wsTgToken, wsTgChatId, waText.replace(/\*/g, ''), customerReplyWaUrl).catch(
+        () => ({ ok: false })
+      );
+      telegramAutoSent = Boolean(tgRes.ok);
+    }
+
+    // Optional background WhatsApp dispatch (Meta Cloud API / Webhook / legacy CallMeBot if configured)
+    let whatsappAutoSent = telegramAutoSent;
+    if (!whatsappAutoSent && cleanIntlPhone) {
       whatsappAutoSent = await dispatchOptionalBackgroundWhatsappAlert(env, {
         toPhone: cleanIntlPhone,
         text: waText,
@@ -2028,23 +2051,38 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       }).catch(() => false);
     }
 
-    // Also fire automatic free CallMeBot WhatsApp alert to Platform Admin if configured in Admin Marketplace Builder or Env
+    // Also fire automatic free Telegram alert to Platform Admin if configured in Admin Marketplace Builder or Env
     let adminWhatsappAutoSent = false;
     try {
-      const adminTarget = await resolveAdminWhatsappAlertTarget(env);
-      if (adminTarget.phone && adminTarget.apiKey && adminTarget.phone !== cleanIntlPhone) {
-        const adminWaText = [
-          `🔔 *أوردر جديد على منظومة الشمساوية*`,
-          `رقم الطلب: #${orderNumber}`,
-          wsBrand ? `الورشة: ${wsBrand}` : '',
-          `العميل: ${customerName} (${dbPayload.customer_phone || '—'})`,
-          `المحافظة: ${dbPayload.governorate}`,
-          `القطع:\n${itemsSummary}`,
-          `الإجمالي: ${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
-        ]
-          .filter(Boolean)
-          .join('\n');
-        const admRes = await sendCallMeBotWhatsapp(adminTarget.phone, adminTarget.apiKey, adminWaText);
+      const adminTarget = await resolveAdminAlertTarget(env);
+      const adminAlertText = [
+        `🔔 أوردر جديد على منظومة الشمساوية`,
+        `رقم الطلب: #${orderNumber}`,
+        wsBrand ? `الورشة: ${wsBrand}` : '',
+        `العميل: ${customerName} (${dbPayload.customer_phone || '—'})`,
+        `المحافظة: ${dbPayload.governorate}`,
+        `القطع:\n${itemsSummary}`,
+        `الإجمالي: ${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const adminCustomerWa = cleanCustomerPhone
+        ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(
+            `أهلاً ${customerName}، معك خدمة عملاء منظومة الشمساوية بخصوص طلبك رقم #${orderNumber}.`
+          )}`
+        : '';
+
+      if (adminTarget.tgToken && adminTarget.tgChatId && adminTarget.tgChatId !== wsTgChatId) {
+        const admTg = await sendTelegramOrderAlert(
+          adminTarget.tgToken,
+          adminTarget.tgChatId,
+          adminAlertText,
+          adminCustomerWa
+        );
+        adminWhatsappAutoSent = admTg.ok;
+      } else if (adminTarget.phone && adminTarget.apiKey && adminTarget.phone !== cleanIntlPhone) {
+        const admRes = await sendCallMeBotWhatsapp(adminTarget.phone, adminTarget.apiKey, adminAlertText);
         adminWhatsappAutoSent = admRes.ok;
       }
     } catch {}
@@ -2064,39 +2102,107 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       workshopWhatsappUrl,
       workshopBrandName: wsBrand,
       whatsappAutoSent,
+      telegramAutoSent,
       adminWhatsappAutoSent,
     });
   }
 
-  // 5b. Free CallMeBot WhatsApp Test Endpoint (Artisan, Supplier, or Super Admin live verification)
-  if (path === '/api/whatsapp/test' && method === 'POST') {
+  // 5b. Official Free Telegram Bot Auto-Detect Chat ID & Live Test Endpoint
+  if (path === '/api/alerts/telegram/detect-and-test' && method === 'POST') {
     const body: any = await request.json().catch(() => null);
-    const phone = formatEgyptWhatsappPhone(String(body?.phone || ''));
-    const apiKey = String(body?.apiKey || '').trim();
+    const botToken = String(body?.botToken || '').trim();
+    let chatId = String(body?.chatId || '').trim();
     const brand = String(body?.brandName || 'منظومة الشمساوية').trim().slice(0, 80);
 
-    if (!phone) {
-      return jsonResponse({ ok: false, error: 'رقم الواتساب غير صالح. تأكد من كتابته بصيغة دولية أو مصرية صحيحة (مثل 010xxxxxxxx).' }, 400);
-    }
-    if (!apiKey || apiKey.length < 4) {
-      return jsonResponse({ ok: false, error: 'كود التفعيل (API Key) غير صالح.' }, 400);
+    if (!botToken || !/^\d+:[A-Za-z0-9_-]{20,}$/.test(botToken)) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'رمز البوت (Bot Token) غير صحيح. انسخه بالكامل من @BotFather مثل: 123456789:AAF...',
+        },
+        400
+      );
     }
 
+    // 1) Verify bot token with Telegram getMe
+    let botUsername = '';
+    try {
+      const meRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botToken)}/getMe`);
+      const meJson: any = await meRes.json().catch(() => null);
+      if (!meRes.ok || !meJson?.ok) {
+        return jsonResponse(
+          { ok: false, error: 'رمز البوت (Bot Token) غير صالح أو تم إلغاؤه من BotFather.' },
+          400
+        );
+      }
+      botUsername = String(meJson.result?.username || '').trim();
+    } catch {
+      return jsonResponse({ ok: false, error: 'تعذر الاتصال بخوادم تيليجرام حالياً، حاول مجدداً.' }, 502);
+    }
+
+    // 2) Auto-detect Chat ID from getUpdates if not manually supplied
+    if (!chatId) {
+      try {
+        const updRes = await fetch(
+          `https://api.telegram.org/bot${encodeURIComponent(botToken)}/getUpdates?limit=25`
+        );
+        const updJson: any = await updRes.json().catch(() => null);
+        const updates: any[] = Array.isArray(updJson?.result) ? updJson.result : [];
+        for (let i = updates.length - 1; i >= 0; i--) {
+          const cid =
+            updates[i]?.message?.chat?.id ??
+            updates[i]?.my_chat_member?.chat?.id ??
+            updates[i]?.channel_post?.chat?.id;
+          if (cid !== undefined && cid !== null) {
+            chatId = String(cid);
+            break;
+          }
+        }
+      } catch {}
+    }
+
+    if (!chatId) {
+      return jsonResponse(
+        {
+          ok: false,
+          botUsername,
+          error: botUsername
+            ? `تم التحقق من البوت (@${botUsername}) بنجاح! افتح البوت على تيليجرام واضغط Start (أو أرسل له أي كلمة)، ثم اضغط زر الربط مرة أخرى.`
+            : 'افتح البوت الجديد على تيليجرام واضغط Start ثم أرسل له أي كلمة، وبعدها اضغط زر الربط مرة أخرى.',
+        },
+        400
+      );
+    }
+
+    // 3) Send live Arabic verification message immediately
     const testText = [
-      `✅ *تم تفعيل إشعارات الطلبات المجانية بنجاح!*`,
+      `✅ تم تفعيل بوت إشعارات الطلبات المجاني بنجاح!`,
       `الحساب: ${brand}`,
-      `من الآن سيصلك أي طلب جديد تلقائياً على هذا الواتساب فور تأكيده من العملاء.`,
+      `من الآن سيصلك أي طلب جديد تلقائياً هنا في أقل من ثانية واحدة — ومعه زر مباشر لمراسلة العميل على واتساب.`,
       `— منظومة الشمساوية ☀️`,
     ].join('\n');
 
-    const result = await sendCallMeBotWhatsapp(phone, apiKey, testText);
-    if (!result.ok) {
-      return jsonResponse({ ok: false, error: result.error || 'تعذر الإرسال عبر CallMeBot.' }, 400);
+    const sent = await sendTelegramOrderAlert(
+      botToken,
+      chatId,
+      testText,
+      'https://wa.me/201000996059'
+    );
+    if (!sent.ok) {
+      return jsonResponse(
+        {
+          ok: false,
+          botUsername,
+          error: sent.error || 'تعذر إرسال رسالة الاختبار. تأكد أنك ضغطت Start داخل البوت.',
+        },
+        400
+      );
     }
-    return jsonResponse({ ok: true, phone });
+
+    return jsonResponse({ ok: true, chatId, botUsername });
   }
 
-  // 5c. Free B2B Supplier Order Automatic WhatsApp Notification
+  // 5c. Free B2B Supplier Order Automatic Telegram / WhatsApp Notification
   if (path === '/api/supplier/orders/notify' && method === 'POST') {
     const body: any = await request.json().catch(() => null);
     const supplierId = String(body?.supplierId || '').trim();
@@ -2115,6 +2221,8 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     let supPhone = '';
     let supKey = '';
     let supBrand = '';
+    let supTgToken = '';
+    let supTgChatId = '';
     try {
       const supRow = await querySingleSupabaseRow(env, 'platform_suppliers', 'id', supplierId, false);
       if (supRow) {
@@ -2122,12 +2230,15 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
         const sc = supRow.store_config && typeof supRow.store_config === 'object' ? supRow.store_config : {};
         supPhone = String(sc?.whatsappNumber || supRow.phone || supRow.phone_number || '').trim();
         supKey = String(sc?.whatsappAlertApiKey || '').trim();
+        supTgToken = String(sc?.telegramBotToken || '').trim();
+        supTgChatId = String(sc?.telegramChatId || '').trim();
       }
     } catch {}
 
     const cleanSupPhone = formatEgyptWhatsappPhone(supPhone);
+    const cleanBuyerPhone = formatEgyptWhatsappPhone(buyerPhone);
     const msgText = [
-      `📦 *طلب توريد خامات جديد من منظومة الشمساوية*`,
+      `📦 طلب توريد خامات جديد من منظومة الشمساوية`,
       `رقم الطلب: #${orderNumber}`,
       supBrand ? `المورد: ${supBrand}` : '',
       `الورشة: ${buyerBrand} (${buyerName})`,
@@ -2138,15 +2249,28 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       .filter(Boolean)
       .join('\n');
 
+    const buyerWaUrl = cleanBuyerPhone
+      ? `https://wa.me/${cleanBuyerPhone}?text=${encodeURIComponent(
+          `أهلاً ${buyerName} (${buyerBrand})، تم استلام طلب التوريد رقم #${orderNumber} وجاري تجهيزه.`
+        )}`
+      : '';
+
     let whatsappAutoSent = false;
-    if (cleanSupPhone && supKey) {
+    if (supTgToken && supTgChatId) {
+      const tg = await sendTelegramOrderAlert(supTgToken, supTgChatId, msgText, buyerWaUrl).catch(() => ({
+        ok: false,
+      }));
+      whatsappAutoSent = Boolean(tg.ok);
+    } else if (cleanSupPhone && supKey) {
       const r = await sendCallMeBotWhatsapp(cleanSupPhone, supKey, msgText);
       whatsappAutoSent = r.ok;
     }
 
     try {
-      const adminTarget = await resolveAdminWhatsappAlertTarget(env);
-      if (adminTarget.phone && adminTarget.apiKey && adminTarget.phone !== cleanSupPhone) {
+      const adminTarget = await resolveAdminAlertTarget(env);
+      if (adminTarget.tgToken && adminTarget.tgChatId && adminTarget.tgChatId !== supTgChatId) {
+        await sendTelegramOrderAlert(adminTarget.tgToken, adminTarget.tgChatId, msgText, buyerWaUrl);
+      } else if (adminTarget.phone && adminTarget.apiKey && adminTarget.phone !== cleanSupPhone) {
         await sendCallMeBotWhatsapp(adminTarget.phone, adminTarget.apiKey, msgText);
       }
     } catch {}
@@ -4067,9 +4191,62 @@ async function sendCallMeBotWhatsapp(
   }
 }
 
-async function resolveAdminWhatsappAlertTarget(
+async function sendTelegramOrderAlert(
+  botToken: string,
+  chatId: string,
+  text: string,
+  whatsappReplyUrl?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const token = String(botToken || '').trim();
+  const cid = String(chatId || '').trim();
+  if (!token || !cid) {
+    return { ok: false, error: 'رمز البوت أو رقم المحادثة غير مكتمل' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8500);
+  try {
+    const payload: Record<string, any> = {
+      chat_id: cid,
+      text,
+      disable_web_page_preview: true,
+    };
+    if (whatsappReplyUrl && /^https:\/\/wa\.me\//i.test(whatsappReplyUrl)) {
+      payload.reply_markup = {
+        inline_keyboard: [[{ text: '💬 فتح محادثة العميل على واتساب فوراً', url: whatsappReplyUrl }]],
+      };
+    }
+    const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data: any = await res.json().catch(() => null);
+    if (res.ok && data?.ok) {
+      return { ok: true };
+    }
+    const desc = String(data?.description || '').toLowerCase();
+    if (desc.includes('chat not found') || desc.includes('bot was blocked')) {
+      return {
+        ok: false,
+        error: 'لم يتمكن البوت من الوصول لحسابك. افتح البوت على تيليجرام واضغط Start ثم أعد المحاولة.',
+      };
+    }
+    return { ok: false, error: data?.description || 'تعذر الإرسال عبر تيليجرام.' };
+  } catch {
+    return { ok: false, error: 'انتهت مهلة الاتصال بخادم تيليجرام، حاول مجدداً.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveAdminAlertTarget(
   env: CloudflareEnv
-): Promise<{ phone: string; apiKey: string }> {
+): Promise<{ phone: string; apiKey: string; tgToken: string; tgChatId: string }> {
+  let cfgPhone = '';
+  let cfgKey = '';
+  let cfgTgToken = '';
+  let cfgTgChatId = '';
   try {
     const res = await supabaseRestFetch(
       env,
@@ -4079,17 +4256,19 @@ async function resolveAdminWhatsappAlertTarget(
     if (res && res.ok) {
       const rows: any = await res.json().catch(() => []);
       const wsSupport = rows?.[0]?.value?.marketBuilder?.whatsappSupport;
-      const cfgPhone = formatEgyptWhatsappPhone(String(wsSupport?.phone || ''));
-      const cfgKey = String(wsSupport?.callmebotApiKey || '').trim();
-      if (cfgPhone && cfgKey) {
-        return { phone: cfgPhone, apiKey: cfgKey };
-      }
+      cfgPhone = formatEgyptWhatsappPhone(String(wsSupport?.phone || ''));
+      cfgKey = String(wsSupport?.callmebotApiKey || '').trim();
+      cfgTgToken = String(wsSupport?.telegramBotToken || '').trim();
+      cfgTgChatId = String(wsSupport?.telegramChatId || '').trim();
     }
   } catch {}
 
-  const envPhone = formatEgyptWhatsappPhone(String(env.ADMIN_WHATSAPP_PHONE || '201000996059'));
-  const envKey = String(env.CALLMEBOT_ADMIN_APIKEY || '').trim();
-  return { phone: envPhone, apiKey: envKey };
+  return {
+    phone: cfgPhone || formatEgyptWhatsappPhone(String(env.ADMIN_WHATSAPP_PHONE || '201000996059')),
+    apiKey: cfgKey || String(env.CALLMEBOT_ADMIN_APIKEY || '').trim(),
+    tgToken: cfgTgToken || String(env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim(),
+    tgChatId: cfgTgChatId || String(env.TELEGRAM_ADMIN_CHAT_ID || '').trim(),
+  };
 }
 
 async function dispatchOptionalBackgroundWhatsappAlert(

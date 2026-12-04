@@ -608,12 +608,13 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
           </div>
 
           <WhatsAppFreeAlertConfigCard
-            phone={config.socialLinks?.whatsapp || config.socialLinks?.phone || ''}
-            apiKey={config.whatsappAlertApiKey || ''}
-            onChangeApiKey={(nextKey) =>
+            botToken={config.telegramBotToken || ''}
+            chatId={config.telegramChatId || ''}
+            onChangeTelegram={(nextToken, nextChatId) =>
               onChange({
                 ...config,
-                whatsappAlertApiKey: nextKey,
+                telegramBotToken: nextToken,
+                telegramChatId: nextChatId,
               })
             }
             brandName={brandName}

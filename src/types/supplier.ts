@@ -34,6 +34,8 @@ export interface SupplierStoreConfig {
   customThemeOverrides?: StoreThemeOverrides;
   whatsappNumber?: string;
   whatsappAlertApiKey?: string;
+  telegramBotToken?: string;
+  telegramChatId?: string;
   instagramUrl?: string;
   facebookUrl?: string;
   tiktokUrl?: string;

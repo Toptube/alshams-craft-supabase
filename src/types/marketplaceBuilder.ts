@@ -418,6 +418,8 @@ export interface MarketplaceBuilderConfig {
     phone: string;
     label: string;
     callmebotApiKey?: string;
+    telegramBotToken?: string;
+    telegramChatId?: string;
   };
   heroEnabled: boolean;
   heroEyebrow: string;

@@ -150,8 +150,11 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
   const [whatsappNumber, setWhatsappNumber] = useState(
     initialCfg.whatsappNumber || profile.phoneNumber || ''
   );
-  const [whatsappAlertApiKey, setWhatsappAlertApiKey] = useState(
-    initialCfg.whatsappAlertApiKey || ''
+  const [telegramBotToken, setTelegramBotToken] = useState(
+    initialCfg.telegramBotToken || ''
+  );
+  const [telegramChatId, setTelegramChatId] = useState(
+    initialCfg.telegramChatId || ''
   );
   const [instagramUrl, setInstagramUrl] = useState(initialCfg.instagramUrl || '');
   const [facebookUrl, setFacebookUrl] = useState(initialCfg.facebookUrl || '');
@@ -223,7 +226,8 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     setLayoutCols(cfg.layoutCols || 2);
     setCoverImageUrl(cfg.coverImageUrl || '');
     setWhatsappNumber(cfg.whatsappNumber || profile.phoneNumber || '');
-    setWhatsappAlertApiKey(cfg.whatsappAlertApiKey || '');
+    setTelegramBotToken(cfg.telegramBotToken || '');
+    setTelegramChatId(cfg.telegramChatId || '');
     setInstagramUrl(cfg.instagramUrl || '');
     setFacebookUrl(cfg.facebookUrl || '');
     setShippingNote(cfg.shippingNote || '');
@@ -316,7 +320,8 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     layoutCols,
     coverImageUrl,
     whatsappNumber: whatsappNumber.trim(),
-    whatsappAlertApiKey: whatsappAlertApiKey.trim(),
+    telegramBotToken: telegramBotToken.trim(),
+    telegramChatId: telegramChatId.trim(),
     instagramUrl: instagramUrl.trim(),
     facebookUrl: facebookUrl.trim(),
     shippingNote: shippingNote.trim(),
@@ -876,12 +881,15 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
               </div>
 
               <WhatsAppFreeAlertConfigCard
-                phone={whatsappNumber || phone}
-                apiKey={whatsappAlertApiKey}
-                onChangeApiKey={setWhatsappAlertApiKey}
+                botToken={telegramBotToken}
+                chatId={telegramChatId}
+                onChangeTelegram={(nextToken, nextChatId) => {
+                  setTelegramBotToken(nextToken);
+                  setTelegramChatId(nextChatId);
+                }}
                 brandName={brandName || profile.brandName}
-                title="إشعارات طلبات التوريد التلقائية على واتساب (مجاناً 100%)"
-                subtitle="استقبل رسالة واتساب فورية فور إرسال أي فنان أو ورشة لطلب توريد خامات جديد."
+                title="بوت إشعارات طلبات التوريد الفوري (تيليجرام الرسمي — مجاني 100%)"
+                subtitle="استقبل رسالة فورية خلال ثانية فور وصول أي طلب توريد خامات، ومعها زر مباشر لمراسلة الورشة على واتساب."
                 compact
               />
 
