@@ -2430,6 +2430,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               return (
                 <article
                   key={p.id}
+                  data-store-product-id={p.id}
                   draggable={isOwnerPreview}
                   onDragStart={(e) => {
                     if (!isOwnerPreview) return;
@@ -2498,28 +2499,63 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                 >
                   {/* Image Container */}
                   <div className={isHorizontalCard ? 'w-32 sm:w-48 shrink-0 flex flex-col' : 'w-full'}>
-                    {/* Owner Drag & Reorder Control Strip */}
-                    {isOwnerPreview && !isHorizontalCard && (
+                    {/* Owner Touch & Mouse Drag + Reorder Control Strip (works on Android, iOS & Desktop!) */}
+                    {isOwnerPreview && (
                       <div
                         onClick={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => {
+                          if ((e.target as HTMLElement).closest('button')) return;
+                          e.stopPropagation();
+                          setDraggedProductId(p.id);
+                          try {
+                            (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+                          } catch {}
+                        }}
+                        onPointerMove={(e) => {
+                          if (draggedProductId !== p.id) return;
+                          const els = document.elementsFromPoint(e.clientX, e.clientY);
+                          const hitCard = els.find((el) => el.getAttribute('data-store-product-id'));
+                          const targetId = hitCard?.getAttribute('data-store-product-id') || null;
+                          if (targetId && targetId !== p.id && dragOverProductId !== targetId) {
+                            setDragOverProductId(targetId);
+                          } else if (!targetId && dragOverProductId) {
+                            setDragOverProductId(null);
+                          }
+                        }}
+                        onPointerUp={(e) => {
+                          if (draggedProductId !== p.id) return;
+                          e.stopPropagation();
+                          const targetId = dragOverProductId;
+                          setDraggedProductId(null);
+                          setDragOverProductId(null);
+                          if (targetId && targetId !== p.id) {
+                            handleReorderStoreProducts(p.id, targetId);
+                          }
+                        }}
+                        onPointerCancel={() => {
+                          setDraggedProductId(null);
+                          setDragOverProductId(null);
+                        }}
                         style={{
                           backgroundColor: themeSpec.softBg,
                           borderColor: themeSpec.borderColor,
                           color: themeSpec.inkColor,
+                          touchAction: 'none',
                         }}
-                        className="px-1.5 sm:px-3 py-1 border-b flex items-center justify-between gap-1 text-[10px] font-black cursor-grab active:cursor-grabbing"
+                        className="px-2 sm:px-3 py-1.5 border-b flex items-center justify-between gap-1 text-[10px] font-black cursor-grab active:cursor-grabbing select-none"
                       >
                         <div className="flex items-center gap-1 min-w-0">
-                          <GripVertical className="w-3 h-3 shrink-0" style={{ color: themeSpec.accentText }} />
-                          <span className="truncate">#{idx + 1}</span>
+                          <GripVertical className="w-3.5 h-3.5 shrink-0" style={{ color: themeSpec.accentText }} />
+                          <span className="truncate">اسحب #{idx + 1}</span>
                         </div>
-                        <div className="flex items-center gap-0.5 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={() => handleStepMoveProduct(p.id, -1)}
                             disabled={idx === 0}
                             title="تقديم للأول"
-                            className="p-0.5 rounded hover:opacity-75 disabled:opacity-30 cursor-pointer"
+                            className="w-7 h-7 rounded-md border flex items-center justify-center hover:opacity-80 disabled:opacity-30 cursor-pointer"
+                            style={{ borderColor: themeSpec.borderColor }}
                           >
                             <ChevronRight className="w-3.5 h-3.5" />
                           </button>
@@ -2528,7 +2564,8 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                             onClick={() => handleStepMoveProduct(p.id, 1)}
                             disabled={idx === filteredProducts.length - 1}
                             title="تأخير"
-                            className="p-0.5 rounded hover:opacity-75 disabled:opacity-30 cursor-pointer"
+                            className="w-7 h-7 rounded-md border flex items-center justify-center hover:opacity-80 disabled:opacity-30 cursor-pointer"
+                            style={{ borderColor: themeSpec.borderColor }}
                           >
                             <ChevronLeft className="w-3.5 h-3.5" />
                           </button>

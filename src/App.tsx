@@ -2006,32 +2006,46 @@ export const App: React.FC = () => {
     const isAdminListening = Boolean(profile && isUserAdmin(profile) && !switchedWorkshopContext);
     if (!activeWorkshopId && !isAdminListening) return;
 
+    const activeTid = profile?.tenantId || profile?.workshopId || profile?.id || activeWorkshopId || 'central';
+    const alertedStorageKey = `alshams_alerted_order_ids_${activeTid}`;
     let cancelled = false;
     const seenOrders = new Set<string>();
-    let baselineSeeded = false;
+    try {
+      const savedIds = JSON.parse(localStorage.getItem(alertedStorageKey) || '[]');
+      if (Array.isArray(savedIds)) {
+        savedIds.forEach((id: any) => {
+          if (id) seenOrders.add(String(id));
+        });
+      }
+    } catch {}
+    const persistSeenOrderId = (id: string) => {
+      seenOrders.add(id);
+      try {
+        localStorage.setItem(alertedStorageKey, JSON.stringify(Array.from(seenOrders).slice(-250)));
+      } catch {}
+    };
     let realtimeOrdersChannel: ReturnType<typeof supabase.channel> | null = null;
     let pollIntervalId: number | null = null;
 
     const triggerIncomingOrderAlert = (row: any) => {
       const id = String(row?.id || '').trim();
       if (!id || seenOrders.has(id)) return;
-      seenOrders.add(id);
+      persistSeenOrderId(id);
 
       const orderNum = String(row.invoiceNumber || row.order_number || id.slice(0, 8).toUpperCase());
       const customer = String(row.customerName || row.customer_name || 'عميل جديد');
       const total = Number(row.finalTotal ?? row.total_amount ?? 0);
 
-      // Save to Dexie notifications so the top Bell icon badge & list update immediately
-      const targetTenant = String(row.workshopId || row.workshop_id || activeWorkshopId || 'central');
+      // Save to Dexie notifications under the artisan's EXACT activeTid so the top Bell icon badge & list update immediately!
       tenantStorage
         .putNotification({
           id: `order_notif_${id}`,
-          tenantId: targetTenant,
+          tenantId: activeTid,
           title: `🛍️ طلب جديد برقم #${orderNum}!`,
           message: `وصل طلب جديد من ${customer} بقيمة ${Math.round(total).toLocaleString('ar-EG')} ج.م — افتح متجرك للمراجعة وتأكيد العربون.`,
           type: 'order',
           isRead: false,
-          createdAt: Date.now(),
+          createdAt: row.createdAt ? Number(row.createdAt) : Date.now(),
         })
         .then(() => {
           loadSearchCacheAndNotifications();
@@ -2060,16 +2074,24 @@ export const App: React.FC = () => {
         if (!res.ok) return;
         const json: any = await res.json().catch(() => null);
         const list: any[] = Array.isArray(json?.orders) ? json.orders : [];
-        if (!baselineSeeded) {
-          list.forEach((o) => {
-            if (o?.id) seenOrders.add(String(o.id));
-          });
-          baselineSeeded = true;
-          return;
-        }
-        // Alert on any brand-new order that arrived since baseline
-        const freshOrders = list.filter((o) => o?.id && !seenOrders.has(String(o.id)));
-        freshOrders.forEach((o) => triggerIncomingOrderAlert(o));
+        const fourteenDaysAgo = Date.now() - 14 * 24 * 60 * 60 * 1000;
+        list.forEach((o) => {
+          const oid = String(o?.id || '').trim();
+          if (!oid || seenOrders.has(oid)) return;
+          const st = String(o.status || '').toLowerCase();
+          const mpSt = String(o.marketplaceStatus || '').toLowerCase();
+          const createdTs = Number(o.createdAt || Date.now());
+          const isActivePending =
+            st === 'pending' ||
+            st === 'pending_deposit' ||
+            mpSt === 'pending_approval' ||
+            createdTs >= Date.now() - 24 * 60 * 60 * 1000;
+          if (isActivePending && createdTs >= fourteenDaysAgo) {
+            triggerIncomingOrderAlert(o);
+          } else {
+            persistSeenOrderId(oid);
+          }
+        });
       } catch {}
     };
 

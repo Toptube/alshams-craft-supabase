@@ -7586,10 +7586,11 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
     const orderId = body.id || 'ord_' + Date.now();
-    const wid = body.workshop_id || body.workshopId || 'central';
+    const rawWid = String(body.workshop_id || body.workshopId || 'central').trim();
     const orderNumber = body.order_number || body.invoiceNumber || `SHAMS-${Date.now().toString().slice(-5)}`;
     const nowIso = new Date().toISOString();
-    const isClientHidden = body.isClientDataHiddenFromArtisan !== false;
+    // STRICT PRIVACY DEFAULT: Only hide client data when explicitly requested (true)
+    const isClientHidden = body.isClientDataHiddenFromArtisan === true;
     const orderSource =
       body.orderSource === 'direct_store' || body.order_source === 'direct_store'
         ? 'direct_store'
@@ -7597,8 +7598,49 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
         ? 'manual'
         : 'marketplace';
 
+    // Resolve workshop robustly by id, store_slug, or owner_uid
+    let resolvedWsRow: any = null;
+    try {
+      const { data: byId } = await supabaseAdminClient
+        .from('workshops')
+        .select('*')
+        .eq('id', rawWid)
+        .maybeSingle();
+      if (byId) resolvedWsRow = byId;
+      if (!resolvedWsRow) {
+        const { data: bySlug } = await supabaseAdminClient
+          .from('workshops')
+          .select('*')
+          .ilike('store_slug', rawWid)
+          .limit(1)
+          .maybeSingle();
+        if (bySlug) resolvedWsRow = bySlug;
+      }
+      if (!resolvedWsRow) {
+        const { data: byOwner } = await supabaseAdminClient
+          .from('workshops')
+          .select('*')
+          .eq('owner_uid', rawWid)
+          .limit(1)
+          .maybeSingle();
+        if (byOwner) resolvedWsRow = byOwner;
+      }
+    } catch {}
+    const wid = String(resolvedWsRow?.id || rawWid).trim();
+
+    const totalAmt = Math.max(0, Number(body.total_amount ?? body.finalTotal ?? 0));
+    const rawReqDep = Number(body.required_deposit ?? body.requiredDepositAmount ?? body.advancePaymentAmount ?? 0);
+    const requiredDeposit = Math.max(0, Math.min(totalAmt, Math.round(rawReqDep)));
+    const depositVerified = false;
+    const depositPaid = 0;
+    const remainingAmount = totalAmt;
+    let depositCode = '';
+    if (requiredDeposit > 0) {
+      depositCode = String(100000 + crypto.randomInt(0, 900000));
+    }
+
     const cleanNotes = String(body.notes || '').replace(/\[META:[^\]]+\]/g, '').trim();
-    const metaTag = `[META:hidden=${isClientHidden ? 1 : 0};confirmed=${body.advancePaymentConfirmed ? 1 : 0};mpStatus=${body.marketplaceStatus || 'pending_approval'};source=${orderSource}]`;
+    const metaTag = `[META:hidden=${isClientHidden ? 1 : 0};confirmed=0;depReq=${requiredDeposit};depCode=${depositCode};depVerified=0;mpStatus=${body.marketplaceStatus || 'pending_approval'};source=${orderSource}]`;
 
     const supaRow = {
       id: orderId,
@@ -7611,11 +7653,11 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
       items: Array.isArray(body.items) ? body.items : [],
       subtotal: Number(body.subtotal || 0),
       shipping_fee: Number(body.shipping_fee ?? body.shipping ?? body.shippingCost ?? 0),
-      total_amount: Number(body.total_amount ?? body.finalTotal ?? 0),
-      deposit_paid: Number(body.deposit_paid ?? body.advancePaymentAmount ?? 0),
-      remaining_amount: Number(body.remaining_amount ?? body.remainingAmount ?? 0),
+      total_amount: totalAmt,
+      deposit_paid: depositPaid,
+      remaining_amount: remainingAmount,
       payment_method: body.payment_method || body.paymentMethod || 'instapay',
-      status: body.status || 'pending',
+      status: requiredDeposit > 0 ? 'pending_deposit' : (body.status || 'pending'),
       notes: cleanNotes ? `${cleanNotes} ${metaTag}` : metaTag,
       created_at: body.created_at || nowIso,
       updated_at: nowIso,
@@ -7626,8 +7668,10 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
     const storedRecord = {
       ...supaRow,
       orderSource,
+      requiredDepositAmount: requiredDeposit,
+      depositVerificationCode: depositCode || undefined,
       isClientDataHiddenFromArtisan: isClientHidden,
-      advancePaymentConfirmed: Boolean(body.advancePaymentConfirmed),
+      advancePaymentConfirmed: depositVerified,
     };
     if (idx >= 0) existingList[idx] = storedRecord;
     else existingList.unshift(storedRecord);
@@ -7685,22 +7729,32 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
     let wsKey = '';
     let wsTgToken = '';
     let wsTgChatId = '';
-    if (isValidUuid(wid)) {
-      try {
-        const { data: wsRow } = await supabaseAdminClient
-          .from('workshops')
-          .select('brand_name, phone_number, store_config')
-          .eq('id', wid)
-          .maybeSingle();
-        if (wsRow) {
-          wsBrand = String((wsRow as any).brand_name || '').trim();
-          const sc = (wsRow as any).store_config || {};
-          wsPhone = String(sc?.socialLinks?.whatsapp || sc?.socialLinks?.phone || (wsRow as any).phone_number || '').trim();
-          wsKey = String(sc?.whatsappAlertApiKey || '').trim();
-          wsTgToken = String(sc?.telegramBotToken || '').trim();
-          wsTgChatId = String(sc?.telegramChatId || '').trim();
-        }
-      } catch {}
+    if (resolvedWsRow) {
+      wsBrand = String(resolvedWsRow.brand_name || resolvedWsRow.artist_name || '').trim();
+      const sc = resolvedWsRow.store_config && typeof resolvedWsRow.store_config === 'object' ? resolvedWsRow.store_config : {};
+      wsPhone = String(sc?.socialLinks?.whatsapp || sc?.socialLinks?.phone || resolvedWsRow.phone_number || resolvedWsRow.phone || '').trim();
+      wsKey = String(sc?.whatsappAlertApiKey || '').trim();
+      wsTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || '').trim();
+      wsTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
+    }
+    let platformDefaultTgToken = String(process.env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim();
+    let platformAdminTgChatId = String(process.env.TELEGRAM_ADMIN_CHAT_ID || '').trim();
+    let platformAdminPhone = formatWaPhone(String(process.env.ADMIN_WHATSAPP_PHONE || ''));
+    let platformAdminKey = String(process.env.CALLMEBOT_ADMIN_APIKEY || '').trim();
+    try {
+      const { data: settingsRow } = await supabaseAdminClient
+        .from('platform_settings')
+        .select('value')
+        .eq('key', 'global_platform_config')
+        .maybeSingle();
+      const wsSupport = (settingsRow as any)?.value?.marketBuilder?.whatsappSupport;
+      if (wsSupport?.telegramBotToken) platformDefaultTgToken = String(wsSupport.telegramBotToken).trim();
+      if (wsSupport?.telegramChatId) platformAdminTgChatId = String(wsSupport.telegramChatId).trim();
+      if (wsSupport?.phone) platformAdminPhone = formatWaPhone(String(wsSupport.phone));
+      if (wsSupport?.callmebotApiKey) platformAdminKey = String(wsSupport.callmebotApiKey).trim();
+    } catch {}
+    if (!wsTgToken && wsTgChatId && platformDefaultTgToken) {
+      wsTgToken = platformDefaultTgToken;
     }
 
     const buildConfirmWaText = (params: {
@@ -7873,17 +7927,28 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
           )}`
         : '';
 
+    let telegramAutoSent = false;
     let whatsappAutoSent = false;
     if (wsTgToken && wsTgChatId) {
+      const depositLine = requiredDeposit > 0
+        ? `\n⏳ العربون المطلوب: ${Math.round(requiredDeposit).toLocaleString('en-US')} ج.م\n🔑 كود تأكيد سداد العربون (أرسله للعميل بعد استلام التحويل): ${depositCode}`
+        : '';
       const tg = await sendTelegramMsg(
         wsTgToken,
         wsTgChatId,
-        waText,
+        `${waText}${depositLine}`,
         customerReplyWaUrl,
-        '✅ تأكيد الطلب ومراسلة العميل على واتساب',
+        depositCode ? '📲 إرسال كود تأكيد العربون للعميل على واتساب' : '✅ تأكيد الطلب ومراسلة العميل على واتساب',
         itemPhotos
       );
+      telegramAutoSent = tg.ok;
       whatsappAutoSent = tg.ok;
+      if (telegramAutoSent && cloudSynced) {
+        const markedNotes = supaRow.notes.includes('[META:')
+          ? supaRow.notes.replace(/\[META:([^\]]+)\]/, '[META:$1;tgSent=1]')
+          : `${supaRow.notes} [META:tgSent=1]`.trim();
+        supabaseAdminClient.from('marketplace_orders').update({ notes: markedNotes }).eq('id', orderId).then(() => {}, () => {});
+      }
     } else if (cleanWsPhone && wsKey) {
       const r = await sendCallMeBot(cleanWsPhone, wsKey, waText);
       whatsappAutoSent = r.ok;
@@ -7891,16 +7956,10 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
 
     let adminWhatsappAutoSent = false;
     try {
-      const { data: settingsRow } = await supabaseAdminClient
-        .from('platform_settings')
-        .select('value')
-        .eq('key', 'global_platform_config')
-        .maybeSingle();
-      const wsSupport = (settingsRow as any)?.value?.marketBuilder?.whatsappSupport;
-      const adminTgToken = String(wsSupport?.telegramBotToken || process.env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim();
-      const adminTgChatId = String(wsSupport?.telegramChatId || process.env.TELEGRAM_ADMIN_CHAT_ID || '').trim();
-      const adminPhone = formatWaPhone(String(wsSupport?.phone || process.env.ADMIN_WHATSAPP_PHONE || ''));
-      const adminKey = String(wsSupport?.callmebotApiKey || process.env.CALLMEBOT_ADMIN_APIKEY || '').trim();
+      const adminTgToken = platformDefaultTgToken;
+      const adminTgChatId = platformAdminTgChatId;
+      const adminPhone = platformAdminPhone;
+      const adminKey = platformAdminKey;
 
       const admText = [
         `🔔 فاتورة أوردر جديد — منظومة الشمساوية`,
@@ -7911,6 +7970,7 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
         `📍 المحافظة: ${supaRow.governorate}${supaRow.customer_address ? ` — ${supaRow.customer_address}` : ''}`,
         `📦 الأصناف:\n${itemsDetailed}`,
         `💰 الإجمالي: ${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
+        requiredDeposit > 0 ? `⏳ العربون المطلوب: ${Math.round(requiredDeposit).toLocaleString('en-US')} ج.م (كود: ${depositCode})` : '',
       ]
         .filter(Boolean)
         .join('\n');
@@ -7948,12 +8008,14 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
       const orderAnn = {
         id: crypto.randomUUID(),
         sender_id: null,
-        sender_name: 'سوق الشمساوية المركزي',
+        sender_name: orderSource === 'direct_store' ? 'متجرك الإلكتروني' : 'سوق الشمساوية المركزي',
         recipient_type: 'specific',
         recipient_workshop_id: wid,
-        recipient_workshop_name: 'ورشة الشمساوية',
-        title: `🛍️ طلبية سوق جديدة برقم #${orderNumber}`,
-        content: `وردت طلبية جديدة من سوق الشمساوية بقيمة ${supaRow.total_amount} ج.م (عربون جدية: ${supaRow.deposit_paid} ج.م). ستراجع الإدارة دفعة الجدية لتأكيد بدء التنفيذ.`,
+        recipient_workshop_name: wsBrand || 'ورشة الشمساوية',
+        title: `🛍️ طلب جديد برقم #${orderNumber}`,
+        content: requiredDeposit > 0
+          ? `وصل طلب جديد من ${isClientHidden ? 'عميل منظومة الشمساوية' : supaRow.customer_name} بقيمة ${supaRow.total_amount} ج.م (العربون المطلوب: ${requiredDeposit} ج.م — كود التأكيد: ${depositCode}). افتح تبويب الطلبات في متجرك للمتابعة.`
+          : `وصل طلب جديد من ${isClientHidden ? 'عميل منظومة الشمساوية' : supaRow.customer_name} بقيمة ${supaRow.total_amount} ج.م. افتح تبويب الطلبات في متجرك للمراجعة.`,
         created_at: nowIso,
       };
       supabaseAdminClient.from('admin_announcements').insert(orderAnn).then(() => {}, () => {});
@@ -7963,15 +8025,179 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
     res.json({
       ok: true,
       success: true,
+      id: orderId,
+      order_number: orderNumber,
       cloudSynced,
       order: storedRecord,
       workshopWhatsappUrl,
+      workshopPhone: wsPhone,
       workshopBrandName: wsBrand,
       whatsappAutoSent,
+      telegramAutoSent,
       adminWhatsappAutoSent,
+      requiredDeposit,
+      depositVerified,
+      remainingAmount,
     });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'تعذر تسجيل طلبية السوق' });
+  }
+});
+
+// Verify 6-digit deposit confirmation code on Express server
+app.post('/api/marketplace/orders/verify-deposit', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const orderId = String(body.orderId || body.id || '').trim();
+    const orderNumber = String(body.orderNumber || body.order_number || '').trim();
+    const submittedCode = String(body.code || body.depositCode || '').replace(/\D+/g, '').trim();
+    if ((!orderId && !orderNumber) || submittedCode.length < 4) {
+      return res.status(400).json({ ok: false, error: 'يرجى إدخال رقم الطلب وكود تأكيد العربون الصحيح.' });
+    }
+
+    let orderRow: any = null;
+    if (orderId) {
+      const { data } = await supabaseAdminClient.from('marketplace_orders').select('*').eq('id', orderId).maybeSingle();
+      if (data) orderRow = data;
+    }
+    if (!orderRow && orderNumber) {
+      const { data } = await supabaseAdminClient.from('marketplace_orders').select('*').eq('order_number', orderNumber).maybeSingle();
+      if (data) orderRow = data;
+    }
+    if (!orderRow) {
+      return res.status(404).json({ ok: false, error: 'تعذر العثور على الطلب المطلوب.' });
+    }
+
+    const rawNotes = String(orderRow.notes || '');
+    const metaMatch = rawNotes.match(/\[META:([^\]]+)\]/);
+    const metaStr = metaMatch ? metaMatch[1] : '';
+    const depCodeMatch = metaStr.match(/depCode=(\d{4,8})/);
+    const depReqMatch = metaStr.match(/depReq=(\d+)/);
+    const expectedCode = depCodeMatch ? depCodeMatch[1] : '';
+    const requiredDeposit = depReqMatch ? Number(depReqMatch[1]) : 0;
+    const totalAmt = Number(orderRow.total_amount ?? 0);
+
+    if (metaStr.includes('depVerified=1') || Number(orderRow.deposit_paid || 0) > 0) {
+      const paid = Math.max(requiredDeposit, Number(orderRow.deposit_paid || 0));
+      return res.json({ ok: true, alreadyVerified: true, depositPaid: paid, remainingAmount: Math.max(0, totalAmt - paid) });
+    }
+    if (!expectedCode || submittedCode !== expectedCode) {
+      return res.status(400).json({ ok: false, error: 'كود تأكيد العربون غير صحيح. تأكد من الكود المرسل لك من صاحب المتجر.' });
+    }
+
+    const verifiedDeposit = requiredDeposit > 0 ? requiredDeposit : Math.round(totalAmt * 0.33);
+    const newRemaining = Math.max(0, totalAmt - verifiedDeposit);
+    const updatedMeta = metaStr
+      .replace(/confirmed=0/g, 'confirmed=1')
+      .replace(/depVerified=0/g, 'depVerified=1')
+      .replace(/mpStatus=[^;\]]+/g, 'mpStatus=in_production');
+    const nextNotes = metaMatch ? rawNotes.replace(metaMatch[0], `[META:${updatedMeta}]`) : `${rawNotes} [META:confirmed=1;depVerified=1]`.trim();
+
+    await supabaseAdminClient
+      .from('marketplace_orders')
+      .update({
+        deposit_paid: verifiedDeposit,
+        remaining_amount: newRemaining,
+        status: 'confirmed',
+        notes: nextNotes,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', orderRow.id);
+
+    return res.json({
+      ok: true,
+      depositPaid: verifiedDeposit,
+      remainingAmount: newRemaining,
+      status: 'confirmed',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'تعذر التحقق من كود العربون' });
+  }
+});
+
+// Resend specific order (or recent unsent orders) to Artisan Telegram Bot on Express server
+app.post('/api/workshop/orders/resend-telegram', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body || {};
+    const orderId = String(body.orderId || '').trim();
+    const superAdmin = Boolean(req.isSuperAdmin || isSuperAdmin(req.userEmail));
+    const targetWid = superAdmin && body.workshopId ? String(body.workshopId).trim() : String(req.workshopId || req.user?.id || '').trim();
+
+    const { data: ws } = await supabaseAdminClient
+      .from('workshops')
+      .select('*')
+      .or(`id.eq.${targetWid},owner_uid.eq.${req.user?.id || targetWid}`)
+      .limit(1)
+      .maybeSingle();
+
+    const sc = ws?.store_config && typeof ws.store_config === 'object' ? ws.store_config : {};
+    let tgToken = String(sc.telegramBotToken || sc.telegram_bot_token || process.env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim();
+    const tgChatId = String(sc.telegramChatId || sc.telegram_chat_id || '').trim();
+    if (!tgToken && tgChatId) {
+      const { data: sRow } = await supabaseAdminClient
+        .from('platform_settings')
+        .select('value')
+        .eq('key', 'global_platform_config')
+        .maybeSingle();
+      tgToken = String((sRow as any)?.value?.marketBuilder?.whatsappSupport?.telegramBotToken || '').trim();
+    }
+    if (!tgToken || !tgChatId) {
+      return res.status(400).json({ success: false, error: 'لم يتم ربط بوت التيليجرام لهذه الورشة بعد.' });
+    }
+
+    const candidateIds = Array.from(new Set([ws?.id, ws?.owner_uid, ws?.store_slug, req.user?.id, targetWid].filter(Boolean).map(String)));
+    let rows: any[] = [];
+    if (orderId) {
+      const { data } = await supabaseAdminClient.from('marketplace_orders').select('*').eq('id', orderId).maybeSingle();
+      if (data && (superAdmin || candidateIds.includes(String(data.workshop_id || '')))) rows = [data];
+    } else {
+      const { data } = await supabaseAdminClient
+        .from('marketplace_orders')
+        .select('*')
+        .in('workshop_id', candidateIds)
+        .order('created_at', { ascending: false })
+        .limit(10);
+      rows = (data || []).filter((r: any) => !String(r?.notes || '').includes('tgSent=1'));
+    }
+
+    let sentCount = 0;
+    for (const row of rows) {
+      const rawNotes = String(row.notes || '');
+      const metaMatch = rawNotes.match(/\[META:([^\]]+)\]/);
+      const metaStr = metaMatch ? metaMatch[1] : '';
+      const isHidden = metaStr.includes('hidden=1');
+      const depCodeMatch = metaStr.match(/depCode=(\d{4,8})/);
+      const depReqMatch = metaStr.match(/depReq=(\d+)/);
+      const text = [
+        `🛍️ أوردر من متجرك (${ws?.brand_name || 'متجر الشمساوية'})`,
+        `━━━━━━━━━━━━━━━━━━`,
+        `🔢 رقم الطلب: #${row.order_number || String(row.id).slice(-6)}`,
+        `👤 العميل: ${isHidden ? 'عميل منظومة الشمساوية (محمي)' : (row.customer_name || 'عميل')}`,
+        !isHidden && row.customer_phone ? `📞 الهاتف: ${row.customer_phone}` : '',
+        `📍 المحافظة: ${row.governorate || 'القاهرة'}`,
+        `💰 الإجمالي: ${Math.round(Number(row.total_amount || 0)).toLocaleString('en-US')} ج.م`,
+        depReqMatch && depCodeMatch ? `⏳ العربون: ${depReqMatch[1]} ج.م | 🔑 كود التأكيد: ${depCodeMatch[1]}` : '',
+      ].filter(Boolean).join('\n');
+
+      const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(tgToken)}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: tgChatId, text, disable_web_page_preview: true }),
+      });
+      const j: any = await r.json().catch(() => null);
+      if (r.ok && j?.ok) {
+        sentCount += 1;
+        if (!metaStr.includes('tgSent=1')) {
+          const markedNotes = rawNotes.includes('[META:')
+            ? rawNotes.replace(/\[META:([^\]]+)\]/, '[META:$1;tgSent=1]')
+            : `${rawNotes} [META:tgSent=1]`.trim();
+          await supabaseAdminClient.from('marketplace_orders').update({ notes: markedNotes }).eq('id', row.id);
+        }
+      }
+    }
+    return res.json({ success: sentCount > 0 || !orderId, sentCount, error: orderId && sentCount === 0 ? 'تعذر إرسال الطلب إلى التيليجرام' : undefined });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'تعذر إعادة الإرسال للتيليجرام' });
   }
 });
 
@@ -8524,10 +8750,25 @@ app.get('/api/workshop/orders', requireAuth, async (req: AuthenticatedRequest, r
       return res.json({ success: true, orders: [] });
     }
 
+    const candidateIdsSet = new Set<string>([targetWid]);
+    if (req.user?.id) candidateIdsSet.add(String(req.user.id).trim());
+    try {
+      const { data: wsRec } = await supabaseAdminClient
+        .from('workshops')
+        .select('id, owner_uid, store_slug')
+        .or(`id.eq.${targetWid},owner_uid.eq.${req.user?.id || targetWid}`)
+        .limit(1)
+        .maybeSingle();
+      if (wsRec?.id) candidateIdsSet.add(String(wsRec.id).trim());
+      if (wsRec?.owner_uid) candidateIdsSet.add(String(wsRec.owner_uid).trim());
+      if (wsRec?.store_slug) candidateIdsSet.add(String(wsRec.store_slug).trim());
+    } catch {}
+    const candidateIds = Array.from(candidateIdsSet).filter(Boolean);
+
     const map = new Map<string, any>();
     loadPersistentMarketplaceOrders().forEach((o: any) => {
-      const wid = o.workshopId || o.workshop_id || o.tenantId || '';
-      if (wid === targetWid) {
+      const wid = String(o.workshopId || o.workshop_id || o.tenantId || '').trim();
+      if (candidateIds.includes(wid)) {
         map.set(o.id, o);
       }
     });
@@ -8537,8 +8778,9 @@ app.get('/api/workshop/orders', requireAuth, async (req: AuthenticatedRequest, r
       const { data, error } = await client
         .from('marketplace_orders')
         .select('*')
-        .eq('workshop_id', targetWid)
-        .order('created_at', { ascending: false });
+        .in('workshop_id', candidateIds)
+        .order('created_at', { ascending: false })
+        .limit(200);
       if (!error && Array.isArray(data)) {
         data.forEach((row: any) => {
           const prev = map.get(row.id) || {};
@@ -8551,27 +8793,32 @@ app.get('/api/workshop/orders', requireAuth, async (req: AuthenticatedRequest, r
       .map((row: any) => {
         const rawNotes = String(row.notes || '');
         const metaMatch = rawNotes.match(/\[META:([^\]]+)\]/);
+        const metaStr = metaMatch ? metaMatch[1] : '';
         let hidden = row.isClientDataHiddenFromArtisan;
         let confirmed = row.advancePaymentConfirmed;
         let mpStatus = row.marketplaceStatus;
         let orderSource = row.orderSource || row.order_source;
+        const depReqMatch = metaStr.match(/depReq=(\d+)/);
+        const depCodeMatch = metaStr.match(/depCode=(\d{4,8})/);
         if (metaMatch) {
-          if (hidden === undefined) hidden = !metaMatch[1].includes('hidden=0');
-          if (confirmed === undefined) confirmed = metaMatch[1].includes('confirmed=1');
+          if (hidden === undefined) hidden = metaStr.includes('hidden=1');
+          if (confirmed === undefined) confirmed = metaStr.includes('depVerified=1') || metaStr.includes('confirmed=1');
           if (!mpStatus) {
-            const mSt = metaMatch[1].match(/mpStatus=([^;\]]+)/);
+            const mSt = metaStr.match(/mpStatus=([^;\]]+)/);
             if (mSt) mpStatus = mSt[1];
           }
           if (!orderSource) {
-            const mSrc = metaMatch[1].match(/source=(direct_store|marketplace|manual)/);
+            const mSrc = metaStr.match(/source=(direct_store|marketplace|manual)/);
             if (mSrc) orderSource = mSrc[1];
           }
         }
-        const isHidden = hidden !== false;
+        const isHidden = hidden === true;
         const cleanNotes = rawNotes.replace(/\[META:[^\]]+\]/g, '').trim();
         const total = Number(row.finalTotal ?? row.total_amount ?? row.totalAmount ?? 0);
-        const paid = Number(row.paidAmount ?? row.deposit_paid ?? row.advancePaymentAmount ?? 0);
-        const remaining = Number(row.remainingAmount ?? row.remaining_amount ?? Math.max(0, total - paid));
+        const depVerified = Boolean(confirmed) || Number(row.deposit_paid ?? 0) > 0;
+        const paid = depVerified ? Number(row.paidAmount ?? row.deposit_paid ?? row.advancePaymentAmount ?? 0) : 0;
+        const reqDep = depReqMatch ? Number(depReqMatch[1]) : Number(row.requiredDepositAmount ?? row.advancePaymentAmount ?? 0);
+        const remaining = depVerified ? Number(row.remainingAmount ?? row.remaining_amount ?? Math.max(0, total - paid)) : total;
 
         return {
           id: row.id,
@@ -8600,13 +8847,16 @@ app.get('/api/workshop/orders', requireAuth, async (req: AuthenticatedRequest, r
           totalAmount: total,
           paidAmount: paid,
           amountPaid: paid,
-          advancePaymentAmount: paid,
+          advancePaymentAmount: reqDep > 0 ? reqDep : paid,
+          requiredDepositAmount: reqDep,
+          depositVerificationCode: depCodeMatch ? depCodeMatch[1] : row.depositVerificationCode,
           remainingAmount: remaining,
           paymentMethod: row.paymentMethod || row.payment_method || 'instapay',
           status: row.status || 'pending',
-          marketplaceStatus: mpStatus || 'pending_approval',
-          advancePaymentConfirmed: Boolean(confirmed),
+          marketplaceStatus: mpStatus || (depVerified ? 'in_production' : 'pending_approval'),
+          advancePaymentConfirmed: depVerified,
           isClientDataHiddenFromArtisan: isHidden,
+          telegramSent: metaStr.includes('tgSent=1'),
           targetDeliveryDate: row.targetDeliveryDate || row.deliveryDate,
           notes: cleanNotes || undefined,
           createdAt: row.createdAt || (row.created_at ? new Date(row.created_at).getTime() : Date.now()),
@@ -8615,6 +8865,7 @@ app.get('/api/workshop/orders', requireAuth, async (req: AuthenticatedRequest, r
       })
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({ success: true, orders });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'تعذر تحميل أوردرات الورشة' });
@@ -9022,21 +9273,38 @@ app.get('/api/store/:slug', async (req: Request, res: Response) => {
       }
     });
 
-    // Strict database isolation by workshop_id via Safe Public View
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    // Strict database isolation by workshop_id: query live marketplace_products directly so price/detail edits reflect INSTANTLY!
     try {
-      const { data: mktData } = await client
-        .from('public_marketplace_products')
+      let { data: mktData } = await client
+        .from('marketplace_products')
         .select('*')
-        .eq('workshop_id', wid);
+        .eq('workshop_id', wid)
+        .order('updated_at', { ascending: false })
+        .limit(250);
+      if (!Array.isArray(mktData) || mktData.length === 0) {
+        const fb = await client
+          .from('public_marketplace_products')
+          .select('*')
+          .eq('workshop_id', wid);
+        mktData = fb.data || [];
+      }
       const catData: any[] = [];
 
       if (Array.isArray(mktData)) {
         mktData.forEach((p: any) => {
-          if (p.status === 'rejected') {
+          const ext = p?.dimensions && typeof p.dimensions === 'object' ? (p.dimensions as any).__artisanExt : null;
+          if (p.status === 'rejected' || (ext && ext.hiddenInStore === true)) {
             rejectedIds.add(p.id);
             prodsMap.delete(p.id);
           } else {
-            prodsMap.set(p.id, { ...(prodsMap.get(p.id) || {}), ...p });
+            prodsMap.set(p.id, {
+              ...(prodsMap.get(p.id) || {}),
+              ...p,
+              cost_price: 0,
+              store_price: Number(p.store_price ?? p.retail_price ?? 0) || 0,
+              retail_price: Number(p.retail_price ?? p.store_price ?? 0) || 0,
+            });
           }
         });
       }
@@ -9377,76 +9645,138 @@ app.get(
   }
 );
 
-app.get(['/store/:slug', '/s/:slug'], async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const slug = req.params.slug;
-    let cleanSlug = '';
+app.get(
+  ['/store/:slug', '/s/:slug', '/w/:slug', '/catalog/:slug', '/artist/:slug', '/supplier/:slug', '/supplier-store/:slug'],
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
-      cleanSlug = decodeURIComponent(slug).toLowerCase().trim();
-    } catch {
-      cleanSlug = (slug || '').toLowerCase().trim();
-    }
-
-    const workshops = loadPersistentWorkshops();
-    let ws = workshops.find((w: any) => {
-      const nameSlug = (w.brandName || '').toLowerCase().replace(/\s+/g, '-');
-      const artistSlug = (w.artistName || '').toLowerCase().replace(/\s+/g, '-');
-      const idMatch = (w.id || '').toLowerCase();
-      return nameSlug === cleanSlug || artistSlug === cleanSlug || idMatch === cleanSlug;
-    });
-
-    if (!ws) {
+      const slug = req.params.slug;
+      let cleanSlug = '';
       try {
-        const { data: dbWs } = await supabaseAdminClient.from('workshops').select('*');
-        if (dbWs && Array.isArray(dbWs)) {
-          const found = dbWs.find((w: any) => {
-            const nameSlug = (w.brand_name || w.brandName || '').toLowerCase().replace(/\s+/g, '-');
-            const artistSlug = (w.artist_name || w.artistName || '').toLowerCase().replace(/\s+/g, '-');
-            const idMatch = (w.id || '').toLowerCase();
-            return nameSlug === cleanSlug || artistSlug === cleanSlug || idMatch === cleanSlug;
+        cleanSlug = decodeURIComponent(slug).toLowerCase().trim().replace(/^@/, '');
+      } catch {
+        cleanSlug = (slug || '').toLowerCase().trim().replace(/^@/, '');
+      }
+      const isSupplierRoute = /^\/(supplier|supplier-store)\//i.test(req.path);
+      const isCatalogRoute = /^\/catalog\//i.test(req.path);
+      const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+      const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
+      const origin = host ? `${proto}://${host}` : '';
+
+      let resolvedName = '';
+      let customDesc = '';
+      let vSeed = cleanSlug;
+
+      if (isSupplierRoute) {
+        try {
+          const { data: sups } = await supabaseAdminClient
+            .from('platform_suppliers')
+            .select('id, brand_name, owner_name, store_slug, logo_url, store_config, updated_at');
+          const found = (sups || []).find((s: any) => {
+            const cands = [s.store_slug, s.id, s.brand_name, s.owner_name];
+            return cands.some((c) => c && String(c).toLowerCase().trim().replace(/\s+/g, '-') === cleanSlug || String(c || '').toLowerCase().trim() === cleanSlug);
           });
           if (found) {
-            ws = {
-              id: found.id,
-              brandName: found.brand_name || found.brandName,
-              artistName: found.artist_name || found.artistName,
-              logoUrl: found.logo_data || found.logo_url || found.logoUrl,
-            };
+            resolvedName = String(found.brand_name || found.owner_name || '').trim();
+            const sc = found.store_config && typeof found.store_config === 'object' ? found.store_config : {};
+            customDesc = String(sc.tagline || sc.description || '').trim();
+            vSeed = `${found.updated_at || ''}-${String(sc.logoArUrl || sc.logoUrl || found.logo_url || '').slice(-12)}`;
           }
-        }
-      } catch {}
-    }
-
-    const workshopName = ws?.brandName || ws?.artistName || cleanSlug.replace(/-/g, ' ');
-    const pageTitle = `متجر ${workshopName} | منظومة الشمساوية`;
-    const pageDesc = `تصفح أرقى المشغولات اليدوية والديكورات الحرفية بضمان منظومة الشمساوية للفنون والأعمال اليدوية.`;
-    const pageImage = ws?.logoUrl || '/brand_icon_light.png';
-
-    const indexPath = isProduction
-      ? path.resolve(__dirname, 'dist/index.html')
-      : path.resolve(__dirname, 'index.html');
-
-    if (fs.existsSync(indexPath)) {
-      let html = fs.readFileSync(indexPath, 'utf-8');
-      html = html.replace(/<title>.*?<\/title>/, `<title>${pageTitle}</title>`);
-      html = html.replace(/<meta name="description" content=".*?" \/>/, `<meta name="description" content="${pageDesc}" />`);
-      html = html.replace(/<meta property="og:title" content=".*?" \/>/, `<meta property="og:title" content="${pageTitle}" />`);
-      html = html.replace(/<meta property="og:description" content=".*?" \/>/, `<meta property="og:description" content="${pageDesc}" />`);
-      html = html.replace(/<meta property="og:image" content=".*?" \/>/, `<meta property="og:image" content="${pageImage}" />`);
-      html = html.replace(/<meta name="twitter:title" content=".*?" \/>/, `<meta name="twitter:title" content="${pageTitle}" />`);
-      html = html.replace(/<meta name="twitter:description" content=".*?" \/>/, `<meta name="twitter:description" content="${pageDesc}" />`);
-      html = html.replace(/<meta name="twitter:image" content=".*?" \/>/, `<meta name="twitter:image" content="${pageImage}" />`);
-
-      if (!isProduction && viteDevServer) {
-        html = await viteDevServer.transformIndexHtml(req.originalUrl, html);
+        } catch {}
+      } else {
+        try {
+          const { data: dbWs } = await supabaseAdminClient
+            .from('workshops')
+            .select('id, brand_name, artist_name, store_slug, logo_data, logo_url, store_config, updated_at');
+          const found = (dbWs || []).find((w: any) => {
+            const cands = [w.store_slug, w.id, w.brand_name, w.artist_name];
+            return cands.some((c) => c && (String(c).toLowerCase().trim().replace(/\s+/g, '-') === cleanSlug || String(c).toLowerCase().trim() === cleanSlug));
+          });
+          if (found) {
+            resolvedName = String(found.brand_name || found.artist_name || '').trim();
+            const sc = found.store_config && typeof found.store_config === 'object' ? found.store_config : {};
+            customDesc = String(sc.tagline || sc.description || sc.artistStory || '').trim();
+            vSeed = `${found.updated_at || ''}-${String(sc.logoArUrl || sc.logoUrl || found.logo_data || found.logo_url || '').slice(-12)}`;
+          }
+        } catch {}
       }
-      return res.status(200).set({ 'Content-Type': 'text/html' }).send(html);
+
+      const workshopName = resolvedName || cleanSlug.replace(/-/g, ' ');
+      const pageTitle = isSupplierRoute
+        ? `${workshopName} | مورد معتمد في منظومة الشمساوية`
+        : isCatalogRoute
+        ? `كتالوج ${workshopName} | منظومة الشمساوية`
+        : `متجر ${workshopName} | منظومة الشمساوية`;
+      const pageDesc = customDesc
+        ? customDesc.slice(0, 165)
+        : isSupplierRoute
+        ? `تصفح خامات وأسعار ${workshopName} على منظومة الشمساوية للموردين والورش.`
+        : `تصفح أرقى المشغولات اليدوية والديكورات الحرفية من متجر ${workshopName} على منظومة الشمساوية.`;
+
+      let vHash = 0;
+      for (let i = 0; i < vSeed.length; i++) vHash = (vHash * 31 + vSeed.charCodeAt(i)) >>> 0;
+      const pageImage = `${origin}/api/og-image/store/${encodeURIComponent(cleanSlug)}?${
+        isSupplierRoute ? `kind=supplier&v=${vHash.toString(36)}` : `v=${vHash.toString(36)}`
+      }`;
+      const pageUrl = `${origin}${req.originalUrl}`;
+
+      const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const safeTitle = escAttr(pageTitle);
+      const safeDesc = escAttr(pageDesc);
+      const safeImg = escAttr(pageImage);
+      const safeUrl = escAttr(pageUrl);
+
+      const indexPath = isProduction
+        ? path.resolve(__dirname, 'dist/index.html')
+        : path.resolve(__dirname, 'index.html');
+
+      if (fs.existsSync(indexPath)) {
+        let html = fs.readFileSync(indexPath, 'utf-8');
+        html = html
+          .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+          .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`)
+          .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${safeUrl}" />`)
+          .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${safeUrl}" />`)
+          .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`)
+          .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`)
+          .replace(/<meta\s+itemprop="image"\s+content="[^"]*"\s*\/?>/i, `<meta itemprop="image" content="${safeImg}" />`)
+          .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${safeTitle}" />`)
+          .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`)
+          .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImg}" />`);
+
+        // Strip ALL secondary default og:image tags so WhatsApp/Facebook/Telegram ONLY display this store's real photo!
+        let emittedPrimary = false;
+        html = html.replace(
+          /<meta\s+property="og:image(?::(?:secure_url|width|height|type|alt))?"[^>]*>\s*/gi,
+          (tag) => {
+            if (/property="og:image"/i.test(tag) && !emittedPrimary) {
+              emittedPrimary = true;
+              return (
+                `<meta property="og:image" content="${safeImg}" />\n` +
+                `    <meta property="og:image:secure_url" content="${safeImg}" />\n` +
+                `    <meta property="og:image:type" content="image/jpeg" />\n` +
+                `    <meta property="og:image:width" content="1200" />\n` +
+                `    <meta property="og:image:height" content="630" />\n` +
+                `    <meta property="og:image:alt" content="${safeTitle}" />\n    `
+              );
+            }
+            return '';
+          }
+        );
+
+        if (!isProduction && viteDevServer) {
+          html = await viteDevServer.transformIndexHtml(req.originalUrl, html);
+        }
+        return res
+          .status(200)
+          .set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-cache, must-revalidate' })
+          .send(html);
+      }
+    } catch (err) {
+      console.warn('[Store OG Render Error]:', err);
     }
-  } catch (err) {
-    console.warn('[Store OG Render Error]:', err);
+    next();
   }
-  next();
-});
+);
 
 // Helper: resolve a public product by ID across local JSON + Supabase marketplace_products + products
 async function findPublicProductById(productId: string): Promise<{ product: any; workshop: any } | null> {
@@ -9563,39 +9893,91 @@ app.get('/api/og-image/store/:slug', async (req: Request, res: Response) => {
     const slug = decodeURIComponent(req.params.slug || '')
       .toLowerCase()
       .trim()
-      .replace(/^@/, '')
-      .replace(/[^a-z0-9\u0600-\u06FF_-]/gi, '');
+      .replace(/^@/, '');
     if (!slug) return res.redirect(302, '/og-image.jpg');
     const kind = String(req.query.kind || '').toLowerCase();
+
+    const isGeneric = (u: string) => {
+      const s = String(u || '').trim().toLowerCase();
+      return !s || s.includes('alshams_falcon_emblem') || s.includes('/og-image.') || s.includes('/pwa-') || s.includes('favicon');
+    };
+    const pickReal = (list: unknown[]): string => {
+      for (const item of list) {
+        const s = String(item || '').trim();
+        if (s && !isGeneric(s) && (s.startsWith('data:image/') || /^https?:\/\//i.test(s) || (s.startsWith('/') && !s.startsWith('//')))) {
+          return s;
+        }
+      }
+      return '';
+    };
+
     let rawImg = '';
     if (kind === 'supplier') {
-      const { data } = await supabaseAdminClient
+      const { data: sups } = await supabaseAdminClient
         .from('platform_suppliers')
-        .select('logo_url')
-        .or(`store_slug.ilike.${slug},id.eq.${slug}`)
-        .limit(1)
-        .maybeSingle();
-      rawImg = String(data?.logo_url || '').trim();
+        .select('id, brand_name, owner_name, store_slug, logo_url, store_config');
+      const sup = (sups || []).find((s: any) =>
+        [s.store_slug, s.id, s.brand_name, s.owner_name].some(
+          (c) => c && (String(c).toLowerCase().trim() === slug || String(c).toLowerCase().trim().replace(/\s+/g, '-') === slug)
+        )
+      );
+      const sc = sup?.store_config && typeof sup.store_config === 'object' ? sup.store_config : {};
+      rawImg = pickReal([sc.logoArUrl, sc.logoUrl, sc.brandLogoUrl, sc.logoEnUrl, sup?.logo_url, sc.heroImageUrl, sc.bannerImageUrl]);
+      if (!rawImg && sup?.id) {
+        const { data: mp } = await supabaseAdminClient.from('member_profiles').select('brand_logo, personal_avatar').eq('member_id', sup.id).maybeSingle();
+        rawImg = pickReal([mp?.brand_logo, mp?.personal_avatar]);
+      }
     } else {
-      const { data: ws } = await supabaseAdminClient
+      const { data: list } = await supabaseAdminClient
         .from('workshops')
-        .select('id,logo_data,logo_url')
-        .or(`store_slug.ilike.${slug},id.eq.${slug}`)
-        .limit(1)
-        .maybeSingle();
-      rawImg = String(ws?.logo_data || ws?.logo_url || '').trim();
+        .select('id, brand_name, artist_name, store_slug, logo_data, logo_url, store_config');
+      const ws = (list || []).find((w: any) =>
+        [w.store_slug, w.id, w.brand_name, w.artist_name].some(
+          (c) => c && (String(c).toLowerCase().trim() === slug || String(c).toLowerCase().trim().replace(/\s+/g, '-') === slug)
+        )
+      );
+      const sc = ws?.store_config && typeof ws.store_config === 'object' ? ws.store_config : {};
+      rawImg = pickReal([sc.logoArUrl, sc.logoUrl, sc.brandLogoUrl, sc.logoEnUrl, ws?.logo_data, ws?.logo_url]);
+      if (!rawImg && ws?.id) {
+        const { data: mp } = await supabaseAdminClient.from('member_profiles').select('brand_logo, personal_avatar').eq('member_id', ws.id).maybeSingle();
+        rawImg = pickReal([mp?.brand_logo, mp?.personal_avatar]);
+      }
+      if (!rawImg) {
+        rawImg = pickReal([sc.heroImageUrl, sc.bannerImageUrl]);
+      }
+      if (!rawImg && ws?.id) {
+        const { data: prods } = await supabaseAdminClient
+          .from('marketplace_products')
+          .select('image_url')
+          .eq('workshop_id', ws.id)
+          .limit(5);
+        rawImg = pickReal((prods || []).map((p: any) => p?.image_url));
+      }
     }
+
     if (rawImg.startsWith('data:image/')) {
       const match = rawImg.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
       if (match) {
         const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
         const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
         res.setHeader('Content-Type', mime);
-        res.setHeader('Cache-Control', 'public, max-age=1800');
+        res.setHeader('Cache-Control', 'public, max-age=600');
         return res.status(200).send(buf);
       }
     }
-    if (/^https?:\/\//i.test(rawImg)) return res.redirect(302, rawImg);
+    if (/^https?:\/\//i.test(rawImg)) {
+      try {
+        const upstream = await fetch(rawImg, { headers: { Accept: 'image/*,*/*;q=0.8' } });
+        const ct = upstream.headers.get('content-type') || '';
+        if (upstream.ok && ct.toLowerCase().startsWith('image/')) {
+          const ab = await upstream.arrayBuffer();
+          res.setHeader('Content-Type', ct);
+          res.setHeader('Cache-Control', 'public, max-age=600');
+          return res.status(200).send(Buffer.from(ab));
+        }
+      } catch {}
+      return res.redirect(302, rawImg);
+    }
     if (rawImg.startsWith('/') && !rawImg.startsWith('//')) return res.redirect(302, rawImg);
     return res.redirect(302, '/og-image.jpg');
   } catch {
@@ -11650,6 +12032,7 @@ async function buildResolvedMemberProfileForViewer(
         : canonical?.gender || 'female',
     personalAvatar: unifiedPhoto,
     brandLogo: unifiedPhoto,
+    coverImage: (artisanMeta as any)?.coverImage || undefined,
     brandLogoEn: i18nMeta.brandLogoEn || undefined,
     defaultLanguage: i18nMeta.defaultLanguage || 'ar',
     enabledLanguages: Array.isArray(i18nMeta.enabledLanguages) && i18nMeta.enabledLanguages.length > 0
@@ -11801,12 +12184,18 @@ app.put('/api/member-profile', requireAuth, async (req: AuthenticatedRequest, re
           ? (existingArtisanMeta as any).gender
           : undefined);
 
+    const nextCoverImage =
+      body.coverImage !== undefined
+        ? (body.coverImage || null)
+        : ((existingArtisanMeta as any)?.coverImage ?? null);
+
     const growthStore = readArtisanGrowthStore();
     growthStore.memberMeta[memberId] = {
       ...existingArtisanMeta,
       skillLevel: nextSkillLevel,
       assessmentScore: nextAssessmentScore,
       ...(nextGender ? { gender: nextGender } : {}),
+      coverImage: nextCoverImage,
       updatedAt: nowIso,
     } as any;
     writeArtisanGrowthStore(growthStore);

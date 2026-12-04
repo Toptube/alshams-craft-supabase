@@ -63,6 +63,8 @@ export const InteractiveImageCropperModal: React.FC<InteractiveImageCropperModal
   const [dragging, setDragging] = useState<boolean>(false);
   const dragStartRef = useRef<{ pointerX: number; pointerY: number; startX: number; startY: number } | null>(null);
   const [exporting, setExporting] = useState<boolean>(false);
+  const [safeDisplaySrc, setSafeDisplaySrc] = useState<string | null>(imageSrc);
+  const [cropError, setCropError] = useState<string>('');
 
   // Measure crop frame whenever modal opens or window resizes
   const measureFrame = useCallback(() => {
@@ -75,15 +77,36 @@ export const InteractiveImageCropperModal: React.FC<InteractiveImageCropperModal
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setZoom(1);
+    if (!isOpen || !imageSrc) return;
+    let revokedUrl: string | null = null;
+    let active = true;
+    setZoom(1.08);
     setOffset({ x: 0, y: 0 });
     setImgNatural(null);
+    setCropError('');
+
+    if (imageSrc.startsWith('data:') || imageSrc.startsWith('blob:')) {
+      setSafeDisplaySrc(imageSrc);
+    } else {
+      // Fetch remote cloud image as same-origin blob so canvas export NEVER throws CORS SecurityError!
+      setSafeDisplaySrc(imageSrc);
+      fetch(imageSrc, { mode: 'cors' })
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((blob) => {
+          if (!active || !blob) return;
+          revokedUrl = URL.createObjectURL(blob);
+          setSafeDisplaySrc(revokedUrl);
+        })
+        .catch(() => {});
+    }
+
     const id = window.setTimeout(measureFrame, 40);
     window.addEventListener('resize', measureFrame);
     return () => {
+      active = false;
       window.clearTimeout(id);
       window.removeEventListener('resize', measureFrame);
+      if (revokedUrl) URL.revokeObjectURL(revokedUrl);
     };
   }, [isOpen, imageSrc, mode, measureFrame]);
 
@@ -178,6 +201,8 @@ export const InteractiveImageCropperModal: React.FC<InteractiveImageCropperModal
       ctx.drawImage(img, outX, outY, outDrawW, outDrawH);
       const dataUrl = canvas.toDataURL('image/jpeg', cfg.quality);
       onConfirm(dataUrl);
+    } catch {
+      setCropError('تعذر قص هذه الصورة مباشرة — جرّب رفع الصورة من جهازك مرة أخرى.');
     } finally {
       setExporting(false);
     }
@@ -238,7 +263,8 @@ export const InteractiveImageCropperModal: React.FC<InteractiveImageCropperModal
           >
             <img
               ref={imgRef}
-              src={imageSrc}
+              src={safeDisplaySrc || imageSrc}
+              crossOrigin={safeDisplaySrc && /^https?:\/\//i.test(safeDisplaySrc) ? 'anonymous' : undefined}
               alt="معاينة القص"
               draggable={false}
               onLoad={(e) => {
@@ -308,6 +334,9 @@ export const InteractiveImageCropperModal: React.FC<InteractiveImageCropperModal
               {Math.round(zoom * 100)}%
             </span>
           </div>
+          {cropError && (
+            <p className="text-xs font-bold text-rose-400 text-center">{cropError}</p>
+          )}
         </div>
 
         {/* Footer Actions */}

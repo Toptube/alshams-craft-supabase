@@ -2106,8 +2106,17 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
           ''
       ).trim();
       wsCallMeBotKey = String(sc?.whatsappAlertApiKey || '').trim();
-      wsTgToken = String(sc?.telegramBotToken || '').trim();
-      wsTgChatId = String(sc?.telegramChatId || '').trim();
+      wsTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || '').trim();
+      wsTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
+    }
+    const adminTarget = await resolveAdminAlertTarget(env).catch(() => ({
+      tgToken: String(env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim(),
+      tgChatId: String(env.TELEGRAM_ADMIN_CHAT_ID || '').trim(),
+      phone: '',
+      apiKey: '',
+    }));
+    if (!wsTgToken && wsTgChatId && adminTarget.tgToken) {
+      wsTgToken = adminTarget.tgToken;
     }
 
     const hideClient = body?.isClientDataHiddenFromArtisan === true;
@@ -2365,10 +2374,34 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       }).catch(() => false);
     }
 
+    // Persist an in-app notification row for the Artisan in admin_announcements so they NEVER miss an order!
+    try {
+      if (workshopId && /^[0-9a-f-]{36}$/i.test(workshopId)) {
+        const inAppTitle = `🛍️ طلب جديد برقم #${orderNumber}`;
+        const inAppContent = requiredDeposit > 0
+          ? `وصل طلب جديد من ${hideClient ? 'عميل منظومة الشمساوية' : customerName} بقيمة ${Math.round(totalAmount).toLocaleString('en-US')} ج.م (العربون المطلوب: ${Math.round(requiredDeposit).toLocaleString('en-US')} ج.م — كود التأكيد: ${depositCode}). افتح تبويب الطلبات في متجرك للمتابعة.`
+          : `وصل طلب جديد من ${hideClient ? 'عميل منظومة الشمساوية' : customerName} بقيمة ${Math.round(totalAmount).toLocaleString('en-US')} ج.م. افتح تبويب الطلبات في متجرك للمراجعة والتجهيز.`;
+        await supabaseRestFetch(env, 'admin_announcements', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({
+            id: crypto.randomUUID(),
+            sender_id: null,
+            sender_name: orderSource === 'direct_store' ? 'متجرك الإلكتروني' : 'سوق الشمساوية المركزي',
+            recipient_type: 'specific',
+            recipient_workshop_id: workshopId,
+            recipient_workshop_name: wsBrand || 'ورشة الشمساوية',
+            title: inAppTitle,
+            content: inAppContent,
+            created_at: new Date().toISOString(),
+          }),
+        }).catch(() => {});
+      }
+    } catch {}
+
     // Also fire automatic free Telegram alert to Platform Admin if configured
     let adminWhatsappAutoSent = false;
     try {
-      const adminTarget = await resolveAdminAlertTarget(env);
       const adminAlertText = [
         `🔔 فاتورة أوردر جديد — منظومة الشمساوية`,
         `━━━━━━━━━━━━━━━━━━`,
@@ -2542,8 +2575,9 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     try {
       const wsRow = await querySingleSupabaseRow(env, 'workshops', 'id', String(orderRow.workshop_id || ''), false);
       const sc = wsRow?.store_config && typeof wsRow.store_config === 'object' ? wsRow.store_config : {};
-      const wsTgToken = String(sc?.telegramBotToken || '').trim();
-      const wsTgChatId = String(sc?.telegramChatId || '').trim();
+      const adminFallback = await resolveAdminAlertTarget(env).catch(() => ({ tgToken: String(env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim() }));
+      const wsTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || adminFallback.tgToken || '').trim();
+      const wsTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
       const wsEmail = String(wsRow?.email || '').trim().toLowerCase();
       const confirmNotice = [
         `✅ تم تأكيد سداد العربون واعتماد الطلب نهائياً!`,
@@ -4586,10 +4620,14 @@ async function dispatchOrderRowToWorkshopTelegram(
   ws: any
 ): Promise<{ ok: boolean; error?: string }> {
   const sc = ws?.store_config && typeof ws.store_config === 'object' ? ws.store_config : {};
-  const wsTgToken = String(
+  let wsTgToken = String(
     sc.telegramBotToken || sc.telegram_bot_token || env.TELEGRAM_ADMIN_BOT_TOKEN || ''
   ).trim();
   const wsTgChatId = String(sc.telegramChatId || sc.telegram_chat_id || '').trim();
+  if (!wsTgToken && wsTgChatId) {
+    const adminFallback = await resolveAdminAlertTarget(env).catch(() => ({ tgToken: '' }));
+    wsTgToken = String(adminFallback.tgToken || '').trim();
+  }
   if (!wsTgToken || !wsTgChatId) {
     return { ok: false, error: 'لم يتم ربط بوت التيليجرام لهذه الورشة بعد' };
   }
@@ -7981,8 +8019,8 @@ async function resolveDynamicOgForPath(
     return { title: defaultTitle, description: defaultDesc, image: defaultImage, pageUrl };
   }
 
-  // 3) Detect workshop / catalog / supplier public store links: /s/:slug, /w/:slug, /store/:slug, /catalog/:slug, /artist/:slug, /supplier/:slug OR ?store=:slug / ?s=:slug
-  const storeMatch = url.pathname.match(/^\/(s|w|store|catalog|artist|supplier)\/([^/]+)/i);
+  // 3) Detect workshop / catalog / supplier public store links: /s/:slug, /w/:slug, /store/:slug, /catalog/:slug, /artist/:slug, /supplier/:slug, /supplier-store/:slug OR ?store=:slug / ?s=:slug
+  const storeMatch = url.pathname.match(/^\/(s|w|store|catalog|artist|supplier|supplier-store)\/([^/]+)/i);
   const queryStoreSlug = String(
     url.searchParams.get('store') ||
       url.searchParams.get('s') ||
@@ -8009,7 +8047,7 @@ async function resolveDynamicOgForPath(
   }
 
   try {
-    const isSupplier = prefix === 'supplier';
+    const isSupplier = prefix === 'supplier' || prefix === 'supplier-store';
     const isCatalog = prefix === 'catalog';
     const row = isSupplier
       ? await findEdgeSupplierBySlug(env, slug)
@@ -8136,7 +8174,17 @@ async function serveEdgeAssetWithFreshnessAndOg(
 
     let updatedHtml = html.replace(/https:\/\/alshamsawya\.egcraft\.workers\.dev/gi, url.origin);
 
-    if (isSocialOrSeoBot) {
+    const isShareableDynamicRoute =
+      /^\/(s|w|store|catalog|artist|supplier|supplier-store|u|product|p|about)(\/|$)/i.test(url.pathname) ||
+      Boolean(
+        url.searchParams.get('store') ||
+          url.searchParams.get('s') ||
+          url.searchParams.get('workshop') ||
+          url.searchParams.get('supplier') ||
+          url.searchParams.get('product')
+      );
+
+    if (isSocialOrSeoBot || isShareableDynamicRoute) {
       const og = await resolveDynamicOgForPath(url, env);
       const defaultImage = `${url.origin}/og-image.jpg`;
       const isCustomOgImage = og.image !== defaultImage;

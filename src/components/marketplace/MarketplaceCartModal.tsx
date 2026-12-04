@@ -128,6 +128,11 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
     brandName: string;
     autoSent: boolean;
   } | null>(null);
+  const [resolvedWorkshopContact, setResolvedWorkshopContact] = useState<{
+    workshopId: string;
+    phone: string;
+    brandName: string;
+  } | null>(null);
   const [depositCodeInput, setDepositCodeInput] = useState('');
   const [verifyingDeposit, setVerifyingDeposit] = useState(false);
   const [depositVerifyError, setDepositVerifyError] = useState('');
@@ -400,12 +405,56 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
     [builderConfig, primaryWorkshopId, isCentralPrivacy]
   );
 
-  // When direct artisan visibility is enabled (!isOrderClientHidden), ALWAYS show the Artisan's own phone/wallet, NEVER the platform's!
-  const resolvedArtisanPhone = String(workshopOrderWa?.phone || workshopWhatsappPhone || '').trim();
+  // Always fetch the exact Artisan's live phone & brand name from cloud for primaryWorkshopId
+  // so direct orders (both Direct Storefront and Marketplace when privacy is OFF) NEVER pay the wrong number!
+  useEffect(() => {
+    if (!isOpen || !primaryWorkshopId || primaryWorkshopId === 'central') return;
+    let cancelled = false;
+    fetch(`/api/store/${encodeURIComponent(primaryWorkshopId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (cancelled || !json?.workshop) return;
+        const ws = json.workshop;
+        const sc = ws.storeConfig && typeof ws.storeConfig === 'object' ? ws.storeConfig : {};
+        const livePhone = String(
+          sc?.socialLinks?.whatsapp || sc?.socialLinks?.phone || ws.phone || ''
+        ).trim();
+        const liveBrand = String(ws.brandName || ws.artistName || '').trim();
+        if (livePhone || liveBrand) {
+          setResolvedWorkshopContact({
+            workshopId: primaryWorkshopId,
+            phone: livePhone,
+            brandName: liveBrand,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, primaryWorkshopId]);
+
+  // Strict Payment Routing Rule:
+  // - When Client Privacy is OFF (!isOrderClientHidden): ALWAYS pay the Artisan's own phone/wallet!
+  // - ONLY when Client Privacy is ON (isOrderClientHidden === true): pay Al-Shamsawya official escrow phone!
+  const matchedFetchedPhone =
+    resolvedWorkshopContact && resolvedWorkshopContact.workshopId === primaryWorkshopId
+      ? resolvedWorkshopContact.phone
+      : '';
+  const matchedFetchedBrand =
+    resolvedWorkshopContact && resolvedWorkshopContact.workshopId === primaryWorkshopId
+      ? resolvedWorkshopContact.brandName
+      : '';
+  const resolvedArtisanPhone = String(
+    workshopOrderWa?.phone ||
+      matchedFetchedPhone ||
+      (checkoutSource === 'direct_store' ? workshopWhatsappPhone : '') ||
+      ''
+  ).trim();
   const useArtisanDirectPayment = !isOrderClientHidden && Boolean(resolvedArtisanPhone.replace(/\D+/g, ''));
   const activePaymentPhone = useArtisanDirectPayment ? resolvedArtisanPhone : OFFICIAL_PAYMENT_PHONE;
   const activePaymentRecipientName = useArtisanDirectPayment
-    ? `متجر ${workshopBrandName || workshopOrderWa?.brandName || 'الفنان'}`
+    ? `متجر ${matchedFetchedBrand || workshopBrandName || workshopOrderWa?.brandName || 'الفنان'}`
     : 'منظومة الشمساوية للدفع المعتمد';
   const formatWaIntlDigits = (raw: string): string => {
     const d = String(raw || '').replace(/\D+/g, '');
