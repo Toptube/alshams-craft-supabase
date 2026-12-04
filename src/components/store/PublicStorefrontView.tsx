@@ -2392,7 +2392,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               themeSpec.architecture === 'gallery-masonry' && themeSpec.cardLayout !== 'horizontal_split'
                 ? 'columns-1 sm:columns-2 lg:columns-3 gap-4 sm:gap-5 space-y-4 sm:space-y-5'
                 : `grid ${
-                    themeSpec.cardLayout === 'horizontal_split'
+                    themeSpec.cardLayout === 'horizontal_split' || themeSpec.architecture === 'museum-strip'
                       ? 'grid-cols-1 md:grid-cols-2 gap-4'
                       : layoutCols === 1
                       ? 'grid-cols-1 max-w-2xl mx-auto gap-4 sm:gap-5'
@@ -2412,10 +2412,19 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               const hasColors = p.available_colors && p.available_colors.length > 0;
               const isDragging = draggedProductId === p.id;
               const isDragOver = dragOverProductId === p.id && draggedProductId !== p.id;
-              const isCompact3Col = layoutCols === 3 && themeSpec.cardLayout !== 'horizontal_split';
-              const isBentoHeroCard = themeSpec.cardLayout === 'bento_featured' && idx === 0 && layoutCols >= 2;
-              const isHorizontalCard = themeSpec.cardLayout === 'horizontal_split' || isBentoHeroCard;
-              const isArchCard = themeSpec.cardLayout === 'arch_dome';
+              const isMuseumStrip =
+                themeSpec.architecture === 'museum-strip' || themeSpec.cardLayout === 'horizontal_split';
+              const isLookbookOverlay =
+                themeSpec.architecture === 'lookbook-magazine' || themeSpec.cardLayout === 'editorial_tall';
+              const isDarkAtelier = themeSpec.architecture === 'dark-atelier';
+              const isMinimalLuxury = themeSpec.architecture === 'minimal-grid';
+              const isCompact3Col = layoutCols === 3 && !isMuseumStrip;
+              const isBentoHeroCard =
+                (themeSpec.cardLayout === 'bento_featured' || themeSpec.architecture === 'bento-showcase') &&
+                idx === 0 &&
+                layoutCols >= 2;
+              const isHorizontalCard = isMuseumStrip || isBentoHeroCard;
+              const isArchCard = themeSpec.cardLayout === 'arch_dome' || themeSpec.architecture === 'heritage-souq';
               const isPolaroidCard = themeSpec.cardLayout === 'polaroid_pop';
 
               return (
@@ -2454,14 +2463,27 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                   }}
                   onClick={() => handleOpenProduct(p)}
                   style={{
-                    backgroundColor: themeSpec.surfaceBg,
-                    borderColor: isDragOver || isDragging ? themeSpec.accentBg : themeSpec.borderColor,
+                    backgroundColor: isMinimalLuxury ? 'transparent' : themeSpec.surfaceBg,
+                    borderColor:
+                      isDragOver || isDragging
+                        ? themeSpec.accentBg
+                        : isMinimalLuxury
+                        ? 'transparent'
+                        : isDarkAtelier
+                        ? themeSpec.accentBg + '55'
+                        : themeSpec.borderColor,
                     color: themeSpec.inkColor,
                   }}
-                  className={`group ${themeSpec.cardRadiusClass} ${themeSpec.cardShadowClass} ${
+                  className={`group ${isMinimalLuxury ? 'rounded-none' : themeSpec.cardRadiusClass} ${
+                    isMinimalLuxury ? '' : themeSpec.cardShadowClass
+                  } ${
                     themeSpec.architecture === 'gallery-masonry' ? 'break-inside-avoid ' : ''
                   }${
-                    isPolaroidCard ? 'border-2 p-2 sm:p-2.5' : 'border'
+                    isPolaroidCard
+                      ? 'border-2 p-2 sm:p-2.5 shadow-[4px_4px_0px_rgba(24,24,27,0.85)]'
+                      : isMinimalLuxury
+                      ? 'border-b pb-3'
+                      : 'border'
                   } transition-all duration-200 flex ${
                     isHorizontalCard ? 'flex-row items-stretch' : 'flex-col justify-between'
                   } ${isBentoHeroCard ? 'col-span-2' : ''} overflow-hidden cursor-pointer ${
@@ -2648,10 +2670,65 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                           (e.target as HTMLImageElement).src = '/alshams_falcon_emblem.png';
                         }}
                       />
+
+                      {/* Dark Atelier Editorial Numbering Stamp */}
+                      {isDarkAtelier && !pricing.badgeText && (
+                        <span
+                          style={{ backgroundColor: themeSpec.accentBg, color: themeSpec.accentInk }}
+                          className="absolute top-2 right-2 z-10 px-2 py-0.5 text-[10px] font-mono font-black tracking-widest"
+                        >
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                      )}
+
+                      {/* Lookbook Magazine Full-Bleed Editorial Bottom Scrim Overlay */}
+                      {isLookbookOverlay && !isHorizontalCard && (
+                        <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-3 pt-8 text-white pointer-events-none">
+                          <p className="text-[10px] text-white/75 truncate">
+                            {localizeCraftTerm(p.craft_name || p.category, locale)}
+                          </p>
+                          <div className="flex items-end justify-between gap-2 mt-0.5">
+                            <h3 className="text-xs sm:text-sm font-black line-clamp-1 leading-tight">
+                              {pickProductField(p, 'name')}
+                            </h3>
+                            <span
+                              style={{ backgroundColor: themeSpec.accentBg, color: themeSpec.accentInk }}
+                              className="px-2 py-0.5 rounded-md font-mono font-black text-[11px] shrink-0"
+                            >
+                              {pricing.finalPrice.toLocaleString('ar-EG')} {pricing.displaySymbol}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* Body + Price + CTA Container */}
+                  {/* Body + Price + CTA Container — Distinct Architectural Layouts */}
+                  {isLookbookOverlay && !isHorizontalCard ? (
+                    <div
+                      className="px-2.5 py-2 flex items-center justify-between gap-2 border-t"
+                      style={{ borderColor: themeSpec.borderColor }}
+                    >
+                      <span
+                        style={{ color: themeSpec.mutedColor }}
+                        className="text-[10px] sm:text-xs font-bold truncate"
+                      >
+                        {p.current_stock > 0 ? t('in_stock') : isRtl ? 'تنفيذ بالطلب' : 'Made to order'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleAddToCart(p, 1);
+                        }}
+                        style={accentBtnStyle}
+                        className={`px-3 py-1.5 text-[11px] font-black ${themeSpec.buttonRadiusClass} inline-flex items-center gap-1 cursor-pointer shrink-0 hover:opacity-90 active:scale-95 transition`}
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                        <span>أضف للسلة</span>
+                      </button>
+                    </div>
+                  ) : (
                   <div className={`flex-1 flex flex-col justify-between min-w-0 ${isArchCard ? 'text-center' : ''}`}>
                     <div
                       className={`${
@@ -2721,7 +2798,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                       )}
                     </div>
 
-                    {/* Price & CTA Baseline */}
+                    {/* Price & CTA Baseline — Inline Split for Dark Atelier / Horizontal, Outlined for Minimal Luxury, Stacked for Classic/Arch */}
                     <div
                       className={`${
                         isCompact3Col
@@ -2729,79 +2806,97 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                           : layoutCols === 2 && !isHorizontalCard
                           ? 'px-2.5 pb-2.5 pt-1 space-y-2 sm:px-4 sm:pb-4 sm:space-y-3'
                           : 'px-3.5 pb-3.5 sm:px-4 sm:pb-4 pt-1 space-y-2.5'
-                      }`}
+                      } ${isDarkAtelier ? 'border-t pt-2.5' : ''}`}
+                      style={isDarkAtelier ? { borderColor: themeSpec.borderColor } : undefined}
                     >
                       <div
-                        className={`flex items-baseline gap-1.5 font-mono tabular-nums flex-wrap ${
-                          isArchCard ? 'justify-center' : ''
+                        className={`flex gap-2 ${
+                          isDarkAtelier || isHorizontalCard
+                            ? 'items-center justify-between flex-wrap'
+                            : 'flex-col items-stretch'
                         }`}
                       >
-                        <span
-                          style={{ color: themeSpec.priceColor }}
-                          className={`${
-                            isCompact3Col
-                              ? 'text-xs sm:text-lg'
-                              : layoutCols === 2 && !isHorizontalCard
-                              ? 'text-sm sm:text-lg'
-                              : 'text-base sm:text-xl'
-                          } font-black`}
+                        <div
+                          className={`flex items-baseline gap-1.5 font-mono tabular-nums flex-wrap ${
+                            isArchCard ? 'justify-center' : ''
+                          }`}
                         >
-                          {pricing.finalPrice.toLocaleString('ar-EG')}
-                        </span>
-                        <span
-                          style={{ color: themeSpec.mutedColor }}
-                          className={`${
-                            isCompact3Col ? 'text-[9px] sm:text-xs' : 'text-[10px] sm:text-xs'
-                          } font-bold`}
-                        >
-                          {pricing.displaySymbol}
-                        </span>
-                        {pricing.hasDiscount && (
+                          <span
+                            style={{ color: themeSpec.priceColor }}
+                            className={`${
+                              isCompact3Col
+                                ? 'text-xs sm:text-lg'
+                                : layoutCols === 2 && !isHorizontalCard
+                                ? 'text-sm sm:text-lg'
+                                : 'text-base sm:text-xl'
+                            } font-black`}
+                          >
+                            {pricing.finalPrice.toLocaleString('ar-EG')}
+                          </span>
                           <span
                             style={{ color: themeSpec.mutedColor }}
-                            className="text-[10px] sm:text-xs line-through opacity-75"
+                            className={`${
+                              isCompact3Col ? 'text-[9px] sm:text-xs' : 'text-[10px] sm:text-xs'
+                            } font-bold`}
                           >
-                            {pricing.originalPrice.toLocaleString('ar-EG')}
+                            {pricing.displaySymbol}
                           </span>
-                        )}
-                      </div>
-
-                      {(pricing.bogoLabel || pricing.couponRequiredCode) && (
-                        <div className={`flex flex-wrap items-center gap-1 ${isArchCard ? 'justify-center' : ''}`}>
-                          {pricing.bogoLabel && (
-                            <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-black">
-                              🎁 {pricing.bogoLabel}
-                            </span>
-                          )}
-                          {pricing.couponRequiredCode && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-black font-mono">
-                              <Tag className="w-2.5 h-2.5" />
-                              بكود: {pricing.couponRequiredCode}
+                          {pricing.hasDiscount && (
+                            <span
+                              style={{ color: themeSpec.mutedColor }}
+                              className="text-[10px] sm:text-xs line-through opacity-75"
+                            >
+                              {pricing.originalPrice.toLocaleString('ar-EG')}
                             </span>
                           )}
                         </div>
-                      )}
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleAddToCart(p, 1);
-                        }}
-                        style={accentBtnStyle}
-                        className={`w-full ${
-                          isCompact3Col
-                            ? 'py-1.5 px-1.5 text-[10px] sm:py-2 sm:px-3 sm:text-xs'
-                            : 'py-2 px-3 text-[11px] sm:py-2.5 sm:px-4 sm:text-xs'
-                        } ${themeSpec.buttonRadiusClass} ${
-                          isPolaroidCard ? 'border-2 border-[#18181B]' : ''
-                        } font-black flex items-center justify-center gap-1 sm:gap-2 transition hover:opacity-90 active:scale-95 cursor-pointer`}
-                      >
-                        <ShoppingBag className={`${isCompact3Col ? 'w-3 h-3 sm:w-4 sm:h-4' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} shrink-0`} />
-                        <span className="truncate">أضف للسلة</span>
-                      </button>
+                        {(pricing.bogoLabel || pricing.couponRequiredCode) && (
+                          <div className={`flex flex-wrap items-center gap-1 ${isArchCard ? 'justify-center' : ''}`}>
+                            {pricing.bogoLabel && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-black">
+                                🎁 {pricing.bogoLabel}
+                              </span>
+                            )}
+                            {pricing.couponRequiredCode && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-black font-mono">
+                                <Tag className="w-2.5 h-2.5" />
+                                بكود: {pricing.couponRequiredCode}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleAddToCart(p, 1);
+                          }}
+                          style={
+                            isMinimalLuxury
+                              ? {
+                                  backgroundColor: 'transparent',
+                                  color: themeSpec.inkColor,
+                                  border: `1px solid ${themeSpec.inkColor}`,
+                                }
+                              : accentBtnStyle
+                          }
+                          className={`${isDarkAtelier || isHorizontalCard ? 'px-3 py-1.5 shrink-0' : 'w-full'} ${
+                            isCompact3Col
+                              ? 'py-1.5 px-1.5 text-[10px] sm:py-2 sm:px-3 sm:text-xs'
+                              : 'py-2 px-3 text-[11px] sm:py-2.5 sm:px-4 sm:text-xs'
+                          } ${themeSpec.buttonRadiusClass} ${
+                            isPolaroidCard ? 'border-2 border-[#18181B]' : ''
+                          } font-black flex items-center justify-center gap-1 sm:gap-2 transition hover:opacity-90 active:scale-95 cursor-pointer`}
+                        >
+                          <ShoppingBag className={`${isCompact3Col ? 'w-3 h-3 sm:w-4 sm:h-4' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} shrink-0`} />
+                          <span className="truncate">أضف للسلة</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
+                  )}
                 </article>
               );
             })}

@@ -6,8 +6,10 @@ import {
   EyeOff,
   Home,
   Loader2,
+  Monitor,
   Moon,
   Search,
+  Smartphone,
   Sparkles,
   Star,
   Sun,
@@ -95,6 +97,9 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('الكل');
   const [toneFilter, setToneFilter] = useState<'all' | 'light' | 'dark'>('all');
+  const [viewportMode, setViewportMode] = useState<'desktop' | 'mobile'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 640 ? 'mobile' : 'desktop'
+  );
   const [adminVisibilityFilter, setAdminVisibilityFilter] = useState<'all' | 'visible' | 'hidden'>('all');
   const [previewThemeId, setPreviewThemeId] = useState<StorefrontThemeId | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -380,6 +385,48 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
               <span className="hidden sm:inline">داكن</span>
             </button>
           </div>
+
+          {/* Live Desktop / Mobile Preview Mode Toggle for ALL 74 Themes */}
+          <div
+            className="inline-flex items-center p-0.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] shrink-0"
+            role="group"
+            aria-label="وضع معاينة السمات"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                playButtonClickSound();
+                setViewportMode('desktop');
+              }}
+              aria-label="معاينة شكل الكمبيوتر"
+              title="معاينة شكل الكمبيوتر"
+              className={`px-2 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
+                viewportMode === 'desktop'
+                  ? 'bg-[#0C1427] text-[#FBBF24] dark:bg-[#EA580C] dark:text-white shadow-xs'
+                  : 'text-[#475569] dark:text-[#CBD5E1]'
+              }`}
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">كمبيوتر</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playButtonClickSound();
+                setViewportMode('mobile');
+              }}
+              aria-label="معاينة شكل الموبايل"
+              title="معاينة شكل الموبايل"
+              className={`px-2 py-1 sm:py-1.5 rounded-lg text-[10px] sm:text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
+                viewportMode === 'mobile'
+                  ? 'bg-[#0C1427] text-[#FBBF24] dark:bg-[#EA580C] dark:text-white shadow-xs'
+                  : 'text-[#475569] dark:text-[#CBD5E1]'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">موبايل</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -478,7 +525,13 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+            <div
+              className={
+                viewportMode === 'mobile'
+                  ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4'
+                  : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5'
+              }
+            >
               {filteredThemes.map((theme) => {
                 const isActive = theme.id === currentId;
                 const isHidden = hiddenSet.has(theme.id);
@@ -495,7 +548,7 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
                           : 'border-[#D4CCBC] dark:border-[#1E2E52] hover:border-[#EA580C]/70 hover:shadow-md'
                     }`}
                   >
-                    {/* Rich Architectural Photographic Thumbnail */}
+                    {/* Rich Architectural Photographic Thumbnail (Live Desktop OR Mobile Layout) */}
                     <div
                       role="button"
                       tabIndex={0}
@@ -511,7 +564,11 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
                       }}
                       className="relative cursor-pointer group border-b border-[#D4CCBC]/70 dark:border-[#1E2E52]"
                     >
-                      <ThemeArchitectureThumbnail theme={theme} storeName={storeName} />
+                      <ThemeArchitectureThumbnail
+                        theme={theme}
+                        storeName={storeName}
+                        viewportMode={viewportMode}
+                      />
 
                       {/* Hover Quick Preview Cue */}
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
@@ -623,6 +680,7 @@ export const UnifiedThemeStoreModal: React.FC<UnifiedThemeStoreModalProps> = ({
         <FullScreenThemePreview
           themeId={previewThemeId}
           initialOverrides={previewThemeId === currentId ? initialOverrides : undefined}
+          initialDevice={viewportMode}
           storeName={storeName}
           storeLogo={storeLogo}
           currencySymbol={currencySymbol}

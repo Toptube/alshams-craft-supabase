@@ -145,6 +145,7 @@ export interface StorefrontThemeSpec {
   heroAlignClass: string;
   titleWeightClass: string;
   imageFrameClass: string;
+  defaultLayoutCols?: 1 | 2 | 3;
 }
 
 // ============================================================================
@@ -1015,5 +1016,14 @@ export function resolveStorefrontTheme(
   overrides?: StoreThemeOverrides | null
 ): StorefrontThemeSpec {
   const base = WORLD_STOREFRONT_THEMES[normalizeStorefrontThemeId(rawId)];
-  return applyStoreThemeOverrides(base, overrides);
+  const resolved = applyStoreThemeOverrides(base, overrides);
+  if (!resolved.defaultLayoutCols) {
+    resolved.defaultLayoutCols =
+      resolved.cardLayout === 'horizontal_split' || resolved.architecture === 'museum-strip'
+        ? 1
+        : resolved.architecture === 'gallery-masonry' || resolved.architecture === 'modern-boutique'
+        ? 3
+        : 2;
+  }
+  return resolved;
 }

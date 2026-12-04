@@ -78,7 +78,7 @@ import {
 } from '../../db/productsCloud';
 import { ProductDeleteConfirmModal } from '../common/ProductDeleteConfirmModal';
 import { flushOfflineMutations, getPendingOfflineMutationsCount } from '../../db/offlineMutationQueue';
-import { pendingCount, PRODUCTS_PULLED_EVENT } from '../../db/productSyncQueue';
+import { markProductDirty, pendingCount, PRODUCTS_PULLED_EVENT } from '../../db/productSyncQueue';
 import { playSuccessSound, playAlertSound } from '../../lib/sounds';
 import { PublicStorefrontView } from '../store/PublicStorefrontView';
 import { getWorkshopCleanSlug, getWorkshopStoreUrl } from '../../utils/slugify';
@@ -714,16 +714,20 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
     if (!editingRecord) return;
 
     try {
+      const nextRetailPrice = Number(editFormData.retailPrice) || editingRecord.retailPrice;
       const updated: SavedProductRecord = {
         ...editingRecord,
         productName: editFormData.productName.trim() || editingRecord.productName,
         productCode: editFormData.productCode.trim() || editingRecord.productCode,
         productType: editFormData.productType.trim() || editingRecord.productType,
         category: editFormData.category.trim() || editingRecord.category,
-        retailPrice: Number(editFormData.retailPrice) || editingRecord.retailPrice,
+        retailPrice: nextRetailPrice,
+        storePrice: nextRetailPrice,
         wholesalePrice: Number(editFormData.wholesalePrice) || editingRecord.wholesalePrice,
         costPrice: Number(editFormData.costPrice) || editingRecord.costPrice,
         imageUrl: editFormData.imageUrl.trim() || editingRecord.imageUrl,
+        storeDescription:
+          editFormData.marketingDescription.trim() || editingRecord.storeDescription || '',
         updatedAt: Date.now(),
         input: {
           ...editingRecord.input,
@@ -745,11 +749,23 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
       (updated as any).tags = editFormData.tags.split(',').map((t) => t.trim()).filter(Boolean);
 
       await tenantStorage.mutateProduct(updated);
+      window.dispatchEvent(new CustomEvent('alshams_products_changed', { detail: { tenantId } }));
+
+      if (tenantId) {
+        markProductDirty(tenantId, updated.id);
+        flushProductSync(tenantId).catch(() => {});
+      }
+
+      // Immediately sync updated price & specs to live Storefront & Market in cloud
+      if (updated.inStore !== false || updated.inMarket || marketStatusMap[updated.id]) {
+        await publishProductToMarketplace(updated, profile).catch(() => {});
+      }
 
       // Update in memory state immediately
       setAllProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
 
-      setNotice(tr('catalog_save_specs') + ' - ' + updated.productName);
+      playSuccessSound();
+      setNotice('✓ تم حفظ ومزامنة تعديلات "' + updated.productName + '" فورياً في الكتالوج والمتجر والسوق!');
       setTimeout(() => setNotice(''), 3500);
       setEditingRecord(null);
     } catch (err: any) {
@@ -962,34 +978,39 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
     }
   };
 
-  // Save Store marketing price and description — resets Market approval to pending_approval if item is already in Market
+  // Save Store marketing price and description — instant bidirectional sync across Catalog, Storefront & Market
   const handleSaveStoreProductDetails = async (
     p: SavedProductRecord,
     newPrice: number,
     newDesc: string
   ) => {
     try {
-      const wasInMarket = Boolean(p.inMarket || marketStatusMap[p.id]);
+      const resolvedPrice = Number(newPrice) > 0 ? Number(newPrice) : getRetailPrice(p);
+      const wasApproved = Boolean(p.isMarketplaceApproved || marketStatusMap[p.id] === 'approved');
       const updated: SavedProductRecord = {
         ...p,
-        storePrice: Number(newPrice) > 0 ? Number(newPrice) : getRetailPrice(p),
+        storePrice: resolvedPrice,
+        retailPrice: resolvedPrice,
         storeDescription: newDesc.trim(),
-        isMarketplaceApproved: wasInMarket ? false : p.isMarketplaceApproved,
-        marketStatus: wasInMarket ? 'pending_approval' : p.marketStatus,
+        isMarketplaceApproved: wasApproved ? true : p.isMarketplaceApproved,
+        marketStatus: wasApproved ? 'approved' : p.marketStatus,
         updatedAt: Date.now(),
       };
       await tenantStorage.mutateProduct(updated);
-      if (wasInMarket) {
-        setMarketStatusMap((prev) => ({ ...prev, [p.id]: 'pending_approval' }));
-        publishProductToMarketplace(updated, profile, { reSubmitForApproval: true }).catch(() => {});
+      window.dispatchEvent(new CustomEvent('alshams_products_changed', { detail: { tenantId } }));
+
+      if (tenantId) {
+        markProductDirty(tenantId, updated.id);
+        flushProductSync(tenantId).catch(() => {});
+      }
+
+      const pubRes = await publishProductToMarketplace(updated, profile).catch(() => null);
+      if (pubRes?.status) {
+        setMarketStatusMap((prev) => ({ ...prev, [p.id]: pubRes.status }));
       }
       setAllProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       playSuccessSound();
-      setNotice(
-        wasInMarket
-          ? `✓ تم حفظ تعديلات "${p.productName}" وإعادة إرسالها لمراجعة الأدمن قبل الظهور في سوق الشمساوية.`
-          : `✓ تم حفظ تعديلات العرض في المتجر لمشغولة "${p.productName}" بنجاح!`
-      );
+      setNotice(`✓ تم تحديث ومزامنة سعر وتفاصيل "${p.productName}" فورياً في الكتالوج والمتجر والسوق!`);
       setTimeout(() => setNotice(''), 4000);
     } catch (err: any) {
       console.error('Failed to update store details:', err);

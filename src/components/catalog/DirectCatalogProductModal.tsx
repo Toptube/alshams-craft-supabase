@@ -905,7 +905,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
         flushProductSync(tenantId).catch(() => {});
       }
 
-      if (publishToStore) {
+      if (publishToStore || record.inStore || record.inMarket) {
         await publishProductToMarketplace(record, profile).catch(() => {});
       }
 

@@ -30,6 +30,7 @@ import { playButtonClickSound, playSuccessSound } from '../../lib/sounds';
 export interface FullScreenThemePreviewProps {
   themeId: StorefrontThemeId;
   initialOverrides?: StoreThemeOverrides;
+  initialDevice?: 'desktop' | 'mobile';
   storeName: string;
   storeLogo?: string;
   currencySymbol?: string;
@@ -53,6 +54,7 @@ export interface FullScreenThemePreviewProps {
 export const FullScreenThemePreview: React.FC<FullScreenThemePreviewProps> = ({
   themeId,
   initialOverrides,
+  initialDevice = 'desktop',
   storeName,
   storeLogo,
   currencySymbol = 'ج.م',
@@ -67,7 +69,7 @@ export const FullScreenThemePreview: React.FC<FullScreenThemePreviewProps> = ({
   onApplyToSuppliersMarket,
 }) => {
   const [overrides, setOverrides] = useState<StoreThemeOverrides | undefined>(initialOverrides);
-  const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const [device, setDevice] = useState<'desktop' | 'mobile'>(initialDevice);
   const [studioOpen, setStudioOpen] = useState(false);
   const [applying, setApplying] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('الكل');

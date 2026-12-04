@@ -78,7 +78,8 @@ import {
   updateSupplierStoreConfig,
   upsertSupplierCatalogItem,
 } from '../../db/supplierService';
-import { permanentlyDeleteProduct } from '../../db/productsCloud';
+import { flushProductSync, permanentlyDeleteProduct } from '../../db/productsCloud';
+import { markProductDirty } from '../../db/productSyncQueue';
 import { deleteProductMediaFromStorage } from '../../services/mediaStorageService';
 import { ProductDeleteConfirmModal } from '../common/ProductDeleteConfirmModal';
 import { getWorkshopCleanSlug } from '../../utils/slugify';
@@ -517,26 +518,34 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
     }
   };
 
-  // Save Artisan Product from Editor Modal
+  // Save Artisan Product from Editor Modal — instant bidirectional Catalog ↔ Storefront ↔ Market sync
   const handleSaveArtisanProduct = async (
     updated: SavedProductRecord,
     options?: { publishToMarket?: boolean; reSubmitForApproval?: boolean }
   ) => {
+    const syncedPrice = Number(updated.storePrice || updated.retailPrice || 0);
     const stamped: SavedProductRecord = {
       ...updated,
+      storePrice: syncedPrice > 0 ? syncedPrice : updated.storePrice,
+      retailPrice: syncedPrice > 0 ? syncedPrice : updated.retailPrice,
       updatedAt: Date.now(),
     };
     await tenantStorage.mutateProduct(stamped);
     setArtisanProducts((prev) => prev.map((p) => (p.id === stamped.id ? stamped : p)));
-    if (options?.publishToMarket || stamped.inMarket) {
+    window.dispatchEvent(new CustomEvent('alshams_products_changed', { detail: { tenantId } }));
+    if (tenantId) {
+      markProductDirty(tenantId, stamped.id);
+      flushProductSync(tenantId).catch(() => {});
+    }
+    if (options?.publishToMarket || stamped.inMarket || stamped.inStore !== false) {
       await publishProductToMarketplace(stamped, profile, {
-        reSubmitForApproval: options?.reSubmitForApproval,
+        reSubmitForApproval: Boolean(options?.reSubmitForApproval) && !stamped.isMarketplaceApproved,
       }).catch(() => {});
     }
     setEditingArtisanProduct(null);
     playSuccessSound();
     triggerHaptic(25);
-    showToast(`تم حفظ تعديلات «${stamped.productName}» بنجاح`);
+    showToast(`✓ تم حفظ ومزامنة تعديلات «${stamped.productName}» لحظياً في الكتالوج والمتجر والسوق!`);
   };
 
   // Toggle Supplier Item active/hidden immediately
@@ -1770,13 +1779,39 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
         audience={isSupplier ? 'supplier' : 'artisan'}
         isSuperAdmin={isSuperAdmin}
         adminEmail={profile.email}
-        onApplyTheme={(id, nextOverrides) => {
+        onApplyTheme={async (id, nextOverrides) => {
+          const spec = resolveStorefrontTheme(id);
           setThemePreset(id);
           if (nextOverrides !== undefined) {
             setThemeOverrides(nextOverrides);
           }
           setIsThemeStoreOpen(false);
-          showToast('تم تفعيل السمة بنجاح — اضغط «نشر» لحفظها لعملائك');
+          if (isSupplier) {
+            const nextSupCfg: SupplierStoreConfig = {
+              ...supplierConfig,
+              themePreset: id,
+              ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
+            };
+            await updateSupplierStoreConfig(nextSupCfg).catch(() => {});
+            setHasUnsavedChanges(false);
+            showToast('✓ تم تفعيل وحفظ السمة الجديدة في متجرك فورياً!');
+          } else {
+            const nextArtCfg: ArtisanStoreConfig = {
+              ...artisanConfig,
+              themePreset: id,
+              ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
+            };
+            setLayoutCols(spec.defaultLayoutCols || 2);
+            saveStoredArtisanStoreConfig(tenantId, nextArtCfg);
+            await saveWorkshopStoreLayout(
+              tenantId,
+              spec.defaultLayoutCols || 2,
+              productOrder
+            ).catch(() => {});
+            await saveArtisanStoreConfigCloud(tenantId, nextArtCfg, profile.email).catch(() => {});
+            setHasUnsavedChanges(false);
+            showToast('✓ تم تفعيل السمة وتنسيقها المعماري وحفظها لعملائك فورياً!');
+          }
         }}
       />
 

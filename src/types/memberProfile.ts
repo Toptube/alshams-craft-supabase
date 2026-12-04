@@ -72,6 +72,7 @@ export interface MemberPersonalProfile {
   familyNickname?: string;
   gender?: 'male' | 'female';
   personalAvatar?: string | null;
+  coverImage?: string | null;
   brandLogo?: string | null;
   brandLogoEn?: string | null;
   defaultLanguage?: PublicLocaleCode;

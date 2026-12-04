@@ -73,6 +73,7 @@ import { playButtonClickSound, playErrorSound, playSuccessSound } from '../../li
 import { ArtisanAvatar } from '../brand/BrandAssets';
 import { archiveReplacedImage } from '../../services/imageRollbackService';
 import { ImageRollbackBar } from '../common/ImageRollbackBar';
+import { InteractiveImageCropperModal, CropMode } from '../common/InteractiveImageCropperModal';
 import { ArtisanSkillAssessment } from '../auth/ArtisanSkillAssessment';
 import { EmbeddedSocialMediaCard } from '../common/EmbeddedSocialMediaCard';
 import {
@@ -141,6 +142,12 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
 
   // Editable fields state (Owner only)
   const [personalAvatarDraft, setPersonalAvatarDraft] = useState<string | null>(null);
+  const [coverImageDraft, setCoverImageDraft] = useState<string | null>(null);
+  const [cropperState, setCropperState] = useState<{
+    isOpen: boolean;
+    imageSrc: string | null;
+    mode: CropMode;
+  }>({ isOpen: false, imageSrc: null, mode: 'cover' });
   const [displayNameDraft, setDisplayNameDraft] = useState('');
   const [brandNameDraft, setBrandNameDraft] = useState('');
   const [bioHeadlineDraft, setBioHeadlineDraft] = useState('');
@@ -243,6 +250,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
       setBrandNameDraft(p.brandName || '');
       setBioHeadlineDraft(p.bioHeadline || '');
       setStoryDraft(p.storyText || '');
+      setCoverImageDraft(p.coverImage || null);
       setPhoneDraft(p.phone || '');
       setGovDraft(p.governorate || '');
       setGenderDraft(
@@ -326,6 +334,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
         phone: phoneDraft,
         governorate: govDraft,
         personalAvatar: personalAvatarDraft,
+        coverImage: coverImageDraft,
         translations: translationsDraft,
       };
     }
@@ -337,6 +346,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
         brandName: isOwner ? brandNameDraft : rawProfile.brandName,
         visibility: isOwner ? visibilityDraft : rawProfile.visibility,
         personalAvatar: isOwner ? personalAvatarDraft : rawProfile.personalAvatar,
+        coverImage: isOwner ? coverImageDraft : rawProfile.coverImage,
         bioHeadline: isOwner ? bioHeadlineDraft : rawProfile.bioHeadline,
         storyText: isOwner ? storyDraft : rawProfile.storyText,
         phone: isOwner ? phoneDraft : rawProfile.phone,
@@ -354,6 +364,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
     brandNameDraft,
     visibilityDraft,
     personalAvatarDraft,
+    coverImageDraft,
     bioHeadlineDraft,
     storyDraft,
     phoneDraft,
@@ -361,30 +372,68 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
     translationsDraft,
   ]);
 
+  const openCropperFromFile = (file: File, mode: CropMode) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result) return;
+      setCropperState({ isOpen: true, imageSrc: result, mode });
+      playButtonClickSound();
+    };
+    reader.onerror = () => {
+      playErrorSound();
+      setSaveFeedback({ text: 'تعذر قراءة الصورة المختارة، يرجى اختيار صورة أخرى', isError: true });
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleUploadPersonalAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    try {
-      const compressed = await compressImageFile(file, {
-        maxWidth: 320,
-        maxHeight: 320,
-        targetMaxKb: 55,
-        initialQuality: 0.82,
-      });
+    openCropperFromFile(file, 'avatar');
+    e.target.value = '';
+  };
+
+  const handleUploadCoverImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    openCropperFromFile(file, 'cover');
+    e.target.value = '';
+  };
+
+  const handleConfirmCroppedImage = async (croppedDataUrl: string) => {
+    const mode = cropperState.mode;
+    setCropperState({ isOpen: false, imageSrc: null, mode: 'cover' });
+    if (mode === 'avatar') {
       const rollbackSlot = `profile_logo_${currentUserProfile?.workshopId || currentUserProfile?.id || targetMemberId || 'default'}`;
       archiveReplacedImage(
         rollbackSlot,
         'صورتي الشخصية وشعار البراند',
         personalAvatarDraft || rawProfile?.brandLogo || '',
-        compressed
+        croppedDataUrl
       );
-      setPersonalAvatarDraft(compressed);
-      playButtonClickSound();
-    } catch {
-      playErrorSound();
-      setSaveFeedback({ text: 'تعذر تجهيز الصورة الشخصية، يرجى اختيار صورة أخرى', isError: true });
+      setPersonalAvatarDraft(croppedDataUrl);
+      // Immediately persist cropped avatar to cloud
+      const res = await saveMemberPersonalProfile({ personalAvatar: croppedDataUrl }).catch(() => null);
+      if (res?.success && res.profile) {
+        setRawProfile(res.profile);
+        setPersonalAvatarDraft(res.profile.personalAvatar || croppedDataUrl);
+        playSuccessSound();
+        setSaveFeedback({ text: '✓ تم قص وحفظ صورتك الشخصية في السحابة بنجاح!' });
+        setTimeout(() => setSaveFeedback(null), 3200);
+      }
+    } else {
+      setCoverImageDraft(croppedDataUrl);
+      // Immediately persist cropped cover image to cloud
+      const res = await saveMemberPersonalProfile({ coverImage: croppedDataUrl }).catch(() => null);
+      if (res?.success && res.profile) {
+        setRawProfile(res.profile);
+        setCoverImageDraft(res.profile.coverImage || croppedDataUrl);
+        playSuccessSound();
+        setSaveFeedback({ text: '✓ تم ضبط وحفظ صورة الغلاف في السحابة بنجاح!' });
+        setTimeout(() => setSaveFeedback(null), 3200);
+      }
     }
-    e.target.value = '';
   };
 
   const handleSaveProfileDetails = async () => {
@@ -395,6 +444,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
       displayName: displayNameDraft.trim(),
       brandName: brandNameDraft.trim(),
       personalAvatar: personalAvatarDraft,
+      coverImage: coverImageDraft,
       brandLogoEn: brandLogoEnDraft || null,
       bioHeadline: bioHeadlineDraft.trim(),
       storyText: storyDraft.trim(),
@@ -1255,26 +1305,87 @@ ${
             </div>
           )}
 
-          {/* Editorial Split Hero Card */}
-          <section className="rounded-3xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-5 sm:p-7 space-y-5">
+          {/* Editorial Split Hero Card with Facebook-Style Interactive Cover Photo */}
+          <section className="rounded-3xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] overflow-hidden">
+            {/* Cover Banner (16:5 Facebook-style Cover) */}
+            <div className="relative w-full aspect-[16/5] min-h-[125px] max-h-[240px] bg-gradient-to-l from-[#142A5C] via-[#1E3A8A] to-[#C2410C] overflow-hidden">
+              {effectiveProfile.coverImage ? (
+                <img
+                  src={effectiveProfile.coverImage}
+                  alt={displayProfileBrand || displayProfileName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center opacity-20 select-none pointer-events-none">
+                  <span className="text-2xl sm:text-4xl font-black text-white tracking-wide">
+                    {displayProfileBrand || displayProfileName}
+                  </span>
+                </div>
+              )}
+              <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent pointer-events-none" />
+
+              {isOwner && previewAs === 'owner' && (
+                <div className="absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
+                  <label className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-950/75 hover:bg-slate-950/90 text-white border border-white/25 backdrop-blur-sm text-[11px] font-black flex items-center gap-1.5 cursor-pointer transition shadow-md">
+                    <Camera className="w-3.5 h-3.5 text-[#FBBF24]" />
+                    <span>{coverImageDraft ? 'تغيير الغلاف' : 'إضافة صورة غلاف'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadCoverImage}
+                      className="hidden"
+                    />
+                  </label>
+                  {coverImageDraft && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCropperState({ isOpen: true, imageSrc: coverImageDraft, mode: 'cover' })
+                      }
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white/90 hover:bg-white text-[#0C1427] text-[11px] font-black flex items-center gap-1 cursor-pointer transition shadow-md"
+                      title="تحريك أو تكبير صورة الغلاف"
+                    >
+                      <span>ضبط الموضع</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="p-5 sm:p-7 space-y-5">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
               {/* Dual Avatars: Personal Photo + Brand Logo */}
-              <div className="flex items-start sm:items-center gap-4">
+              <div className="flex items-start sm:items-center gap-4 -mt-12 sm:-mt-16 relative z-10">
                 <div className="relative shrink-0">
                   {effectiveProfile.personalAvatar ? (
                     <img
                       src={effectiveProfile.personalAvatar}
                       alt={displayProfileName}
-                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-[#EA580C]/70 bg-[#EFE9DC] dark:bg-[#132040]"
+                      className="w-22 h-22 sm:w-28 sm:h-28 rounded-2xl object-cover border-4 border-[#F7F3EA] dark:border-[#0D162E] ring-2 ring-[#EA580C]/70 bg-[#EFE9DC] dark:bg-[#132040] shadow-lg"
                     />
                   ) : resolvedProfileBrandLogo ? (
                     <img
                       src={resolvedProfileBrandLogo}
                       alt={displayProfileBrand}
-                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-contain p-1.5 border border-[#D4CCBC] dark:border-[#22355E] bg-[#EFE9DC] dark:bg-[#132040]"
+                      className="w-22 h-22 sm:w-28 sm:h-28 rounded-2xl object-contain p-1.5 border-4 border-[#F7F3EA] dark:border-[#0D162E] ring-1 ring-[#D4CCBC] dark:ring-[#22355E] bg-[#EFE9DC] dark:bg-[#132040] shadow-lg"
                     />
                   ) : (
                     <ArtisanAvatar artistName={displayProfileName} size="lg" />
+                  )}
+
+                  {isOwner && previewAs === 'owner' && (
+                    <label
+                      title="تغيير وضبط الصورة الشخصية"
+                      className="w-8 h-8 rounded-full bg-[#EA580C] hover:bg-[#C2410C] text-white border-2 border-[#F7F3EA] dark:border-[#0D162E] flex items-center justify-center absolute -top-1.5 -right-1.5 shadow-md cursor-pointer transition"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadPersonalAvatar}
+                        className="hidden"
+                      />
+                    </label>
                   )}
 
                   {resolvedProfileBrandLogo &&
@@ -1483,6 +1594,43 @@ ${
                       className="hidden"
                     />
                   </label>
+
+                  <label className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black flex items-center gap-1.5 cursor-pointer transition">
+                    <Camera className="w-4 h-4 text-[#EA580C]" />
+                    <span>
+                      {coverImageDraft ? 'تغيير وضبط صورة الغلاف' : 'رفع صورة غلاف'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadCoverImage}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {coverImageDraft && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCropperState({ isOpen: true, imageSrc: coverImageDraft, mode: 'cover' })
+                      }
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-white dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-bold cursor-pointer"
+                    >
+                      تحريك / تكبير الغلاف
+                    </button>
+                  )}
+
+                  {personalAvatarDraft && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCropperState({ isOpen: true, imageSrc: personalAvatarDraft, mode: 'avatar' })
+                      }
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-white dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-bold cursor-pointer"
+                    >
+                      ضبط موضع الصورة الشخصية
+                    </button>
+                  )}
 
                   {personalAvatarDraft && (
                     <button
@@ -2263,6 +2411,7 @@ ${
                 </div>
               </div>
             )}
+            </div>
           </section>
 
           {/* Story Section (Visitor / Preview view) */}
@@ -3182,6 +3331,15 @@ ${
           </div>
         </div>
       )}
+
+      {/* Facebook-style Interactive Pan & Zoom Image Cropper */}
+      <InteractiveImageCropperModal
+        isOpen={cropperState.isOpen}
+        imageSrc={cropperState.imageSrc}
+        mode={cropperState.mode}
+        onCancel={() => setCropperState({ isOpen: false, imageSrc: null, mode: 'cover' })}
+        onConfirm={handleConfirmCroppedImage}
+      />
     </div>
   );
 

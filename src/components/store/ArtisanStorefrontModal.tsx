@@ -79,7 +79,12 @@ import {
   publishProductToMarketplace,
   fetchPublicStorefrontBySlug,
   fetchWorkshopMarketplaceProducts,
+  saveWorkshopStoreLayout,
+  getLocalWorkshopStoreLayout,
 } from '../../db/marketplaceCloud';
+import { authedFetch as authedApiFetch } from '../../lib/apiClient';
+import { flushProductSync } from '../../db/productsCloud';
+import { markProductDirty } from '../../db/productSyncQueue';
 import { ArtisanProductEditorModal } from './ArtisanProductEditorModal';
 import { ArtisanStorefrontBuilderPanel } from './ArtisanStorefrontBuilderPanel';
 import { PublicStorefrontView } from './PublicStorefrontView';
@@ -397,38 +402,89 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
     setTimeout(() => setPendingAdminBanner(null), 3000);
   };
 
+  const [resendingTgOrderId, setResendingTgOrderId] = useState<string | null>(null);
+
+  const handleResendOrderToTelegram = async (orderId?: string) => {
+    setResendingTgOrderId(orderId || '__all__');
+    try {
+      const res = await authedApiFetch('/api/workshop/orders/resend-telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(orderId ? { orderId } : { catchUpAllUnsent: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.success) {
+        playSuccessSound();
+        showNotice(
+          orderId
+            ? '📲 تم إرسال فاتورة الطلب إلى بوت التيليجرام بنجاح!'
+            : Number(json.sentCount || 0) > 0
+            ? `📲 تم إرسال (${json.sentCount}) طلب إلى بوت التيليجرام بنجاح!`
+            : '✓ كل الطلبات الحديثة تم إرسالها للتيليجرام بالفعل.'
+        );
+      } else {
+        playAlertSound();
+        showNotice(json?.error || 'تأكد من تفعيل بوت التيليجرام من إعدادات المتجر أولاً.');
+      }
+    } catch {
+      playAlertSound();
+      showNotice('تعذر الاتصال ببوت التيليجرام حالياً.');
+    } finally {
+      setResendingTgOrderId(null);
+    }
+  };
+
   const handleSaveEditedProduct = async (
     updated: SavedProductRecord,
     options?: { publishToMarket?: boolean; reSubmitForApproval?: boolean }
   ) => {
-    await tenantStorage.mutateProduct(updated);
-    setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    const syncedPrice = Number(updated.storePrice || updated.retailPrice || 0);
+    const normalizedUpdated: SavedProductRecord = {
+      ...updated,
+      storePrice: syncedPrice > 0 ? syncedPrice : updated.storePrice,
+      retailPrice: syncedPrice > 0 ? syncedPrice : updated.retailPrice,
+      updatedAt: Date.now(),
+    };
+
+    await tenantStorage.mutateProduct(normalizedUpdated);
+    setProducts((prev) => prev.map((p) => (p.id === normalizedUpdated.id ? normalizedUpdated : p)));
     window.dispatchEvent(new CustomEvent('alshams_products_changed', { detail: { tenantId } }));
 
-    if (options?.publishToMarket || updated.inMarket) {
-      const pubRes = await publishProductToMarketplace(updated, profile, {
-        reSubmitForApproval: Boolean(options?.reSubmitForApproval),
+    if (tenantId) {
+      markProductDirty(tenantId, normalizedUpdated.id);
+      flushProductSync(tenantId).catch(() => {});
+    }
+
+    const shouldSyncCloud =
+      Boolean(options?.publishToMarket) ||
+      Boolean(normalizedUpdated.inMarket) ||
+      normalizedUpdated.inStore !== false;
+
+    if (shouldSyncCloud) {
+      const pubRes = await publishProductToMarketplace(normalizedUpdated, profile, {
+        reSubmitForApproval:
+          Boolean(options?.reSubmitForApproval) && !normalizedUpdated.isMarketplaceApproved,
       }).catch(() => null);
       if (pubRes) {
-        const finalStatus = pubRes.status || (options?.reSubmitForApproval ? 'pending_approval' : updated.marketStatus || 'pending_approval');
+        const finalStatus =
+          pubRes.status ||
+          (normalizedUpdated.isMarketplaceApproved ? 'approved' : normalizedUpdated.marketStatus || 'pending_approval');
         const syncedRec: SavedProductRecord = {
-          ...updated,
-          inMarket: true,
+          ...normalizedUpdated,
+          inMarket: Boolean(options?.publishToMarket || normalizedUpdated.inMarket),
           marketStatus: finalStatus,
           isMarketplaceApproved: finalStatus === 'approved',
         };
         await tenantStorage.mutateProduct(syncedRec);
-        setProducts((prev) => prev.map((p) => (p.id === updated.id ? syncedRec : p)));
+        setProducts((prev) => prev.map((p) => (p.id === syncedRec.id ? syncedRec : p)));
       }
       playSuccessSound();
       showNotice(
-        options?.reSubmitForApproval
-          ? `✓ تم حفظ تعديلات "${updated.productName}" وإرسالها لمراجعة الأدمن قبل الظهور في سوق الشمساوية`
-          : `✓ تم حفظ "${updated.productName}" وتصديره لسوق الشمساوية`
+        `✓ تم حفظ ومزامنة تعديلات "${normalizedUpdated.productName}" لحظياً في الكتالوج والمتجر والسوق!`
       );
     } else {
       playSuccessSound();
-      showNotice(`✓ تم حفظ تعديلات "${updated.productName}" في متجرك بنجاح (بدون تصدير للسوق المركزي)`);
+      showNotice(`✓ تم حفظ تعديلات "${normalizedUpdated.productName}" في الكتالوج بنجاح.`);
     }
   };
 
@@ -2367,6 +2423,18 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
 
                       {/* 5-Step Lifecycle Action Controls */}
                       <div className="pt-2 flex flex-wrap items-center justify-end gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => handleResendOrderToTelegram(order.id)}
+                          disabled={resendingTgOrderId === order.id}
+                          className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                          title="إرسال فاتورة الطلب كاملة إلى بوت التيليجرام الخاص بك"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>
+                            {resendingTgOrderId === order.id ? 'جارٍ الإرسال...' : 'إرسال للتيليجرام'}
+                          </span>
+                        </button>
                         {(st === 'pending' || st === 'pending_deposit' || st === 'confirmed') && (
                           <button
                             type="button"
@@ -2893,6 +2961,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
             })}
           audience="artisan"
           onApplyTheme={async (chosenId, overrides) => {
+            const spec = resolveStorefrontTheme(chosenId);
             const nextCfg: ArtisanStoreConfig = {
               ...storeConfig,
               themePreset: chosenId,
@@ -2900,6 +2969,15 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
             };
             setStoreConfig(nextCfg);
             saveStoredArtisanStoreConfig(tenantId, nextCfg);
+            // Automatically apply the theme's structural grid columns & sync immediately to cloud
+            try {
+              const curLayout = getLocalWorkshopStoreLayout(tenantId);
+              await saveWorkshopStoreLayout(
+                tenantId,
+                spec.defaultLayoutCols || 2,
+                curLayout.productOrder || []
+              );
+            } catch {}
             await handleSaveStoreConfigCloud(nextCfg);
             setIsThemeStoreOpen(false);
           }}

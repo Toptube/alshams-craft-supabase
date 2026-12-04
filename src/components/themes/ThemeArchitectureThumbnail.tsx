@@ -6,15 +6,17 @@ import { getThemePreviewShowcase } from '../../data/themePreviewShowcase';
 interface ThemeArchitectureThumbnailProps {
   theme: StorefrontThemeSpec;
   storeName?: string;
+  viewportMode?: 'desktop' | 'mobile';
 }
 
 /**
- * معاينة بصرية مصغّرة حقيقية لكل سمة تعكس معماريتها الفعلية وصور حرفية عالية الجودة
+ * معاينة بصرية مصغّرة حقيقية لكل سمة (كمبيوتر + موبايل) تعكس معماريتها الفعلية وصور حرفية عالية الجودة
  * (بنتو، أقواس، مجلة، جاليري متدرج، أتيليه ليلي، شريط متحفي، مينيمال، ورشة، تحريري، بوتيك).
  */
 export const ThemeArchitectureThumbnail: React.FC<ThemeArchitectureThumbnailProps> = ({
   theme,
   storeName,
+  viewportMode = 'desktop',
 }) => {
   const showcase = getThemePreviewShowcase(theme);
   const arch = theme.architecture || 'editorial-split';
@@ -24,11 +26,344 @@ export const ThemeArchitectureThumbnail: React.FC<ThemeArchitectureThumbnailProp
 
   const isPolaroid = theme.cardLayout === 'polaroid_pop' || theme.cardStyle === 'polaroid';
   const isArch = arch === 'heritage-souq' || theme.cardLayout === 'arch_dome';
+  const isHorizontal = arch === 'museum-strip' || theme.cardLayout === 'horizontal_split';
 
   const img0 = showcase.heroImage;
   const img1 = showcase.items[0]?.image || showcase.heroImage;
   const img2 = showcase.items[1]?.image || showcase.heroImage;
   const img3 = showcase.items[2]?.image || showcase.heroImage;
+
+  if (viewportMode === 'mobile') {
+    return (
+      <div
+        className="relative w-full py-3 px-4 flex items-center justify-center select-none overflow-hidden"
+        style={{
+          background: theme.isDarkTheme
+            ? 'linear-gradient(145deg, #090D16 0%, #161F33 100%)'
+            : 'linear-gradient(145deg, #EFE9DC 0%, #E2D9C6 100%)',
+        }}
+      >
+        {/* Crisp Smartphone Frame */}
+        <div
+          className="w-[144px] aspect-[9/17] rounded-[22px] border-[3px] border-[#0C1427] dark:border-slate-700 shadow-lg overflow-hidden flex flex-col"
+          style={{
+            backgroundColor: theme.pageBg,
+            color: theme.inkColor,
+            fontFamily: bodyFont,
+          }}
+        >
+          {/* Phone Top Notch + Mini Header */}
+          <div className="pt-1 pb-1 px-2 flex flex-col items-center shrink-0 border-b" style={{ borderColor: theme.borderColor }}>
+            <div className="w-8 h-1 rounded-full bg-black/25 dark:bg-white/25 mb-1" />
+            <div className="w-full flex items-center justify-between gap-1">
+              <span
+                className="text-[7px] font-black truncate max-w-[82px]"
+                style={{ fontFamily: displayFont, color: theme.inkColor }}
+              >
+                {brandLabel}
+              </span>
+              <span
+                className="w-3.5 h-3.5 rounded-full flex items-center justify-center text-[6px] font-black shrink-0"
+                style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+              >
+                2
+              </span>
+            </div>
+          </div>
+
+          {/* Mobile Architecture Content */}
+          <div className="flex-1 p-1.5 flex flex-col gap-1.5 overflow-hidden">
+            {/* 1. LOOKBOOK MAGAZINE — Full-bleed vertical cover with overlay price */}
+            {arch === 'lookbook-magazine' && (
+              <>
+                <div className="relative flex-1 rounded-lg overflow-hidden border" style={{ borderColor: theme.borderColor }}>
+                  <img src={img0} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent p-1.5 flex flex-col justify-end">
+                    <span className="text-[7px] font-black text-white line-clamp-1" style={{ fontFamily: displayFont }}>
+                      {theme.nameAr}
+                    </span>
+                    <div className="flex items-center justify-between mt-0.5">
+                      <span className="text-[6px] font-mono font-black text-amber-300">٤٥٠ ج.م</span>
+                      <span
+                        className="px-1.5 py-0.5 rounded text-[5.5px] font-black"
+                        style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                      >
+                        اطلب
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="h-14 relative rounded-lg overflow-hidden border shrink-0" style={{ borderColor: theme.borderColor }}>
+                  <img src={img1} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover" />
+                  <div className="absolute inset-x-0 bottom-0 bg-black/65 px-1.5 py-0.5 flex items-center justify-between">
+                    <span className="text-[5.5px] text-white font-bold truncate">قطعة مميزة</span>
+                    <span className="text-[5.5px] text-amber-300 font-mono font-black">٣٢٠ ج.م</span>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* 2. BENTO SHOWCASE — Full-width featured hero card + 2 asymmetric bento tiles */}
+            {arch === 'bento-showcase' && (
+              <>
+                <div
+                  className="h-20 rounded-xl border p-1 flex gap-1.5 shrink-0"
+                  style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                >
+                  <img src={img0} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-16 h-full object-cover rounded-lg shrink-0" />
+                  <div className="flex-1 flex flex-col justify-between py-0.5 min-w-0">
+                    <span className="text-[6.5px] font-black line-clamp-2 leading-tight" style={{ fontFamily: displayFont }}>
+                      الأبرز في المتجر
+                    </span>
+                    <span
+                      className="self-start px-1.5 py-0.5 rounded-md text-[5.5px] font-black"
+                      style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                    >
+                      تسوّق
+                    </span>
+                  </div>
+                </div>
+                <div className="flex-1 grid grid-cols-2 gap-1.5 min-h-0">
+                  {[img1, img2].map((im, i) => (
+                    <div
+                      key={i}
+                      className="rounded-xl border overflow-hidden flex flex-col"
+                      style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                    >
+                      <img src={im} alt="" referrerPolicy="no-referrer" loading="lazy" className="flex-1 w-full object-cover min-h-0" />
+                      <div className="p-1 flex items-center justify-between">
+                        <span className="text-[5.5px] font-mono font-black" style={{ color: theme.priceColor }}>
+                          {i === 0 ? '٣٨٠' : '٥١٠'}
+                        </span>
+                        <span className="w-3 h-3 rounded-md flex items-center justify-center text-[6px]" style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}>
+                          +
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* 3. HERITAGE SOUQ / ARCH DOME — Centered arch crest + 2-col dome cards */}
+            {isArch && arch !== 'lookbook-magazine' && arch !== 'bento-showcase' && (
+              <>
+                <div
+                  className="rounded-t-[40px] rounded-b-lg border p-1.5 text-center shrink-0"
+                  style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                >
+                  <div className="w-10 h-10 mx-auto rounded-full overflow-hidden border mb-1" style={{ borderColor: theme.accentBg }}>
+                    <img src={img0} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover" />
+                  </div>
+                  <div className="text-[6.5px] font-black truncate" style={{ fontFamily: displayFont }}>
+                    {theme.nameAr}
+                  </div>
+                </div>
+                <div className="flex-1 grid grid-cols-2 gap-1.5 min-h-0">
+                  {[img1, img2].map((im, i) => (
+                    <div
+                      key={i}
+                      className="rounded-xl border p-1 flex flex-col items-center justify-between text-center"
+                      style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                    >
+                      <img
+                        src={im}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="w-full flex-1 min-h-0 object-cover rounded-t-[999px] rounded-b-md"
+                      />
+                      <span className="text-[5.5px] font-mono font-black mt-0.5" style={{ color: theme.priceColor }}>
+                        {i === 0 ? '٤٢٠ ج.م' : '٢٩٠ ج.م'}
+                      </span>
+                      <span
+                        className="w-full mt-0.5 py-0.5 rounded-full text-[5px] font-black"
+                        style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                      >
+                        أضف للسلة
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* 4. DARK ATELIER — Spotlight gold-hairline numbered gallery */}
+            {arch === 'dark-atelier' && (
+              <>
+                <div
+                  className="h-24 relative rounded-lg overflow-hidden border shrink-0"
+                  style={{ borderColor: theme.accentBg }}
+                >
+                  <img src={img0} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/25 p-1.5 flex flex-col justify-between">
+                    <span className="self-end text-[6px] font-mono font-black px-1 rounded" style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}>
+                      01
+                    </span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[6.5px] font-black text-white" style={{ fontFamily: displayFont }}>
+                        {theme.nameAr}
+                      </span>
+                      <span className="text-[6px] font-mono" style={{ color: theme.accentBg }}>٧٨٠</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex-1 grid grid-cols-2 gap-1.5 min-h-0">
+                  {[img1, img2].map((im, i) => (
+                    <div
+                      key={i}
+                      className="rounded-lg border overflow-hidden flex flex-col"
+                      style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                    >
+                      <img src={im} alt="" referrerPolicy="no-referrer" loading="lazy" className="flex-1 w-full object-cover min-h-0" />
+                      <div className="px-1 py-1 flex items-center justify-between border-t" style={{ borderColor: theme.borderColor }}>
+                        <span className="text-[5.5px] font-mono font-black" style={{ color: theme.priceColor }}>
+                          0{i + 2}
+                        </span>
+                        <span className="w-3.5 h-3.5 rounded-full flex items-center justify-center text-[6px] font-black" style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}>
+                          +
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* 5. MUSEUM STRIP / HORIZONTAL SPLIT — Crisp horizontal rows */}
+            {isHorizontal && arch !== 'lookbook-magazine' && arch !== 'bento-showcase' && arch !== 'dark-atelier' && !isArch && (
+              <div className="flex-1 flex flex-col gap-1.5 min-h-0">
+                {[img0, img1, img2].map((im, i) => (
+                  <div
+                    key={i}
+                    className="flex-1 rounded-lg border overflow-hidden flex items-stretch min-h-0"
+                    style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                  >
+                    <img src={im} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-14 h-full object-cover shrink-0" />
+                    <div className="flex-1 p-1 flex flex-col justify-between min-w-0">
+                      <span className="text-[6px] font-black truncate" style={{ fontFamily: displayFont }}>
+                        قطعة رقم {i + 1}
+                      </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[5.5px] font-mono font-black" style={{ color: theme.priceColor }}>
+                          {350 + i * 90} ج.م
+                        </span>
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[5px] font-black"
+                          style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+                        >
+                          شراء
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* 6. GALLERY MASONRY — Staggered 2-col tall/short masonry */}
+            {arch === 'gallery-masonry' && !isHorizontal && !isArch && (
+              <div className="flex-1 grid grid-cols-2 gap-1.5 min-h-0">
+                <div className="flex flex-col gap-1.5 min-h-0">
+                  <div className="flex-[1.4] rounded-lg overflow-hidden border relative min-h-0" style={{ borderColor: theme.borderColor }}>
+                    <img src={img0} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover" />
+                    <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/70 text-white text-[5px] font-mono">٥٤٠</span>
+                  </div>
+                  <div className="flex-1 rounded-lg overflow-hidden border min-h-0" style={{ borderColor: theme.borderColor }}>
+                    <img src={img2} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover" />
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1.5 min-h-0">
+                  <div className="flex-1 rounded-lg overflow-hidden border min-h-0" style={{ borderColor: theme.borderColor }}>
+                    <img src={img1} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover" />
+                  </div>
+                  <div className="flex-[1.4] rounded-lg overflow-hidden border relative min-h-0" style={{ borderColor: theme.borderColor }}>
+                    <img src={img3} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover" />
+                    <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded text-[5px] font-black" style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}>
+                      تسوّق
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 7. POLAROID POP / MINIMAL LUXURY / ARTISAN / EDITORIAL / BOUTIQUE */}
+            {arch !== 'lookbook-magazine' &&
+              arch !== 'bento-showcase' &&
+              arch !== 'dark-atelier' &&
+              arch !== 'gallery-masonry' &&
+              !isArch &&
+              !isHorizontal && (
+                <>
+                  <div
+                    className={`h-16 relative overflow-hidden shrink-0 ${
+                      isPolaroid ? 'rounded-xl border-2 p-1 shadow-[2px_2px_0px_#18181B]' : 'rounded-lg border'
+                    }`}
+                    style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+                  >
+                    <img src={img0} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover rounded-md" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent p-1.5 flex items-end justify-between">
+                      <span className="text-[6.5px] font-black text-white truncate" style={{ fontFamily: displayFont }}>
+                        {theme.nameAr}
+                      </span>
+                    </div>
+                  </div>
+                  <div
+                    className={`flex-1 grid ${
+                      theme.defaultLayoutCols === 3 ? 'grid-cols-3 gap-1' : 'grid-cols-2 gap-1.5'
+                    } min-h-0`}
+                  >
+                    {(theme.defaultLayoutCols === 3 ? [img1, img2, img3] : [img1, img2]).map((im, i) => (
+                      <div
+                        key={i}
+                        className={`overflow-hidden flex flex-col justify-between ${
+                          isPolaroid
+                            ? 'rounded-lg border-2 p-0.5 shadow-[2px_2px_0px_#18181B]'
+                            : arch === 'minimal-grid'
+                            ? 'border-b pb-1'
+                            : 'rounded-lg border'
+                        }`}
+                        style={{
+                          backgroundColor: arch === 'minimal-grid' ? 'transparent' : theme.surfaceBg,
+                          borderColor: theme.borderColor,
+                        }}
+                      >
+                        <img
+                          src={im}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          className="w-full flex-1 min-h-0 object-cover rounded-sm"
+                        />
+                        <div className="p-1 space-y-0.5">
+                          <div className="text-[5.5px] font-mono font-black truncate" style={{ color: theme.priceColor }}>
+                            {320 + i * 110} ج.م
+                          </div>
+                          <div
+                            className="w-full py-0.5 text-center text-[5px] font-black"
+                            style={
+                              arch === 'minimal-grid'
+                                ? { border: `1px solid ${theme.inkColor}`, color: theme.inkColor }
+                                : {
+                                    backgroundColor: theme.accentBg,
+                                    color: theme.accentInk,
+                                    borderRadius: isPolaroid ? '999px' : '4px',
+                                  }
+                            }
+                          >
+                            أضف
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

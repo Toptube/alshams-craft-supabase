@@ -160,6 +160,7 @@ export async function saveMemberPersonalProfile(payload: {
   displayName?: string;
   brandName?: string;
   personalAvatar?: string | null;
+  coverImage?: string | null;
   brandLogoEn?: string | null;
   bioHeadline?: string;
   storyText?: string;
@@ -186,6 +187,13 @@ export async function saveMemberPersonalProfile(payload: {
         nextPayload.personalAvatar,
         'avatars',
         'avatar'
+      );
+    }
+    if (typeof nextPayload.coverImage === 'string' && nextPayload.coverImage.startsWith('data:image/')) {
+      nextPayload.coverImage = await maybeUploadDataUrlToStorage(
+        nextPayload.coverImage,
+        'showcase',
+        'cover'
       );
     }
     if (typeof nextPayload.brandLogoEn === 'string' && nextPayload.brandLogoEn.startsWith('data:image/')) {
