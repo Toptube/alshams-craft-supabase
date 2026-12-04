@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   CheckCircle2,
@@ -8,12 +8,15 @@ import {
   Send,
   AlertCircle,
   Sparkles,
+  RefreshCw,
 } from 'lucide-react';
+import { playSuccessSound } from '../../lib/sounds';
 
 interface WhatsAppFreeAlertConfigCardProps {
   botToken: string;
   chatId: string;
   onChangeTelegram: (nextToken: string, nextChatId: string) => void;
+  onAutoSaveTelegram?: (nextToken: string, nextChatId: string) => Promise<void> | void;
   brandName?: string;
   title?: string;
   subtitle?: string;
@@ -24,6 +27,7 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
   botToken,
   chatId,
   onChangeTelegram,
+  onAutoSaveTelegram,
   brandName,
   title = 'بوت إشعارات الطلبات الفوري (تيليجرام الرسمي — مجاني 100% للأبد)',
   subtitle = 'استقبل إشعاراً فورياً بكل طلب جديد بكامل الفاتورة وصور المنتجات، ومعه زر مباشر لإرسال تأكيد الطلب للعميل على واتساب.',
@@ -37,20 +41,24 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
   const [isExpanded, setIsExpanded] = useState<boolean>(() => !isActivated);
   const userToggledRef = useRef(false);
   const collapseTimerRef = useRef<number | null>(null);
+  const inFlightRef = useRef(false);
 
   const [testing, setTesting] = useState(false);
+  const [awaitingStart, setAwaitingStart] = useState(false);
+  const [savingAuto, setSavingAuto] = useState(false);
   const [testFeedback, setTestFeedback] = useState<{
     ok: boolean;
+    waiting?: boolean;
     msg: string;
     botLink?: string;
   } | null>(null);
 
   // If credentials hydrate asynchronously from cloud and user hasn't manually toggled, auto-collapse cleanly
   useEffect(() => {
-    if (isActivated && !userToggledRef.current && !testing) {
+    if (isActivated && !userToggledRef.current && !testing && !awaitingStart) {
       setIsExpanded(false);
     }
-  }, [isActivated, testing]);
+  }, [isActivated, testing, awaitingStart]);
 
   useEffect(() => {
     return () => {
@@ -65,62 +73,145 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
     setIsExpanded((prev) => !prev);
   };
 
-  const handleDetectAndTest = async () => {
-    setTestFeedback(null);
-    if (!cleanToken || !cleanToken.includes(':')) {
-      setTestFeedback({
-        ok: false,
-        msg: 'يرجى لصق رمز البوت (Bot Token) الصحيح من BotFather أولاً (مثل: 123456789:AAF...).',
-      });
-      return;
-    }
-
-    setTesting(true);
-    try {
-      const res = await fetch('/api/alerts/telegram/detect-and-test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          botToken: cleanToken,
-          chatId: cleanChatId || undefined,
-          brandName: brandName || 'منظومة الشمساوية',
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.ok) {
-        const resolvedChatId = String(data.chatId || cleanChatId || '').trim();
-        if (resolvedChatId && resolvedChatId !== cleanChatId) {
-          onChangeTelegram(cleanToken, resolvedChatId);
+  const runDetectAndTest = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const silent = Boolean(opts?.silent);
+      if (inFlightRef.current) return;
+      if (!cleanToken || !cleanToken.includes(':')) {
+        if (!silent) {
+          setTestFeedback({
+            ok: false,
+            msg: 'يرجى لصق رمز البوت (Bot Token) الصحيح من BotFather أولاً (مثل: 123456789:AAF...).',
+          });
         }
-        setTestFeedback({
-          ok: true,
-          msg: `تم التفعيل والربط بنجاح وإرسال رسالة تجريبية على تيليجرام الآن! (رقم المحادثة: ${resolvedChatId}) — لا تنسَ الضغط على «حفظ» لحفظ الإعدادات.`,
-        });
-        // Auto-collapse smoothly once verified so the workspace stays calm and uncluttered
-        if (collapseTimerRef.current !== null) {
-          window.clearTimeout(collapseTimerRef.current);
-        }
-        collapseTimerRef.current = window.setTimeout(() => {
-          userToggledRef.current = false;
-          setIsExpanded(false);
-        }, 1800);
-      } else {
-        setTestFeedback({
-          ok: false,
-          msg:
-            data?.error ||
-            'تعذر الربط حالياً. تأكد من صحة Bot Token ومن أنك ضغطت Start داخل بوتك على تيليجرام.',
-          botLink: data?.botUsername ? `https://t.me/${data.botUsername}` : undefined,
-        });
+        return;
       }
-    } catch {
-      setTestFeedback({
-        ok: false,
-        msg: 'تعذر الاتصال بالخادم حالياً، يرجى المحاولة مرة أخرى.',
-      });
-    } finally {
-      setTesting(false);
-    }
+
+      inFlightRef.current = true;
+      if (!silent) {
+        setTestFeedback(null);
+        setTesting(true);
+      }
+      try {
+        const res = await fetch('/api/alerts/telegram/detect-and-test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            botToken: cleanToken,
+            chatId: cleanChatId || undefined,
+            brandName: brandName || 'منظومة الشمساوية',
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok) {
+          const resolvedChatId = String(data.chatId || cleanChatId || '').trim();
+          setAwaitingStart(false);
+          onChangeTelegram(cleanToken, resolvedChatId);
+          playSuccessSound();
+
+          // Immediately persist to cloud so the store receives real orders right away without forgetting to click Save!
+          let autoSaved = false;
+          if (onAutoSaveTelegram && resolvedChatId) {
+            setSavingAuto(true);
+            try {
+              await Promise.resolve(onAutoSaveTelegram(cleanToken, resolvedChatId));
+              autoSaved = true;
+            } catch {
+              autoSaved = false;
+            } finally {
+              setSavingAuto(false);
+            }
+          }
+
+          setTestFeedback({
+            ok: true,
+            msg: autoSaved
+              ? `تم التفعيل والربط وحفظ الإعدادات سحابياً بنجاح وإرسال رسالة تجريبية على تيليجرام الآن! (رقم المحادثة: ${resolvedChatId}) 🎉`
+              : `تم التفعيل والربط بنجاح وإرسال رسالة تجريبية على تيليجرام الآن! (رقم المحادثة: ${resolvedChatId}) — اضغط «حفظ» لحفظ باقي تعديلاتك.`,
+          });
+
+          if (collapseTimerRef.current !== null) {
+            window.clearTimeout(collapseTimerRef.current);
+          }
+          collapseTimerRef.current = window.setTimeout(() => {
+            userToggledRef.current = false;
+            setIsExpanded(false);
+          }, 2400);
+        } else {
+          const hasBotUsername = Boolean(data?.botUsername);
+          if (hasBotUsername) {
+            setAwaitingStart(true);
+            setTestFeedback({
+              ok: false,
+              waiting: true,
+              msg: `تم التحقق من البوت (@${data.botUsername}) بنجاح! اضغط الزر بالأسفل لفتح البوت على تيليجرام واضغط Start — وبمجرد عودتك هنا سيتم التفعيل تلقائياً فوراً بدون تحديث الصفحة.`,
+              botLink: `https://t.me/${data.botUsername}`,
+            });
+          } else if (!silent) {
+            setAwaitingStart(false);
+            setTestFeedback({
+              ok: false,
+              msg:
+                data?.error ||
+                'تعذر الربط حالياً. تأكد من صحة Bot Token ومن أنك ضغطت Start داخل بوتك على تيليجرام.',
+            });
+          }
+        }
+      } catch {
+        if (!silent) {
+          setTestFeedback({
+            ok: false,
+            msg: 'تعذر الاتصال بالخادم حالياً، يرجى المحاولة مرة أخرى.',
+          });
+        }
+      } finally {
+        inFlightRef.current = false;
+        if (!silent) setTesting(false);
+      }
+    },
+    [brandName, cleanChatId, cleanToken, onAutoSaveTelegram, onChangeTelegram]
+  );
+
+  // Instant zero-refresh auto-detection as soon as user clicks Start in Telegram and returns to the browser tab!
+  useEffect(() => {
+    if (!awaitingStart || isActivated || !cleanToken) return;
+
+    const triggerSilentCheck = () => {
+      if (document.visibilityState === 'visible') {
+        runDetectAndTest({ silent: true });
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSilentCheck();
+      }
+    };
+
+    window.addEventListener('focus', triggerSilentCheck);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let attempts = 0;
+    const pollId = window.setInterval(() => {
+      attempts += 1;
+      if (attempts > 36) {
+        window.clearInterval(pollId);
+        return;
+      }
+      if (document.visibilityState === 'visible') {
+        runDetectAndTest({ silent: true });
+      }
+    }, 3500);
+
+    return () => {
+      window.removeEventListener('focus', triggerSilentCheck);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.clearInterval(pollId);
+    };
+  }, [awaitingStart, isActivated, cleanToken, runDetectAndTest]);
+
+  const handleDetectAndTest = () => {
+    runDetectAndTest({ silent: false });
   };
 
   return (
@@ -154,6 +245,11 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black">
                   <CheckCircle2 className="w-3 h-3" />
                   تم التفعيل بنجاح
+                </span>
+              ) : awaitingStart ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[10px] font-black">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  بانتظار ضغط Start في تيليجرام...
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-600/15 text-sky-800 dark:text-sky-200 text-[10px] font-black">
@@ -221,7 +317,7 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
                 افتح رابط بوتك الجديد الذي أرسله لك BotFather واضغط زر <strong>Start / بدء</strong> (ليتمكن البوت من إرسال الرسائل إليك).
               </li>
               <li>
-                الصق <strong>Bot Token</strong> بالأسفل واضغط <strong>«ربط تلقائي واختبار الإرسال الآن»</strong> — سيكتشف النظام حسابك تلقائياً ويرسل لك رسالة اختبار فورية!
+                الصق <strong>Bot Token</strong> بالأسفل واضغط <strong>«ربط تلقائي واختبار الإرسال الآن»</strong> — سيكتشف النظام حسابك تلقائياً ويحفظه سحابياً فوراً بدون الحاجة لتحديث الصفحة!
               </li>
             </ol>
           </div>
@@ -239,6 +335,7 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
                   value={botToken}
                   onChange={(e) => {
                     onChangeTelegram(e.target.value.trim(), chatId);
+                    setAwaitingStart(false);
                     if (testFeedback) setTestFeedback(null);
                   }}
                   placeholder="1234567890:AAFxxxxxxxxxxxxxxxxxxxxxxxx"
@@ -265,14 +362,14 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
 
             <button
               type="button"
-              disabled={testing}
+              disabled={testing || savingAuto}
               onClick={handleDetectAndTest}
               className="w-full sm:w-auto h-10 px-5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-sm transition-colors"
             >
-              {testing ? (
+              {testing || savingAuto ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>جاري الربط وإرسال رسالة تجريبية...</span>
+                  <span>{savingAuto ? 'جاري حفظ الربط سحابياً...' : 'جاري الربط وإرسال رسالة تجريبية...'}</span>
                 </>
               ) : (
                 <>
@@ -284,30 +381,45 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
 
             {testFeedback && (
               <div
-                className={`p-2.5 rounded-xl text-[11px] font-bold flex flex-col gap-2 border ${
+                className={`p-3 rounded-xl text-[11px] font-bold flex flex-col gap-2.5 border ${
                   testFeedback.ok
                     ? 'bg-emerald-100/90 dark:bg-emerald-900/40 border-emerald-400 text-emerald-900 dark:text-emerald-200'
+                    : testFeedback.waiting
+                    ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-400/70 text-amber-950 dark:text-amber-200'
                     : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200'
                 }`}
               >
                 <div className="flex items-start gap-2">
                   {testFeedback.ok ? (
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : testFeedback.waiting ? (
+                    <Loader2 className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400 animate-spin" />
                   ) : (
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                   )}
                   <span>{testFeedback.msg}</span>
                 </div>
                 {testFeedback.botLink && (
-                  <a
-                    href={testFeedback.botLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black"
-                  >
-                    <span>افتح البوت واضغط Start الآن</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={testFeedback.botLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black shadow-sm"
+                    >
+                      <span>افتح البوت واضغط Start الآن</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={handleDetectAndTest}
+                      disabled={testing}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${testing ? 'animate-spin' : ''}`} />
+                      <span>ضغطت Start — تحقق الآن</span>
+                    </button>
+                  </div>
                 )}
               </div>
             )}

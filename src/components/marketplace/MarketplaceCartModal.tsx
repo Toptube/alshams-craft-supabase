@@ -124,19 +124,25 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [workshopOrderWa, setWorkshopOrderWa] = useState<{
     url: string;
+    phone?: string;
     brandName: string;
     autoSent: boolean;
   } | null>(null);
+  const [depositCodeInput, setDepositCodeInput] = useState('');
+  const [verifyingDeposit, setVerifyingDeposit] = useState(false);
+  const [depositVerifyError, setDepositVerifyError] = useState('');
+  const [depositVerifiedDone, setDepositVerifiedDone] = useState(false);
 
   useEffect(() => {
     const onCloudSynced = (e: Event) => {
       const detail = (e as CustomEvent)?.detail;
-      if (detail?.workshopWhatsappUrl) {
-        setWorkshopOrderWa({
-          url: String(detail.workshopWhatsappUrl),
-          brandName: String(detail.workshopBrandName || ''),
-          autoSent: Boolean(detail.whatsappAutoSent),
-        });
+      if (detail?.workshopWhatsappUrl || detail?.workshopPhone) {
+        setWorkshopOrderWa((prev) => ({
+          url: String(detail.workshopWhatsappUrl || prev?.url || ''),
+          phone: String(detail.workshopPhone || prev?.phone || ''),
+          brandName: String(detail.workshopBrandName || prev?.brandName || ''),
+          autoSent: Boolean(detail.whatsappAutoSent || detail.telegramAutoSent),
+        }));
       }
     };
     window.addEventListener('alshams_order_cloud_synced', onCloudSynced);
@@ -394,6 +400,23 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
     [builderConfig, primaryWorkshopId, isCentralPrivacy]
   );
 
+  // When direct artisan visibility is enabled (!isOrderClientHidden), ALWAYS show the Artisan's own phone/wallet, NEVER the platform's!
+  const resolvedArtisanPhone = String(workshopOrderWa?.phone || workshopWhatsappPhone || '').trim();
+  const useArtisanDirectPayment = !isOrderClientHidden && Boolean(resolvedArtisanPhone.replace(/\D+/g, ''));
+  const activePaymentPhone = useArtisanDirectPayment ? resolvedArtisanPhone : OFFICIAL_PAYMENT_PHONE;
+  const activePaymentRecipientName = useArtisanDirectPayment
+    ? `متجر ${workshopBrandName || workshopOrderWa?.brandName || 'الفنان'}`
+    : 'منظومة الشمساوية للدفع المعتمد';
+  const formatWaIntlDigits = (raw: string): string => {
+    const d = String(raw || '').replace(/\D+/g, '');
+    if (!d) return '';
+    if (d.startsWith('00')) return d.slice(2);
+    if (d.startsWith('20') && d.length >= 11) return d;
+    if (d.startsWith('01') && d.length === 11) return `2${d}`;
+    if (d.length === 10 && d.startsWith('1')) return `20${d}`;
+    return d.length >= 10 ? d : '';
+  };
+
   const deliveryEstimate = useMemo(() => {
     if (builderConfig.estimatedDelivery?.enabled === false) return null;
     return estimateDeliveryWindow(
@@ -545,10 +568,64 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
   };
 
   const handleCopyPaymentPhone = () => {
-    navigator.clipboard.writeText(OFFICIAL_PAYMENT_PHONE);
+    navigator.clipboard.writeText(activePaymentPhone);
     setCopiedNumber(true);
     playSuccessSound();
     setTimeout(() => setCopiedNumber(false), 2500);
+  };
+
+  const handleVerifyDepositCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!submittedOrder) return;
+    setDepositVerifyError('');
+    const cleanCode = depositCodeInput.replace(/\D+/g, '').trim();
+    if (cleanCode.length < 4) {
+      setDepositVerifyError('يرجى إدخال كود التأكيد المكون من 6 أرقام المستلم من صاحب المتجر.');
+      playAlertSound();
+      return;
+    }
+    setVerifyingDeposit(true);
+    try {
+      const res = await fetch('/api/marketplace/orders/verify-deposit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: submittedOrder.id,
+          orderNumber: submittedOrder.invoiceNumber,
+          code: cleanCode,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setDepositVerifyError(
+          data?.error || 'كود تأكيد العربون غير صحيح. تأكد من الكود المرسل لك من صاحب المتجر.'
+        );
+        playAlertSound();
+        return;
+      }
+
+      const verifiedPaid = Number(data.depositPaid ?? submittedOrder.requiredDepositAmount ?? submittedOrder.advancePaymentAmount ?? 0);
+      const verifiedRem = Number(data.remainingAmount ?? Math.max(0, (submittedOrder.finalTotal || 0) - verifiedPaid));
+      setSubmittedOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              paidAmount: verifiedPaid,
+              remainingAmount: verifiedRem,
+              advancePaymentConfirmed: true,
+              status: 'confirmed',
+              marketplaceStatus: 'in_production',
+            }
+          : prev
+      );
+      setDepositVerifiedDone(true);
+      playSuccessSound();
+    } catch {
+      setDepositVerifyError('تعذر التحقق من الكود حالياً، يرجى المحاولة مرة أخرى.');
+      playAlertSound();
+    } finally {
+      setVerifyingDeposit(false);
+    }
   };
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
@@ -640,14 +717,16 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
         shippingCost,
         finalTotal,
         totalAmount: finalTotal,
+        // STRICT ACCOUNTING: Never mark deposit as paid or deduct from remainingAmount before verified 6-digit code!
         advancePaymentAmount,
-        remainingAmount: remainingAtDelivery,
-        paidAmount: advancePaymentAmount,
+        requiredDepositAmount: advancePaymentAmount,
+        remainingAmount: finalTotal,
+        paidAmount: 0,
         paymentMethod,
         advancePaymentMethod: paymentMethod,
         advancePaymentTransactionId: transactionRef.trim() || undefined,
-        advancePaymentConfirmed: !!transactionRef.trim(),
-        status: 'pending',
+        advancePaymentConfirmed: false,
+        status: advancePaymentAmount > 0 ? 'pending_deposit' : 'pending',
         marketplaceStatus: 'pending_approval',
         targetDeliveryDate: targetDate,
         productionDaysRemaining: targetDays,
@@ -661,43 +740,37 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
         updatedAt: Date.now(),
       };
 
+      setDepositCodeInput('');
+      setDepositVerifyError('');
+      setDepositVerifiedDone(advancePaymentAmount <= 0);
       saveCentralMarketplaceOrder(newOrder);
 
-      // Build instant 1-click WhatsApp order link immediately (no waiting on cloud response)
-      const rawWsDigits = String(workshopWhatsappPhone || '').replace(/\D+/g, '');
-      const cleanWsIntl = rawWsDigits.startsWith('00')
-        ? rawWsDigits.slice(2)
-        : rawWsDigits.startsWith('20') && rawWsDigits.length >= 11
-        ? rawWsDigits
-        : rawWsDigits.startsWith('01') && rawWsDigits.length === 11
-        ? `2${rawWsDigits}`
-        : rawWsDigits.length === 10 && rawWsDigits.startsWith('1')
-        ? `20${rawWsDigits}`
-        : rawWsDigits.length >= 10
-        ? rawWsDigits
-        : '';
-
+      // Build instant 1-click WhatsApp link to send deposit receipt directly to Artisan (when !isOrderClientHidden)
+      const cleanWsIntl = formatWaIntlDigits(workshopWhatsappPhone);
       if (cleanWsIntl && !isOrderClientHidden) {
         const itemsText = (newOrder.items || [])
           .slice(0, 6)
           .map((it) => `• ${it.productName} ×${it.quantity} (${it.totalPrice} ج.م)`)
           .join('\n');
         const instantMsg = [
-          `🛍️ *طلب جديد من متجر ${workshopBrandName || 'منظومة الشمساوية'}*`,
-          `رقم الطلب: #${orderNum}`,
-          `العميل: ${clientName}`,
-          `الهاتف: ${clientPhone}`,
-          `المحافظة: ${governorate}`,
-          `العنوان: ${clientAddress}`,
-          `القطع:\n${itemsText}`,
-          `الإجمالي: ${Math.round(finalTotal).toLocaleString('en-US')} ج.م`,
-          advancePaymentAmount > 0 ? `دفعة الجدية: ${Math.round(advancePaymentAmount).toLocaleString('en-US')} ج.م` : '',
-          `المتبقي عند الاستلام: ${Math.round(remainingAtDelivery).toLocaleString('en-US')} ج.م`,
+          `السلام عليكم ☀️`,
+          `أرسلت طلباً جديداً من متجر ${workshopBrandName || 'الشمساوية'}`,
+          `🔢 رقم الطلب: #${orderNum}`,
+          `👤 العميل: ${clientName}`,
+          `📞 الهاتف: ${clientPhone}`,
+          `📍 المحافظة: ${governorate}`,
+          `🏠 العنوان: ${clientAddress}`,
+          `📦 القطع:\n${itemsText}`,
+          `💰 الإجمالي: ${Math.round(finalTotal).toLocaleString('en-US')} ج.م`,
+          advancePaymentAmount > 0
+            ? `💳 قيمة العربون المطلوب (33%): ${Math.round(advancePaymentAmount).toLocaleString('en-US')} ج.م — مرفق إيصال التحويل لاستلام كود تأكيد الطلب.`
+            : '',
         ]
           .filter(Boolean)
           .join('\n');
         setWorkshopOrderWa({
           url: `https://wa.me/${cleanWsIntl}?text=${encodeURIComponent(instantMsg)}`,
+          phone: workshopWhatsappPhone,
           brandName: workshopBrandName || '',
           autoSent: false,
         });
@@ -806,107 +879,231 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
           )}
         </div>
 
-        {/* If Order Submitted Successfully */}
+        {/* Post-Order Screen: 2 Distinct States (Awaiting Deposit Verification Code vs Confirmed) */}
         {submittedOrder ? (
-          <div className="p-6 rounded-3xl bg-gradient-to-b from-emerald-50 to-[#F2ECE1] dark:from-emerald-950/40 dark:to-[#060B18] border-2 border-emerald-400 dark:border-emerald-500/50 text-center space-y-4">
-            <div className="w-16 h-16 rounded-full bg-emerald-100 dark:bg-emerald-500/20 border-2 border-emerald-500 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto text-2xl shadow-xl">
-              ✓
-            </div>
-            <div className="space-y-1">
-              <span className="px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-400/40 text-xs font-mono font-bold">
-                رقم الطلبية: #{submittedOrder.invoiceNumber}
-              </span>
-              <h4 className="text-xl font-black text-[#0C1427] dark:text-[#F7F3EA] pt-1">
-                تم تسجيل طلبيتك بنجاح بضمان منظومة الشمساوية! ✨
-              </h4>
-              <p className="text-xs text-[#334155] dark:text-[#CBD5E1] max-w-lg mx-auto leading-relaxed">
-                شكراً لثقتك في فناني مصر.. فريق الجودة سيبدأ في فحص مواصفات طلبك وإرساله لخط التصنيع فور التحقق من دفعة الجدية.
-              </p>
-              {Number(submittedOrder.loyaltyPointsEarned) > 0 && (
-                <p className="text-xs font-black text-[#C2410C] dark:text-[#FBBF24] pt-1">
-                  🎁 تمت إضافة +{submittedOrder.loyaltyPointsEarned} نقطة ولاء إلى رصيد طلبك!
-                </p>
-              )}
-            </div>
+          (() => {
+            const reqDep = Number(submittedOrder.requiredDepositAmount ?? submittedOrder.advancePaymentAmount ?? 0);
+            const isVerified = Boolean(depositVerifiedDone || submittedOrder.advancePaymentConfirmed || reqDep <= 0);
+            const paidSoFar = isVerified ? Number(submittedOrder.paidAmount ?? reqDep) : 0;
+            const remainingNow = isVerified
+              ? Math.max(0, Number(submittedOrder.finalTotal || 0) - paidSoFar)
+              : Number(submittedOrder.finalTotal || 0);
+            const expectedRemAfterDeposit = Math.max(0, Number(submittedOrder.finalTotal || 0) - reqDep);
+            const directArtisan = !submittedOrder.isClientDataHiddenFromArtisan && Boolean(activePaymentPhone);
+            const waTargetDigits = directArtisan
+              ? formatWaIntlDigits(activePaymentPhone)
+              : formatWaIntlDigits(OFFICIAL_SUPPORT_PHONE);
+            const receiptWaHref =
+              workshopOrderWa?.url && directArtisan
+                ? workshopOrderWa.url
+                : `https://wa.me/${waTargetDigits}?text=${encodeURIComponent(
+                    [
+                      `السلام عليكم.. أرسلت طلباً برقم #${submittedOrder.invoiceNumber}`,
+                      `👤 العميل: ${submittedOrder.customerName} (${submittedOrder.customerPhone})`,
+                      `📍 المحافظة: ${submittedOrder.governorate || 'القاهرة'}`,
+                      `💰 الإجمالي: ${submittedOrder.finalTotal} ج.م`,
+                      reqDep > 0
+                        ? `💳 قيمة العربون المطلوب (33%): ${reqDep} ج.م — سأرسل لك إيصال التحويل الآن لاستلام كود تأكيد سداد العربون.`
+                        : `أرغب في تأكيد الطلب والمتابعة.`,
+                    ].join('\n')
+                  )}`;
 
-            {/* Financial Summary Box */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-[#F7F3EA] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs text-right">
-              <div>
-                <span className="text-[#334155] dark:text-[#CBD5E1] block text-[11px]">إجمالي الفاتورة:</span>
-                <span className="font-mono text-base font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                  {submittedOrder.finalTotal} ج.م
-                </span>
-              </div>
-              <div className="sm:border-r sm:border-[#D4CCBC] dark:sm:border-[#22355E] sm:pr-3">
-                <span className="text-[#C2410C] dark:text-amber-400 block text-[11px] font-bold">دفعة الجدية (33%):</span>
-                <span className="font-mono text-base font-black text-[#EA580C] dark:text-amber-300">
-                  {submittedOrder.advancePaymentAmount} ج.م
-                </span>
-              </div>
-              <div className="sm:border-r sm:border-[#D4CCBC] dark:sm:border-[#22355E] sm:pr-3">
-                <span className="text-emerald-700 dark:text-emerald-400 block text-[11px] font-bold">المتبقي عند الاستلام:</span>
-                <span className="font-mono text-base font-black text-emerald-700 dark:text-emerald-300">
-                  {submittedOrder.remainingAmount} ج.م
-                </span>
-              </div>
-            </div>
+            return (
+              <div
+                className={`p-5 sm:p-6 rounded-3xl border-2 text-center space-y-4 ${
+                  isVerified
+                    ? 'bg-gradient-to-b from-emerald-50 to-[#F2ECE1] dark:from-emerald-950/40 dark:to-[#060B18] border-emerald-500'
+                    : 'bg-gradient-to-b from-amber-50 to-[#F2ECE1] dark:from-amber-950/35 dark:to-[#060B18] border-amber-500'
+                }`}
+              >
+                <div
+                  className={`w-16 h-16 rounded-full border-2 flex items-center justify-center mx-auto text-2xl shadow-xl ${
+                    isVerified
+                      ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-500 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-100 dark:bg-amber-500/20 border-amber-500 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  {isVerified ? '✓' : '⏳'}
+                </div>
 
-            {/* Direct Workshop WhatsApp Alert + Support Contact */}
-            <div className="p-3.5 rounded-2xl bg-[#E9E2D4] dark:bg-amber-500/10 border border-[#D4CCBC] dark:border-amber-500/30 text-xs text-[#0C1427] dark:text-[#CBD5E1] space-y-2.5">
-              {workshopOrderWa?.url && !submittedOrder.isClientDataHiddenFromArtisan && (
-                <div className="pb-2.5 border-b border-[#D4CCBC] dark:border-amber-500/20 space-y-2">
-                  {workshopOrderWa.autoSent ? (
-                    <p className="text-[11px] font-black text-emerald-800 dark:text-emerald-300">
-                      ✓ تم إرسال إشعار الأوردر تلقائياً إلى واتساب {workshopOrderWa.brandName || 'صاحب المتجر'} — ويمكنك أيضاً التواصل مباشرة بضغطة واحدة:
-                    </p>
-                  ) : (
-                    <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-                      تم إرسال إشعار فوري لصاحب المتجر{workshopOrderWa.brandName ? ` (${workshopOrderWa.brandName})` : ''} — اضغط الزر التالي لإرسال تفاصيل طلبك مباشرة على واتساب المتجر:
+                <div className="space-y-1">
+                  <span
+                    className={`px-3 py-1 rounded-full border text-xs font-mono font-bold ${
+                      isVerified
+                        ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-400/40'
+                        : 'bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border-amber-400/60'
+                    }`}
+                  >
+                    رقم الطلبية: #{submittedOrder.invoiceNumber}
+                  </span>
+                  <h4 className="text-lg sm:text-xl font-black text-[#0C1427] dark:text-[#F7F3EA] pt-1">
+                    {isVerified
+                      ? 'تم تأكيد سداد العربون واعتماد طلبك نهائياً! ✅✨'
+                      : 'تم تسجيل الطلب — بانتظار تحويل العربون وإدخال كود التأكيد ⏳'}
+                  </h4>
+                  <p className="text-xs text-[#334155] dark:text-[#CBD5E1] max-w-lg mx-auto leading-relaxed">
+                    {isVerified
+                      ? 'تم خصم العربون من الفاتورة بنجاح وبدأ المتجر الآن في تجهيز طلبك بأعلى جودة.'
+                      : 'تم إرسال تفاصيل طلبك لصاحب المتجر الآن. لحماية حقك وحق الفنان، لا يُخصم العربون ولا يبدأ التجهيز إلا بعد تحويل العربون واستلام كود التأكيد (6 أرقام) وإدخاله بالأسفل.'}
+                  </p>
+                  {Number(submittedOrder.loyaltyPointsEarned) > 0 && (
+                    <p className="text-xs font-black text-[#C2410C] dark:text-[#FBBF24] pt-1">
+                      🎁 نقاط الولاء عند إتمام الطلب: +{submittedOrder.loyaltyPointsEarned} نقطة
                     </p>
                   )}
-                  <a
-                    href={workshopOrderWa.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md transition w-full sm:w-auto"
-                  >
-                    <span>إرسال تفاصيل الأوردر فوراً لواتساب المتجر 📲</span>
-                  </a>
                 </div>
-              )}
-              <div className="flex items-center justify-center gap-2 text-[#C2410C] dark:text-amber-300 font-bold">
-                <Phone className="w-4 h-4" />
-                <span>واتساب خدمة العملاء والمتابعة: {OFFICIAL_SUPPORT_PHONE}</span>
-              </div>
-              <p className="text-[11px] text-[#334155] dark:text-[#CBD5E1]">
-                يمكنك إرسال تفاصيل الطلب أو صورة إيصال التحويل عبر الواتساب لتأكيد بدء التنفيذ الفوري.
-              </p>
-              <a
-                href={`https://wa.me/20${OFFICIAL_SUPPORT_PHONE}?text=${encodeURIComponent(
-                  [
-                    `السلام عليكم.. تم تسجيل طلبية رقم #${submittedOrder.invoiceNumber} في منظومة الشمساوية`,
-                    `العميل: ${submittedOrder.customerName} (${submittedOrder.customerPhone})`,
-                    `المحافظة: ${submittedOrder.governorate || 'القاهرة'}`,
-                    `الإجمالي: ${submittedOrder.finalTotal} ج.م (دفعة الجدية: ${submittedOrder.advancePaymentAmount} ج.م)`,
-                    `أرغب في تأكيد الطلب والمتابعة.`,
-                  ].join('\n')
-                )}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0C1427] hover:bg-[#1A2B54] text-white font-black text-xs shadow-md transition"
-              >
-                <span>إرسال تفاصيل الطلب لواتساب خدمة العملاء 📲</span>
-              </a>
-            </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] text-white font-black text-xs cursor-pointer"
-            >
-              متابعة تصفح السوق 🛍️
-            </button>
-          </div>
+                {/* Accurate Financial Summary Box */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-[#F7F3EA] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs text-right">
+                  <div>
+                    <span className="text-[#334155] dark:text-[#CBD5E1] block text-[11px]">إجمالي الفاتورة:</span>
+                    <span className="font-mono text-base font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                      {submittedOrder.finalTotal} ج.م
+                    </span>
+                  </div>
+                  <div className="sm:border-r sm:border-[#D4CCBC] dark:sm:border-[#22355E] sm:pr-3">
+                    <span className="text-[#C2410C] dark:text-amber-400 block text-[11px] font-bold">
+                      العربون المطلوب (33%):
+                    </span>
+                    <span className="font-mono text-base font-black text-[#EA580C] dark:text-amber-300">
+                      {reqDep} ج.م
+                    </span>
+                    <span
+                      className={`block text-[10px] font-black mt-0.5 ${
+                        isVerified ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
+                      }`}
+                    >
+                      {isVerified ? '✓ تم التأكيد والسداد' : '❌ لم يُسدد بعد'}
+                    </span>
+                  </div>
+                  <div className="sm:border-r sm:border-[#D4CCBC] dark:sm:border-[#22355E] sm:pr-3">
+                    <span className="text-emerald-700 dark:text-emerald-400 block text-[11px] font-bold">
+                      {isVerified ? 'المتبقي عند الاستلام:' : 'المتبقي حالياً:'}
+                    </span>
+                    <span className="font-mono text-base font-black text-emerald-700 dark:text-emerald-300">
+                      {remainingNow} ج.م
+                    </span>
+                    {!isVerified && reqDep > 0 && (
+                      <span className="block text-[10px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                        سيصبح {expectedRemAfterDeposit} ج.م بعد تأكيد العربون
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Phase 1: Artisan Wallet / WhatsApp + 6-Digit Verification Code Input */}
+                {!isVerified && reqDep > 0 && (
+                  <div className="p-4 rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-2 border-amber-400/70 dark:border-amber-500/45 text-right space-y-3.5">
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-black text-[#9A3412] dark:text-amber-300">
+                        الخطوة 1: حوّل العربون ({reqDep} ج.م) وأرسل الإيصال على واتساب {activePaymentRecipientName}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
+                        <div className="flex items-center gap-2">
+                          <Phone className="w-4 h-4 text-[#EA580C]" />
+                          <span className="text-xs font-bold text-[#0C1427] dark:text-[#CBD5E1]">
+                            {useArtisanDirectPayment ? 'رقم محفظة / واتساب المتجر:' : 'رقم التحويل المعتمد:'}
+                          </span>
+                          <span className="font-mono text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA]" dir="ltr">
+                            {activePaymentPhone}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCopyPaymentPhone}
+                          className="px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{copiedNumber ? 'تم النسخ ✓' : 'نسخ الرقم'}</span>
+                        </button>
+                      </div>
+                      <a
+                        href={receiptWaHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md transition"
+                      >
+                        <span>
+                          إرسال إيصال العربون لواتساب {useArtisanDirectPayment ? (workshopBrandName || 'المتجر') : 'خدمة العملاء'} واستلام كود التأكيد 📲
+                        </span>
+                      </a>
+                    </div>
+
+                    <form onSubmit={handleVerifyDepositCode} className="pt-3 border-t border-[#D4CCBC] dark:border-[#22355E] space-y-2.5">
+                      <label className="block text-xs font-black text-[#0C1427] dark:text-amber-200">
+                        الخطوة 2: أدخل كود تأكيد سداد العربون (6 أرقام) الذي أرسله لك {useArtisanDirectPayment ? 'صاحب المتجر' : 'فريق المتابعة'}:
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          dir="ltr"
+                          maxLength={6}
+                          value={depositCodeInput}
+                          onChange={(e) => {
+                            setDepositCodeInput(e.target.value.replace(/\D+/g, '').slice(0, 6));
+                            if (depositVerifyError) setDepositVerifyError('');
+                          }}
+                          placeholder="مثال: 482915"
+                          className="flex-1 h-11 px-4 rounded-xl bg-white dark:bg-[#132040] border-2 border-amber-400 dark:border-amber-500/60 text-center font-mono text-lg font-black tracking-[0.25em] text-[#0C1427] dark:text-[#F7F3EA] outline-none focus:border-emerald-600"
+                        />
+                        <button
+                          type="submit"
+                          disabled={verifyingDeposit || depositCodeInput.length < 4}
+                          className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-md"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>{verifyingDeposit ? 'جاري التحقق...' : 'تأكيد الكود واعتماد الطلب نهائياً'}</span>
+                        </button>
+                      </div>
+                      {depositVerifyError && (
+                        <p className="text-[11px] font-black text-rose-700 dark:text-rose-400">
+                          {depositVerifyError}
+                        </p>
+                      )}
+                      <p className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8]">
+                        ⚠️ تنبيه: إذا أغلقت هذه النافذة قبل إدخال كود التأكيد، سيظل الطلب في حالة «بانتظار العربون (غير مسدد)» ويمكن لصاحب المتجر أيضاً تأكيده مباشرة فور استلام التحويل.
+                      </p>
+                    </form>
+                  </div>
+                )}
+
+                {/* Direct Contact Footer (Artisan when direct, Platform Support ONLY when client data is hidden) */}
+                {isVerified && (
+                  <div className="p-3.5 rounded-2xl bg-[#E9E2D4] dark:bg-emerald-950/30 border border-[#D4CCBC] dark:border-emerald-500/30 text-xs text-[#0C1427] dark:text-[#CBD5E1] space-y-2">
+                    <div className="flex items-center justify-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold">
+                      <Phone className="w-4 h-4" />
+                      <span>
+                        {useArtisanDirectPayment
+                          ? `واتساب المتجر للمتابعة: ${activePaymentPhone}`
+                          : `واتساب خدمة العملاء والمتابعة: ${OFFICIAL_SUPPORT_PHONE}`}
+                      </span>
+                    </div>
+                    <a
+                      href={receiptWaHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md transition"
+                    >
+                      <span>
+                        {useArtisanDirectPayment
+                          ? `مراسلة متجر ${workshopBrandName || 'الفنان'} على واتساب 📲`
+                          : 'متابعة الطلب مع خدمة العملاء على واتساب 📲'}
+                      </span>
+                    </a>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] text-white font-black text-xs cursor-pointer"
+                >
+                  {isVerified ? 'متابعة تصفح المتجر 🛍️' : 'إغلاق (والاحتفاظ بالطلب بانتظار العربون)'}
+                </button>
+              </div>
+            );
+          })()
         ) : cartItems.length === 0 ? (
           <div className="p-12 text-center rounded-3xl bg-[#F2ECE1] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] space-y-3">
             <ShoppingBag className="w-12 h-12 mx-auto text-[#EA580C]/70" />
@@ -1205,13 +1402,17 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
                 </button>
               </div>
 
-              {/* Official Transfer Box */}
+              {/* Transfer Box: Shows Artisan's own phone when direct visibility is ON, or Platform escrow phone ONLY when client data is hidden */}
               <div className="p-3.5 rounded-xl bg-[#E9E2D4] dark:bg-amber-500/10 border border-[#D4CCBC] dark:border-amber-400/40 space-y-2">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-[#9A3412] dark:text-amber-300">رقم الشركة الرسمي للتحويل:</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-[#9A3412] dark:text-amber-300">
+                      {useArtisanDirectPayment
+                        ? `رقم تحويل العربون لـ ${activePaymentRecipientName}:`
+                        : 'رقم الشركة الرسمي للتحويل:'}
+                    </span>
                     <span className="font-mono text-base font-black text-[#0C1427] dark:text-[#F7F3EA] bg-[#F7F3EA] dark:bg-[#060B18] px-2.5 py-1 rounded-lg border border-[#D4CCBC] dark:border-amber-500/40" dir="ltr">
-                      {OFFICIAL_PAYMENT_PHONE}
+                      {activePaymentPhone}
                     </span>
                   </div>
                   <button
@@ -1223,13 +1424,13 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
                     <span>{copiedNumber ? 'تم النسخ بنجاح ✓' : 'نسخ الرقم'}</span>
                   </button>
                 </div>
-                <p className="text-[11px] text-[#334155] dark:text-[#CBD5E1]">
-                  مستلم التحويل الرسمي: <strong>منظومة الشمساوية للدفع المعتمد</strong> (إنستاباي وفودافون كاش).
+                <p className="text-[11px] text-[#334155] dark:text-[#CBD5E1] leading-relaxed">
+                  مستلم العربون: <strong>{activePaymentRecipientName}</strong> — بعد تسجيل الطلب ستظهر لك خطوة إرسال الإيصال وإدخال <strong>كود تأكيد سداد العربون (6 أرقام)</strong> لخصمه رسمياً من الحساب واعتماد الطلب.
                 </p>
 
                 <div>
                   <label className="block text-[#0C1427] dark:text-[#CBD5E1] text-[11px] font-bold mb-1">
-                    رقم العملية أو اسم المحول (اختياري لتأكيد التحويل فوراً):
+                    ملاحظة أو رقم المحفظة المحوَّل منها (اختياري):
                   </label>
                   <input
                     type="text"
@@ -1455,8 +1656,8 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
                 <CheckCircle2 className="w-5 h-5" />
                 <span>
                   {isSubmitting
-                    ? 'جاري تأكيد طلبيتك وحفظها...'
-                    : `تأكيد الطلبية ودفع الجدية (${advancePaymentAmount} ج.م) ✨`}
+                    ? 'جاري إرسال طلبك للمتجر...'
+                    : `إرسال الطلب الآن وتأكيد العربون (${advancePaymentAmount} ج.م) ✨`}
                 </span>
               </button>
             </div>

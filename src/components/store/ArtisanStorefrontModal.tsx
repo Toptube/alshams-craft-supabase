@@ -666,6 +666,55 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
     }
   };
 
+  // Order Lifecycle 1.5: Confirm Receipt of 33% Deposit directly from Store Orders
+  const handleConfirmOrderDeposit = async (order: InvoiceRecord) => {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (profile.email) headers['x-user-email'] = profile.email;
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (data?.session?.access_token) headers['Authorization'] = `Bearer ${data.session.access_token}`;
+      } catch {}
+
+      const res = await fetch('/api/marketplace/orders/verify-deposit', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          orderId: order.id,
+          orderNumber: order.invoiceNumber,
+          confirmByArtisan: true,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        showNotice(json?.error || 'تعذر تأكيد استلام العربون حالياً');
+        playAlertSound();
+        return;
+      }
+
+      const verifiedPaid = Number(json.depositPaid ?? order.requiredDepositAmount ?? order.advancePaymentAmount ?? 0);
+      const verifiedRem = Number(json.remainingAmount ?? Math.max(0, (order.finalTotal || 0) - verifiedPaid));
+      const updated: InvoiceRecord = {
+        ...order,
+        paidAmount: verifiedPaid,
+        remainingAmount: verifiedRem,
+        advancePaymentConfirmed: true,
+        status: 'confirmed',
+        marketplaceStatus: 'in_production',
+        updatedAt: Date.now(),
+      };
+      await tenantStorage.recordSalesOrder(updated);
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      playSuccessSound();
+      showNotice(
+        `✅ تم تأكيد استلام العربون (${verifiedPaid} ${profile.currencySymbol || 'ج.م'}) للطلب #${updated.invoiceNumber} — المتبقي: ${verifiedRem} ${profile.currencySymbol || 'ج.م'}`
+      );
+    } catch {
+      showNotice('تعذر تأكيد العربون حالياً، يرجى المحاولة مرة أخرى');
+      playAlertSound();
+    }
+  };
+
   // Order Lifecycle 2: Mark Packed ("تم التجهيز والتغليف")
   const handleMarkPacked = async (order: InvoiceRecord) => {
     try {
@@ -2184,6 +2233,16 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
                             </span>
                           )}
 
+                          {st === 'pending_deposit' && (
+                            <span className="px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-400/50 text-xs font-black">
+                              ⏳ بانتظار تأكيد العربون
+                            </span>
+                          )}
+                          {st === 'confirmed' && (
+                            <span className="px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs font-black">
+                              ✅ تم تأكيد العربون
+                            </span>
+                          )}
                           {st === 'pending' && (
                             <span className="px-2.5 py-1 rounded-full bg-sky-100 dark:bg-sky-500/20 text-sky-800 dark:text-sky-300 text-xs font-black">
                               تم الاستلام 🆕
@@ -2217,6 +2276,71 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
                         </div>
                       </div>
 
+                      {/* Pending Deposit Verification Strip (Artisan Code + 1-Click WhatsApp + 1-Click Confirm) */}
+                      {(() => {
+                        const reqDep = Number(order.requiredDepositAmount ?? order.advancePaymentAmount ?? 0);
+                        const isAwaitingDeposit =
+                          !order.advancePaymentConfirmed &&
+                          (order.paidAmount || 0) <= 0 &&
+                          reqDep > 0 &&
+                          st !== 'cancelled' &&
+                          st !== 'completed' &&
+                          st !== 'delivered';
+                        if (!isAwaitingDeposit) return null;
+                        const depCode = order.depositVerificationCode || '';
+                        const remAfter = Math.max(0, (order.finalTotal || 0) - reqDep);
+                        const cleanPhone = String(order.customerPhone || '').replace(/\D+/g, '');
+                        const intlPhone = cleanPhone.startsWith('01') && cleanPhone.length === 11
+                          ? `2${cleanPhone}`
+                          : cleanPhone;
+                        const sendCodeMsg = [
+                          `أهلاً بحضرتك أ/ ${order.customerName || 'عميلنا العزيز'} 🌸`,
+                          `تم استلام العربون (${reqDep} ${profile.currencySymbol || 'ج.م'}) لطلبك رقم #${order.invoiceNumber} من ${profile.brandName || profile.artistName || 'متجرنا'} بنجاح ✅`,
+                          depCode ? `\n🔑 كود تأكيد سداد العربون الخاص بك هو: *${depCode}*\n` : '',
+                          `برجاء إدخال هذا الكود في صفحة المتجر لتأكيد الطلب نهائياً وبدء التجهيز.`,
+                          `💵 المتبقي عند الاستلام: ${remAfter} ${profile.currencySymbol || 'ج.م'}`,
+                        ]
+                          .filter(Boolean)
+                          .join('\n');
+                        return (
+                          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-400/70 dark:border-amber-500/45 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                            <div className="space-y-0.5 text-right">
+                              <p className="font-black text-amber-950 dark:text-amber-200">
+                                ⏳ العربون المطلوب ({reqDep} {profile.currencySymbol || 'ج.م'}) لم يُسدد بعد!
+                              </p>
+                              {depCode && (
+                                <p className="text-[11px] font-bold text-amber-900 dark:text-amber-300">
+                                  🔑 كود تأكيد العربون لإرساله للعميل بعد الاستلام:{' '}
+                                  <span className="font-mono font-black px-2 py-0.5 rounded bg-amber-200/80 dark:bg-amber-500/30 text-[#0C1427] dark:text-white tracking-wider">
+                                    {depCode}
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {!clientHidden && intlPhone.length >= 10 && depCode && (
+                                <a
+                                  href={`https://wa.me/${intlPhone}?text=${encodeURIComponent(sendCodeMsg)}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] inline-flex items-center gap-1 shadow-sm"
+                                >
+                                  <span>📲 إرسال الكود للعميل واتساب</span>
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmOrderDeposit(order)}
+                                className="px-3 py-1.5 rounded-lg bg-[#0C1427] hover:bg-[#1E293B] text-[#FBBF24] font-black text-[11px] inline-flex items-center gap-1 cursor-pointer shadow-sm"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>تأكيد استلام العربون وخصمه</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       {/* Items & Financials */}
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                         <div className="p-2.5 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
@@ -2243,7 +2367,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
 
                       {/* 5-Step Lifecycle Action Controls */}
                       <div className="pt-2 flex flex-wrap items-center justify-end gap-2 text-xs">
-                        {st === 'pending' && (
+                        {(st === 'pending' || st === 'pending_deposit' || st === 'confirmed') && (
                           <button
                             type="button"
                             onClick={() => {

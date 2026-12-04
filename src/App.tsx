@@ -2000,18 +2000,93 @@ export const App: React.FC = () => {
     loadAdminInboxUnreadCount,
   ]);
 
-  // Isolated & deferred Supabase Realtime subscription for incoming store orders (never blocks boot or churns on callback updates)
+  // Isolated & deferred Supabase Realtime + Reliable 15s Active-Tab Cloud Poll for incoming store orders
   useEffect(() => {
     const activeWorkshopId = profile?.workshopId || profile?.id || '';
     const isAdminListening = Boolean(profile && isUserAdmin(profile) && !switchedWorkshopContext);
     if (!activeWorkshopId && !isAdminListening) return;
 
     let cancelled = false;
-    const seenRealtimeOrders = new Set<string>();
+    const seenOrders = new Set<string>();
+    let baselineSeeded = false;
     let realtimeOrdersChannel: ReturnType<typeof supabase.channel> | null = null;
+    let pollIntervalId: number | null = null;
+
+    const triggerIncomingOrderAlert = (row: any) => {
+      const id = String(row?.id || '').trim();
+      if (!id || seenOrders.has(id)) return;
+      seenOrders.add(id);
+
+      const orderNum = String(row.invoiceNumber || row.order_number || id.slice(0, 8).toUpperCase());
+      const customer = String(row.customerName || row.customer_name || 'عميل جديد');
+      const total = Number(row.finalTotal ?? row.total_amount ?? 0);
+
+      // Save to Dexie notifications so the top Bell icon badge & list update immediately
+      const targetTenant = String(row.workshopId || row.workshop_id || activeWorkshopId || 'central');
+      tenantStorage
+        .putNotification({
+          id: `order_notif_${id}`,
+          tenantId: targetTenant,
+          title: `🛍️ طلب جديد برقم #${orderNum}!`,
+          message: `وصل طلب جديد من ${customer} بقيمة ${Math.round(total).toLocaleString('ar-EG')} ج.م — افتح متجرك للمراجعة وتأكيد العربون.`,
+          type: 'order',
+          isRead: false,
+          createdAt: Date.now(),
+        })
+        .then(() => {
+          loadSearchCacheAndNotifications();
+        })
+        .catch(() => {});
+
+      notifyNewOrder(orderNum, customer, total).catch(() => {});
+      window.dispatchEvent(new CustomEvent('alshams_new_order_received', { detail: row }));
+    };
+
+    const pollCloudOrders = async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        const headers: Record<string, string> = {};
+        if (profile?.email) headers['x-user-email'] = profile.email;
+        const { data: sessData } = await supabase.auth.getSession().catch(() => ({ data: null }));
+        if (sessData?.session?.access_token) {
+          headers['Authorization'] = `Bearer ${sessData.session.access_token}`;
+        }
+        const queryUrl = isAdminListening
+          ? '/api/workshop/orders'
+          : `/api/workshop/orders?workshopId=${encodeURIComponent(activeWorkshopId)}`;
+        const res = await fetch(queryUrl, { headers });
+        if (!res.ok) return;
+        const json: any = await res.json().catch(() => null);
+        const list: any[] = Array.isArray(json?.orders) ? json.orders : [];
+        if (!baselineSeeded) {
+          list.forEach((o) => {
+            if (o?.id) seenOrders.add(String(o.id));
+          });
+          baselineSeeded = true;
+          return;
+        }
+        // Alert on any brand-new order that arrived since baseline
+        const freshOrders = list.filter((o) => o?.id && !seenOrders.has(String(o.id)));
+        freshOrders.forEach((o) => triggerIncomingOrderAlert(o));
+      } catch {}
+    };
+
+    const handleVisiblePoll = () => {
+      if (document.visibilityState === 'visible') {
+        pollCloudOrders();
+      }
+    };
 
     const timer = window.setTimeout(() => {
       if (cancelled) return;
+      // 1) Baseline + 15-second reliable cloud poll
+      pollCloudOrders();
+      pollIntervalId = window.setInterval(pollCloudOrders, 15000);
+      document.addEventListener('visibilitychange', handleVisiblePoll);
+
+      // 2) Instant Supabase Realtime WebSocket push
       try {
         const channelName = isAdminListening
           ? `alshams-orders-admin-${Date.now()}`
@@ -2034,15 +2109,9 @@ export const App: React.FC = () => {
           .channel(channelName)
           .on('postgres_changes', filterConfig, (payload: any) => {
             const row = payload?.new;
-            if (!row?.id || seenRealtimeOrders.has(String(row.id))) return;
-            seenRealtimeOrders.add(String(row.id));
-
-            const orderNum = String(row.order_number || String(row.id).slice(0, 8).toUpperCase());
-            const customer = String(row.customer_name || 'عميل جديد');
-            const total = Number(row.total_amount ?? 0);
-
-            notifyNewOrder(orderNum, customer, total).catch(() => {});
-            window.dispatchEvent(new CustomEvent('alshams_new_order_received', { detail: row }));
+            if (row?.id) {
+              triggerIncomingOrderAlert(row);
+            }
           })
           .subscribe();
       } catch (rtErr) {
@@ -2053,11 +2122,13 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      if (pollIntervalId !== null) window.clearInterval(pollIntervalId);
+      document.removeEventListener('visibilitychange', handleVisiblePoll);
       if (realtimeOrdersChannel) {
         supabase.removeChannel(realtimeOrdersChannel).catch(() => {});
       }
     };
-  }, [profile?.workshopId, profile?.id, profile?.role, switchedWorkshopContext]);
+  }, [profile?.workshopId, profile?.id, profile?.email, profile?.role, switchedWorkshopContext, loadSearchCacheAndNotifications]);
 
   // Listen to open permissions modal event & auto-bind Web Push right after native install
   useEffect(() => {

@@ -8714,6 +8714,30 @@ app.post('/api/store/config', requireAuth, async (req: AuthenticatedRequest, res
     configs[targetWid] = { ...storeConfig, updatedAt: nowIso };
     savePersistentStoreConfigs(configs);
 
+    // Also sync store_config (including Telegram Bot credentials & real store logo) to Supabase workshops
+    try {
+      const patchObj: Record<string, any> = {
+        store_config: configs[targetWid],
+        updated_at: nowIso,
+      };
+      const candidateLogo = String(
+        storeConfig?.logoArUrl ||
+          storeConfig?.logoUrl ||
+          storeConfig?.brandLogoUrl ||
+          storeConfig?.logoEnUrl ||
+          ''
+      ).trim();
+      const isGeneric =
+        !candidateLogo ||
+        candidateLogo.toLowerCase().includes('alshams_falcon_emblem') ||
+        candidateLogo.toLowerCase().includes('/og-image.');
+      if (!isGeneric) {
+        if (candidateLogo.startsWith('data:image/')) patchObj.logo_data = candidateLogo;
+        else if (/^https?:\/\//i.test(candidateLogo) || candidateLogo.startsWith('/')) patchObj.logo_url = candidateLogo;
+      }
+      await supabaseAdminClient.from('workshops').update(patchObj).eq('id', targetWid);
+    } catch {}
+
     // Sync artisan story into member_profiles if provided (ignore generic default placeholder)
     const DEFAULT_PLACEHOLDER_STORY =
       'نصنع كل قطعة يدوياً بخامات مختارة بعناية ولمسات فنية فريدة تعكس روح الحرفة المصرية الأصيلة.';

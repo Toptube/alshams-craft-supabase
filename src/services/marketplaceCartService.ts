@@ -457,6 +457,12 @@ export function saveCentralMarketplaceOrder(order: InvoiceRecord): void {
     }
 
     // 5. Cloud Sync via server /api/marketplace/orders (with Supabase & offline queue fallback)
+    const isVerifiedDeposit = Boolean(normalizedOrder.advancePaymentConfirmed && Number(normalizedOrder.paidAmount || 0) > 0);
+    const reqDep = Math.max(
+      0,
+      Math.round(Number(normalizedOrder.requiredDepositAmount ?? normalizedOrder.advancePaymentAmount ?? 0))
+    );
+    const totalAmt = Math.max(0, Number(normalizedOrder.finalTotal || normalizedOrder.totalAmount || 0));
     const cloudPayload = {
       id: normalizedOrder.id,
       order_number: normalizedOrder.invoiceNumber || `SHAMS-${Date.now().toString().slice(-5)}`,
@@ -468,14 +474,17 @@ export function saveCentralMarketplaceOrder(order: InvoiceRecord): void {
       items: normalizedOrder.items || [],
       subtotal: normalizedOrder.subtotal || 0,
       shipping_fee: normalizedOrder.shipping || normalizedOrder.shippingCost || 0,
-      total_amount: normalizedOrder.finalTotal || normalizedOrder.totalAmount || 0,
-      deposit_paid: normalizedOrder.advancePaymentAmount || normalizedOrder.paidAmount || 0,
-      remaining_amount: normalizedOrder.remainingAmount || 0,
+      total_amount: totalAmt,
+      required_deposit: reqDep,
+      deposit_paid: isVerifiedDeposit ? Number(normalizedOrder.paidAmount || 0) : 0,
+      remaining_amount: isVerifiedDeposit
+        ? Math.max(0, totalAmt - Number(normalizedOrder.paidAmount || 0))
+        : totalAmt,
       payment_method: normalizedOrder.paymentMethod || 'vodafone_cash',
-      status: 'pending',
+      status: reqDep > 0 && !isVerifiedDeposit ? 'pending_deposit' : (normalizedOrder.status || 'pending'),
       marketplaceStatus: normalizedOrder.marketplaceStatus || 'pending_approval',
-      advancePaymentConfirmed: Boolean(normalizedOrder.advancePaymentConfirmed),
-      isClientDataHiddenFromArtisan: normalizedOrder.isClientDataHiddenFromArtisan !== false,
+      advancePaymentConfirmed: isVerifiedDeposit,
+      isClientDataHiddenFromArtisan: normalizedOrder.isClientDataHiddenFromArtisan === true,
       orderSource: resolvedSource,
       notes: [
         normalizedOrder.notes,
@@ -500,11 +509,16 @@ export function saveCentralMarketplaceOrder(order: InvoiceRecord): void {
               window.dispatchEvent(
                 new CustomEvent('alshams_order_cloud_synced', {
                   detail: {
-                    orderId: normalizedOrder.id,
-                    orderNumber: normalizedOrder.invoiceNumber,
+                    orderId: data.id || normalizedOrder.id,
+                    orderNumber: data.order_number || normalizedOrder.invoiceNumber,
                     workshopWhatsappUrl: data.workshopWhatsappUrl || '',
+                    workshopPhone: data.workshopPhone || '',
                     workshopBrandName: data.workshopBrandName || '',
                     whatsappAutoSent: Boolean(data.whatsappAutoSent),
+                    telegramAutoSent: Boolean(data.telegramAutoSent),
+                    requiredDeposit: Number(data.requiredDeposit ?? reqDep),
+                    depositVerified: Boolean(data.depositVerified),
+                    remainingAmount: Number(data.remainingAmount ?? totalAmt),
                     push: data.push || null,
                   },
                 })
@@ -537,7 +551,7 @@ export function saveCentralMarketplaceOrder(order: InvoiceRecord): void {
               triggerCloudPushForWorkshop({
                 workshopId,
                 title: `🛍️ أوردر جديد (#${cloudPayload.order_number})!`,
-                body: `العميل ${cloudPayload.customer_name} أكد طلباً بقيمة ${Math.round(cloudPayload.total_amount).toLocaleString('en-US')} ج.م — افتح المتجر الآن.`,
+                body: `العميل ${cloudPayload.customer_name} أرسل طلباً بقيمة ${Math.round(cloudPayload.total_amount).toLocaleString('en-US')} ج.م — افتح المتجر الآن.`,
                 url: '/#orders',
                 kind: 'order',
                 tag: `order-${cloudPayload.order_number}`,
@@ -572,9 +586,19 @@ export function mergeCloudOrdersIntoLocal(cloudOrders: any[]): InvoiceRecord[] {
     let confirmed = row.advancePaymentConfirmed;
     let mpStatus = row.marketplaceStatus;
     let orderSource = row.orderSource || row.order_source;
+    let reqDep = row.requiredDepositAmount;
+    let depCode = row.depositVerificationCode;
     if (metaMatch) {
-      if (hidden === undefined) hidden = !metaMatch[1].includes('hidden=0');
-      if (confirmed === undefined) confirmed = metaMatch[1].includes('confirmed=1');
+      if (hidden === undefined) hidden = metaMatch[1].includes('hidden=1');
+      if (confirmed === undefined) confirmed = metaMatch[1].includes('depVerified=1') || metaMatch[1].includes('confirmed=1');
+      if (reqDep === undefined) {
+        const mDep = metaMatch[1].match(/depReq=(\d+)/);
+        if (mDep) reqDep = Number(mDep[1]);
+      }
+      if (!depCode) {
+        const mCode = metaMatch[1].match(/depCode=(\d{4,8})/);
+        if (mCode) depCode = mCode[1];
+      }
       if (!mpStatus) {
         const mSt = metaMatch[1].match(/mpStatus=([^;\]]+)/);
         if (mSt) mpStatus = mSt[1];
@@ -590,6 +614,21 @@ export function mergeCloudOrdersIntoLocal(cloudOrders: any[]): InvoiceRecord[] {
       ...row,
       orderSource: orderSource || prev.orderSource,
     });
+    const isDepConfirmed =
+      confirmed !== undefined
+        ? Boolean(confirmed)
+        : Number(row.deposit_paid ?? 0) > 0 || Boolean(prev.advancePaymentConfirmed);
+    const totalAmt = Number(row.finalTotal ?? row.total_amount ?? prev.finalTotal ?? 0);
+    const paidAmt = isDepConfirmed
+      ? Number(row.paidAmount ?? row.deposit_paid ?? prev.paidAmount ?? 0)
+      : 0;
+    const requiredDepositAmt = Number(
+      reqDep ?? row.advancePaymentAmount ?? prev.requiredDepositAmount ?? prev.advancePaymentAmount ?? 0
+    );
+    const remainingAmt = isDepConfirmed
+      ? Number(row.remainingAmount ?? row.remaining_amount ?? Math.max(0, totalAmt - paidAmt))
+      : totalAmt;
+
     map.set(row.id, {
       ...prev,
       id: row.id,
@@ -604,15 +643,18 @@ export function mergeCloudOrdersIntoLocal(cloudOrders: any[]): InvoiceRecord[] {
       subtotal: Number(row.subtotal ?? prev.subtotal ?? 0),
       shipping: Number(row.shipping_fee ?? row.shippingCost ?? prev.shipping ?? 0),
       shippingCost: Number(row.shippingCost ?? row.shipping_fee ?? prev.shippingCost ?? 0),
-      finalTotal: Number(row.finalTotal ?? row.total_amount ?? prev.finalTotal ?? 0),
-      totalAmount: Number(row.totalAmount ?? row.total_amount ?? row.finalTotal ?? prev.totalAmount ?? 0),
-      advancePaymentAmount: Number(row.advancePaymentAmount ?? row.deposit_paid ?? prev.advancePaymentAmount ?? 0),
-      remainingAmount: Number(row.remainingAmount ?? row.remaining_amount ?? prev.remainingAmount ?? 0),
+      finalTotal: totalAmt,
+      totalAmount: totalAmt,
+      paidAmount: paidAmt,
+      advancePaymentAmount: requiredDepositAmt,
+      requiredDepositAmount: requiredDepositAmt,
+      depositVerificationCode: depCode || prev.depositVerificationCode,
+      remainingAmount: remainingAmt,
       paymentMethod: row.paymentMethod || row.payment_method || prev.paymentMethod || 'instapay',
       status: row.status || prev.status || 'pending',
       marketplaceStatus: mpStatus || prev.marketplaceStatus || 'pending_approval',
-      advancePaymentConfirmed: confirmed !== undefined ? Boolean(confirmed) : Boolean(prev.advancePaymentConfirmed),
-      isClientDataHiddenFromArtisan: hidden !== undefined ? Boolean(hidden) : (prev.isClientDataHiddenFromArtisan !== false),
+      advancePaymentConfirmed: isDepConfirmed,
+      isClientDataHiddenFromArtisan: hidden !== undefined ? Boolean(hidden) : Boolean(prev.isClientDataHiddenFromArtisan),
       orderSource: resolvedSource,
       notes: cleanNotes || undefined,
       targetDeliveryDate: row.targetDeliveryDate || prev.targetDeliveryDate,

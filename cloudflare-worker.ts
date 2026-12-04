@@ -1600,31 +1600,137 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       decodedSlug = decodeURIComponent(rawSlug);
     } catch {}
     const kind = (url.searchParams.get('kind') || '').toLowerCase();
+
+    const isGenericLogoUrl = (u: string): boolean => {
+      const s = String(u || '').trim().toLowerCase();
+      if (!s) return true;
+      return (
+        s.includes('alshams_falcon_emblem') ||
+        s.includes('/og-image.') ||
+        s.includes('/pwa-') ||
+        s.includes('favicon')
+      );
+    };
+
+    const isSafeRemoteImageUrl = (u: string): boolean => {
+      try {
+        const parsed = new URL(u);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+        const host = parsed.hostname.toLowerCase();
+        if (
+          host === 'localhost' ||
+          host === '0.0.0.0' ||
+          host === '::1' ||
+          host.endsWith('.local') ||
+          host.endsWith('.internal') ||
+          /^127\./.test(host) ||
+          /^10\./.test(host) ||
+          /^192\.168\./.test(host) ||
+          /^169\.254\./.test(host) ||
+          /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+        ) {
+          return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const pickFirstRealImage = (candidates: unknown[]): string => {
+      for (const c of candidates) {
+        const str = String(c || '').trim();
+        if (!str || isGenericLogoUrl(str)) continue;
+        if (str.startsWith('data:image/') || /^https?:\/\//i.test(str) || (str.startsWith('/') && !str.startsWith('//'))) {
+          return str;
+        }
+      }
+      return '';
+    };
+
     try {
       let rawImg = '';
       if (kind === 'supplier') {
         const sup = await findEdgeSupplierBySlug(env, decodedSlug);
-        rawImg = String(sup?.logo_url || '').trim();
+        const supSc = sup?.store_config && typeof sup.store_config === 'object' ? sup.store_config : {};
+        rawImg = pickFirstRealImage([
+          supSc?.logoArUrl,
+          supSc?.logoUrl,
+          supSc?.brandLogoUrl,
+          supSc?.logoEnUrl,
+          sup?.logo_data,
+          sup?.logo_url,
+        ]);
+        if (!rawImg && sup?.id) {
+          try {
+            const mp = await buildEdgeResolvedMemberProfile(env, String(sup.id), null);
+            rawImg = pickFirstRealImage([mp?.brandLogo, mp?.personalAvatar]);
+          } catch {}
+        }
+        if (!rawImg) {
+          rawImg = pickFirstRealImage([supSc?.heroImageUrl, supSc?.bannerImageUrl]);
+        }
       } else {
         const ws = await findEdgeWorkshopBySlug(env, decodedSlug);
-        rawImg = String(ws?.logo_data || ws?.logo_url || '').trim();
+        const wsSc = ws?.store_config && typeof ws.store_config === 'object' ? ws.store_config : {};
+        rawImg = pickFirstRealImage([
+          wsSc?.logoArUrl,
+          wsSc?.logoUrl,
+          wsSc?.brandLogoUrl,
+          wsSc?.logoEnUrl,
+          ws?.logo_data,
+          ws?.logo_url,
+        ]);
+
+        // Check unified member profile (brandLogo / personalAvatar) before falling back to product photos
+        if (!rawImg && (ws?.id || decodedSlug)) {
+          try {
+            const mp = await buildEdgeResolvedMemberProfile(env, String(ws?.id || decodedSlug), null);
+            rawImg = pickFirstRealImage([mp?.brandLogo, mp?.personalAvatar]);
+          } catch {}
+        }
+
+        // Check store hero / banner image
+        if (!rawImg) {
+          rawImg = pickFirstRealImage([wsSc?.heroImageUrl, wsSc?.bannerImageUrl]);
+        }
+
+        // Check workshop's first product photo in public_marketplace_products or marketplace_products
         if (!rawImg && ws?.id) {
-          // Fall back to the workshop's first approved product image before generic platform emblem
           const pRes = await supabaseRestFetch(
             env,
-            `public_marketplace_products?select=image_url&workshop_id=eq.${encodeURIComponent(String(ws.id))}&limit=1`
+            `public_marketplace_products?select=image_url&workshop_id=eq.${encodeURIComponent(String(ws.id))}&limit=5`
           );
           if (pRes && pRes.ok) {
             const pRows: any = await pRes.json().catch(() => []);
-            const firstImg = String(Array.isArray(pRows) ? pRows[0]?.image_url || '' : '').trim();
-            if (firstImg && !firstImg.includes('alshams_falcon_emblem')) {
-              rawImg = firstImg;
+            if (Array.isArray(pRows)) {
+              rawImg = pickFirstRealImage(pRows.map((r: any) => r?.image_url));
             }
           }
         }
+        if (!rawImg && ws?.id) {
+          const mpRes = await supabaseRestFetch(
+            env,
+            `marketplace_products?select=image_url&workshop_id=eq.${encodeURIComponent(String(ws.id))}&limit=5`
+          );
+          if (mpRes && mpRes.ok) {
+            const mpRows: any = await mpRes.json().catch(() => []);
+            if (Array.isArray(mpRows)) {
+              rawImg = pickFirstRealImage(mpRows.map((r: any) => r?.image_url));
+            }
+          }
+        }
+
+        // Supplier fallback if slug belongs to a supplier
         if (!rawImg) {
           const sup = await findEdgeSupplierBySlug(env, decodedSlug);
-          rawImg = String(sup?.logo_url || '').trim();
+          const supSc = sup?.store_config && typeof sup.store_config === 'object' ? sup.store_config : {};
+          rawImg = pickFirstRealImage([
+            supSc?.logoArUrl,
+            supSc?.logoUrl,
+            sup?.logo_data,
+            sup?.logo_url,
+          ]);
         }
       }
 
@@ -1632,14 +1738,38 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
         const binaryRes = decodeDataImageUriToResponse(rawImg);
         if (binaryRes) return binaryRes;
       }
-      if (/^https?:\/\//i.test(rawImg)) {
+      if (/^https?:\/\//i.test(rawImg) && isSafeRemoteImageUrl(rawImg)) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 5500);
+          const upstream = await fetch(rawImg, {
+            method: method === 'HEAD' ? 'HEAD' : 'GET',
+            redirect: 'follow',
+            signal: ctrl.signal,
+            headers: { Accept: 'image/*,*/*;q=0.8' },
+          });
+          clearTimeout(t);
+          const ct = upstream.headers.get('content-type') || '';
+          if (upstream.ok && ct.toLowerCase().startsWith('image/')) {
+            return new Response(method === 'HEAD' ? null : upstream.body, {
+              status: 200,
+              headers: {
+                'Content-Type': ct,
+                'Cache-Control': 'public, max-age=1800, s-maxage=1800',
+                'X-Content-Type-Options': 'nosniff',
+              },
+            });
+          }
+        } catch {}
         return Response.redirect(rawImg, 302);
       }
       if (rawImg.startsWith('/') && !rawImg.startsWith('//')) {
+        const assetRes = await env.ASSETS.fetch(new Request(`${url.origin}${rawImg}`, { method }));
+        if (assetRes.ok) return assetRes;
         return Response.redirect(`${url.origin}${rawImg}`, 302);
       }
     } catch {}
-    return Response.redirect(`${url.origin}/og-image.jpg`, 302);
+    return env.ASSETS.fetch(new Request(`${url.origin}/og-image.jpg`, { method }));
   }
 
   // 5c-member. Binary OG Image Endpoint for Member Personal Profiles (/api/og-image/member/:slug)
@@ -1936,17 +2066,79 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     return jsonResponse({ ok: true, ...result });
   }
 
-  // 5C. Marketplace Order Submission + Instant Background Push to Store Owner & Super Admin
+  // 5C. Marketplace Order Submission + Verified Deposit Code + Instant Background Push & Telegram Bot Alert
   if (path === '/api/marketplace/orders' && method === 'POST') {
     const body: any = await request.json().catch(() => ({}));
-    const workshopId = String(body?.workshop_id || body?.workshopId || '').trim();
+    const rawWorkshopId = String(body?.workshop_id || body?.workshopId || '').trim();
     const customerName = String(body?.customer_name || body?.customerName || 'عميل جديد').trim().slice(0, 120);
     const orderNumber = String(body?.order_number || `SHAMS-${Date.now().toString().slice(-5)}`).trim().slice(0, 60);
-    const totalAmount = Number(body?.total_amount ?? body?.totalAmount ?? 0);
+    const totalAmount = Math.max(0, Number(body?.total_amount ?? body?.totalAmount ?? 0));
 
-    if (!workshopId) {
+    if (!rawWorkshopId) {
       return jsonResponse({ ok: false, error: 'معرف المتجر/الورشة مطلوب' }, 400);
     }
+
+    // Resolve workshop robustly by id, store_slug, or owner_uid so Telegram & workshop_id NEVER miss
+    let wsRow: any = null;
+    try {
+      wsRow =
+        (await querySingleSupabaseRow(env, 'workshops', 'id', rawWorkshopId, false)) ||
+        (await querySingleSupabaseRow(env, 'workshops', 'store_slug', rawWorkshopId, true)) ||
+        (await querySingleSupabaseRow(env, 'workshops', 'owner_uid', rawWorkshopId, false));
+    } catch {}
+    const workshopId = String(wsRow?.id || rawWorkshopId).trim();
+
+    let wsEmail = '';
+    let wsBrand = '';
+    let wsPhone = '';
+    let wsCallMeBotKey = '';
+    let wsTgToken = '';
+    let wsTgChatId = '';
+    if (wsRow) {
+      wsEmail = String(wsRow.email || '').trim().toLowerCase();
+      wsBrand = String(wsRow.brand_name || wsRow.artist_name || '').trim();
+      const sc = wsRow.store_config && typeof wsRow.store_config === 'object' ? wsRow.store_config : {};
+      wsPhone = String(
+        sc?.socialLinks?.whatsapp ||
+          sc?.socialLinks?.phone ||
+          wsRow.phone_number ||
+          wsRow.phone ||
+          ''
+      ).trim();
+      wsCallMeBotKey = String(sc?.whatsappAlertApiKey || '').trim();
+      wsTgToken = String(sc?.telegramBotToken || '').trim();
+      wsTgChatId = String(sc?.telegramChatId || '').trim();
+    }
+
+    const hideClient = body?.isClientDataHiddenFromArtisan === true;
+    const orderSource =
+      body?.orderSource === 'direct_store' || body?.order_source === 'direct_store'
+        ? 'direct_store'
+        : body?.orderSource === 'manual' || body?.order_source === 'manual'
+        ? 'manual'
+        : 'marketplace';
+
+    // Strict verified-deposit rule: NEVER mark deposit as paid before artisan/code verification!
+    const rawReqDeposit = Number(
+      body?.required_deposit ?? body?.requiredDepositAmount ?? body?.advancePaymentAmount ?? 0
+    );
+    const requiredDeposit = Math.max(0, Math.min(totalAmount, Math.round(rawReqDeposit)));
+    const depositVerified = false;
+    const depositPaid = 0;
+    const remainingAmount = totalAmount;
+
+    // Cryptographically random 6-digit deposit confirmation code (sent ONLY to Artisan & Super Admin)
+    let depositCode = '';
+    if (requiredDeposit > 0) {
+      const rand = new Uint32Array(1);
+      crypto.getRandomValues(rand);
+      depositCode = String(100000 + (rand[0] % 900000));
+    }
+
+    const mpStatus = String(body?.marketplaceStatus || 'pending_approval').trim().slice(0, 40);
+    const strippedNotes = String(body?.notes || '').replace(/\[META:[^\]]+\]/g, '').trim().slice(0, 520);
+    const metaTag = `[META:hidden=${hideClient ? 1 : 0};confirmed=0;depReq=${requiredDeposit};depCode=${depositCode};depVerified=0;mpStatus=${mpStatus};source=${orderSource}]`;
+    const finalNotes = strippedNotes ? `${strippedNotes} ${metaTag}` : metaTag;
 
     const dbPayload = {
       id: body?.id || crypto.randomUUID(),
@@ -1960,11 +2152,11 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       subtotal: Number(body?.subtotal ?? totalAmount),
       shipping_fee: Number(body?.shipping_fee ?? 0),
       total_amount: totalAmount,
-      deposit_paid: Number(body?.deposit_paid ?? 0),
-      remaining_amount: Number(body?.remaining_amount ?? totalAmount),
+      deposit_paid: depositPaid,
+      remaining_amount: remainingAmount,
       payment_method: String(body?.payment_method || 'vodafone_cash').trim().slice(0, 60),
-      status: String(body?.status || 'pending').trim().slice(0, 40),
-      notes: String(body?.notes || '').trim().slice(0, 800),
+      status: requiredDeposit > 0 ? 'pending_deposit' : String(body?.status || 'pending').trim().slice(0, 40),
+      notes: finalNotes,
       created_at: body?.created_at || new Date().toISOString(),
       updated_at: body?.updated_at || new Date().toISOString(),
     };
@@ -1976,32 +2168,6 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     });
 
     const dbSaved = Boolean(insertRes && (insertRes.ok || insertRes.status === 409));
-
-    // Resolve workshop email + brand + store WhatsApp phone + official free Telegram Bot credentials
-    let wsEmail = '';
-    let wsBrand = '';
-    let wsPhone = '';
-    let wsCallMeBotKey = '';
-    let wsTgToken = '';
-    let wsTgChatId = '';
-    try {
-      const wsRow = await querySingleSupabaseRow(env, 'workshops', 'id', workshopId, false);
-      if (wsRow) {
-        wsEmail = String(wsRow.email || '').trim().toLowerCase();
-        wsBrand = String(wsRow.brand_name || '').trim();
-        const sc = wsRow.store_config && typeof wsRow.store_config === 'object' ? wsRow.store_config : {};
-        wsPhone = String(
-          sc?.socialLinks?.whatsapp ||
-            sc?.socialLinks?.phone ||
-            wsRow.phone_number ||
-            wsRow.phone ||
-            ''
-        ).trim();
-        wsCallMeBotKey = String(sc?.whatsappAlertApiKey || '').trim();
-        wsTgToken = String(sc?.telegramBotToken || '').trim();
-        wsTgChatId = String(sc?.telegramChatId || '').trim();
-      }
-    } catch {}
 
     const rawItems: any[] = Array.isArray(dbPayload.items) ? dbPayload.items : [];
     const itemsDetailed = rawItems.length > 0
@@ -2046,19 +2212,21 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
 
     const cleanIntlPhone = formatEgyptWhatsappPhone(wsPhone);
     const cleanCustomerPhone = formatEgyptWhatsappPhone(dbPayload.customer_phone);
-    const hideClient = Boolean(body?.isClientDataHiddenFromArtisan);
-    const cleanOrderNotes = String(dbPayload.notes || '').replace(/\[META:[^\]]+\]/g, '').trim();
     const paymentLabelMap: Record<string, string> = {
-      vodafone_cash: 'فودافون كاش',
+      vodafone_cash: 'فودافون كاش / محفظة',
       instapay: 'إنستاباي',
-      cash_on_delivery: 'الدفع عند الاستلام',
-      cod: 'الدفع عند الاستلام',
+      cash_on_delivery: 'كاش عند الاستلام',
+      cash: 'كاش عند الاستلام',
+      cod: 'كاش عند الاستلام',
       bank_transfer: 'تحويل بنكي',
     };
     const paymentLabel = paymentLabelMap[dbPayload.payment_method] || dbPayload.payment_method || 'تحويل إلكتروني';
 
-    const waText = [
-      `🛍️ فاتورة طلب جديد — ${wsBrand || 'منظومة الشمساوية'}`,
+    const remainingAfterDeposit = Math.max(0, totalAmount - requiredDeposit);
+
+    // Artisan Telegram/Notification invoice text (includes 6-digit Deposit Verification Code!)
+    const artisanOrderAlertText = [
+      `🛍️ طلب جديد — ${wsBrand || 'منظومة الشمساوية'}`,
       `━━━━━━━━━━━━━━━━━━`,
       `🔢 رقم الطلب: #${orderNumber}`,
       !hideClient ? `👤 العميل: ${customerName}` : '',
@@ -2071,39 +2239,82 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       dbPayload.subtotal > 0 ? `🧾 المجموع الفرعي: ${Math.round(dbPayload.subtotal).toLocaleString('en-US')} ج.م` : '',
       dbPayload.shipping_fee > 0 ? `🚚 الشحن: ${Math.round(dbPayload.shipping_fee).toLocaleString('en-US')} ج.م` : '',
       `💰 الإجمالي النهائي: ${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
-      dbPayload.deposit_paid > 0 ? `✅ دفعة الجدية: ${Math.round(dbPayload.deposit_paid).toLocaleString('en-US')} ج.م` : '',
-      `💵 المتبقي عند الاستلام: ${Math.round(dbPayload.remaining_amount).toLocaleString('en-US')} ج.م`,
+      requiredDeposit > 0
+        ? `⏳ العربون المطلوب (33%): ${Math.round(requiredDeposit).toLocaleString('en-US')} ج.م (لم يُسدد بعد ❌)`
+        : '',
+      requiredDeposit > 0
+        ? `💵 المتبقي حالياً: ${Math.round(totalAmount).toLocaleString('en-US')} ج.م (سيصبح ${Math.round(remainingAfterDeposit).toLocaleString('en-US')} ج.م فور تأكيد العربون)`
+        : `💵 المتبقي عند الاستلام: ${Math.round(remainingAmount).toLocaleString('en-US')} ج.م`,
       `💳 طريقة الدفع: ${paymentLabel}`,
-      cleanOrderNotes ? `📝 ملاحظات: ${cleanOrderNotes}` : '',
+      strippedNotes ? `📝 ملاحظات: ${strippedNotes}` : '',
+      depositCode
+        ? [
+            `━━━━━━━━━━━━━━━━━━`,
+            `🔑 كود تأكيد سداد العربون: ${depositCode}`,
+            `📌 أعطينا للعميل رقمك لتحويل العربون — فور استلام العربون اضغط الزر بالأسفل لإرسال هذا الكود للعميل على واتساب لتأكيد الطلب نهائياً.`,
+          ].join('\n')
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    // Customer -> Artisan WhatsApp text (for sending transfer screenshot to Artisan — NEVER includes depositCode!)
+    const customerToArtisanWaText = [
+      `السلام عليكم ☀️`,
+      `أرسلت طلباً جديداً من متجر ${wsBrand || 'الشمساوية'} برقم #${orderNumber}`,
+      `👤 الاسم: ${customerName}`,
+      `📦 الأصناف:\n${itemsCompactForWa}`,
+      `💰 الإجمالي: ${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
+      requiredDeposit > 0
+        ? `💳 قيمة العربون المطلوب (33%): ${Math.round(requiredDeposit).toLocaleString('en-US')} ج.م — سأرسل لك إيصال التحويل الآن لاستلام كود تأكيد الطلب.`
+        : '',
     ]
       .filter(Boolean)
       .join('\n');
 
     const workshopWhatsappUrl =
       !hideClient && cleanIntlPhone
-        ? `https://wa.me/${cleanIntlPhone}?text=${encodeURIComponent(waText)}`
+        ? `https://wa.me/${cleanIntlPhone}?text=${encodeURIComponent(customerToArtisanWaText)}`
         : '';
 
-    const customerConfirmMessage = buildInstantOrderConfirmWhatsappText({
-      customerName,
-      orderNumber,
-      storeName: wsBrand || 'منظومة الشمساوية',
-      itemsSummary: itemsCompactForWa,
-      totalLabel: `${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
-    });
+    // Artisan -> Customer 1-click WhatsApp confirmation message (with 6-digit Deposit Code when required!)
+    const artisanToCustomerWaMessage = depositCode
+      ? [
+          `أهلاً بحضرتك أ/ ${customerName} 🌸`,
+          `تم استلام العربون (${Math.round(requiredDeposit).toLocaleString('en-US')} ج.م) لطلبك رقم #${orderNumber} من ${wsBrand || 'متجرنا'} بنجاح ✅`,
+          ``,
+          `🔑 كود تأكيد سداد العربون الخاص بك هو: *${depositCode}*`,
+          ``,
+          `برجاء إدخال هذا الكود في صفحة المتجر لتأكيد الطلب نهائياً وبدء التجهيز فوراً.`,
+          `💵 المتبقي عند الاستلام: ${Math.round(remainingAfterDeposit).toLocaleString('en-US')} ج.م`,
+          `شكراً لثقتك بنا ☀️`,
+        ].join('\n')
+      : buildInstantOrderConfirmWhatsappText({
+          customerName,
+          orderNumber,
+          storeName: wsBrand || 'منظومة الشمساوية',
+          itemsSummary: itemsCompactForWa,
+          totalLabel: `${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
+        });
 
     const customerReplyWaUrl =
       !hideClient && cleanCustomerPhone
-        ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(customerConfirmMessage)}`
+        ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(artisanToCustomerWaMessage)}`
         : '';
+
+    const tgBtnLabel = depositCode
+      ? '📲 إرسال كود تأكيد العربون للعميل على واتساب'
+      : '✅ تأكيد الطلب ومراسلة العميل على واتساب';
 
     // Fire instant high-urgency encrypted background Web Push to store owner (workshopId + email) + Super Admin
     const pushResult = await sendWebPushToTargets(
       env,
       { workshopId, email: wsEmail || undefined, isSuperAdmin: true },
       {
-        title: `طلب جديد رقم #${orderNumber} — الشمساوية`,
-        body: `طلب من ${customerName} بقيمة ${Math.round(totalAmount).toLocaleString('en-US')} ج.م. افتح لوحة الطلبات للمراجعة.`,
+        title: `🛍️ طلب جديد رقم #${orderNumber} — ${wsBrand || 'الشمساوية'}`,
+        body: depositCode
+          ? `طلب من ${customerName} بقيمة ${Math.round(totalAmount).toLocaleString('en-US')} ج.م (بانتظار عربون ${Math.round(requiredDeposit)} ج.م — كود التأكيد: ${depositCode}).`
+          : `طلب من ${customerName} بقيمة ${Math.round(totalAmount).toLocaleString('en-US')} ج.م. افتح لوحة الطلبات للمراجعة.`,
         icon: '/pwa-192x192.png',
         badge: '/pwa-192x192.png',
         url: '/#orders',
@@ -2112,15 +2323,15 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       }
     ).catch(() => ({ sent: 0, failed: 0, matched: 0 }));
 
-    // Instant official free Telegram Bot alert to Workshop Owner (product photos + full cart invoice + 1-tap WhatsApp confirmation reply!)
+    // Instant official free Telegram Bot alert to Workshop Owner (product photos + full cart invoice + 6-digit Deposit Code + 1-tap WhatsApp reply!)
     let telegramAutoSent = false;
     if (wsTgToken && wsTgChatId) {
       const tgRes = await sendTelegramOrderAlert(
         wsTgToken,
         wsTgChatId,
-        waText,
+        artisanOrderAlertText,
         customerReplyWaUrl,
-        '✅ تأكيد الطلب ومراسلة العميل على واتساب',
+        tgBtnLabel,
         itemPhotos
       ).catch(() => ({ ok: false }));
       telegramAutoSent = Boolean(tgRes.ok);
@@ -2131,7 +2342,7 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     if (!whatsappAutoSent && cleanIntlPhone) {
       whatsappAutoSent = await dispatchOptionalBackgroundWhatsappAlert(env, {
         toPhone: cleanIntlPhone,
-        text: waText,
+        text: artisanOrderAlertText,
         orderNumber,
         workshopId,
         brandName: wsBrand,
@@ -2140,7 +2351,7 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       }).catch(() => false);
     }
 
-    // Also fire automatic free Telegram alert to Platform Admin if configured in Admin Marketplace Builder or Env
+    // Also fire automatic free Telegram alert to Platform Admin if configured
     let adminWhatsappAutoSent = false;
     try {
       const adminTarget = await resolveAdminAlertTarget(env);
@@ -2153,20 +2364,15 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
         `📍 المحافظة: ${dbPayload.governorate}${dbPayload.customer_address ? ` — ${dbPayload.customer_address}` : ''}`,
         `📦 الأصناف:\n${itemsDetailed}`,
         `💰 الإجمالي: ${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
+        requiredDeposit > 0
+          ? `⏳ العربون المطلوب: ${Math.round(requiredDeposit).toLocaleString('en-US')} ج.م (بانتظار التأكيد — كود: ${depositCode})`
+          : '',
       ]
         .filter(Boolean)
         .join('\n');
 
       const adminCustomerWa = cleanCustomerPhone
-        ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(
-            buildInstantOrderConfirmWhatsappText({
-              customerName,
-              orderNumber,
-              storeName: 'منظومة الشمساوية',
-              itemsSummary: itemsCompactForWa,
-              totalLabel: `${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
-            })
-          )}`
+        ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(artisanToCustomerWaMessage)}`
         : '';
 
       if (adminTarget.tgToken && adminTarget.tgChatId && adminTarget.tgChatId !== wsTgChatId) {
@@ -2175,7 +2381,7 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
           adminTarget.tgChatId,
           adminAlertText,
           adminCustomerWa,
-          '✅ تأكيد الطلب للعميل على واتساب',
+          depositCode ? '📲 إرسال كود العربون للعميل على واتساب' : '✅ تأكيد الطلب للعميل على واتساب',
           itemPhotos
         );
         adminWhatsappAutoSent = admTg.ok;
@@ -2196,12 +2402,170 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       ok: true,
       id: dbPayload.id,
       order_number: orderNumber,
+      workshopId,
       push: pushResult,
       workshopWhatsappUrl,
+      workshopPhone: !hideClient ? wsPhone : '',
       workshopBrandName: wsBrand,
+      requiredDeposit,
+      depositVerified,
+      remainingAmount,
       whatsappAutoSent,
       telegramAutoSent,
       adminWhatsappAutoSent,
+    });
+  }
+
+  // 5C-verify. Verified Deposit Confirmation Endpoint (Customer 6-digit Code OR Authenticated Artisan 1-click Confirm)
+  if (path === '/api/marketplace/orders/verify-deposit' && method === 'POST') {
+    const body: any = await request.json().catch(() => null);
+    const orderId = String(body?.orderId || body?.id || '').trim();
+    const orderNumber = String(body?.orderNumber || body?.order_number || '').trim();
+    const submittedCode = String(body?.code || body?.depositCode || '').replace(/\D+/g, '').trim();
+    const confirmByArtisan = Boolean(body?.confirmByArtisan);
+
+    if (!orderId && !orderNumber) {
+      return jsonResponse({ ok: false, error: 'رقم الطلب مطلوب للتأكيد' }, 400);
+    }
+
+    let orderRow: any = null;
+    if (orderId) {
+      orderRow = await querySingleSupabaseRow(env, 'marketplace_orders', 'id', orderId, false);
+    }
+    if (!orderRow && orderNumber) {
+      orderRow = await querySingleSupabaseRow(env, 'marketplace_orders', 'order_number', orderNumber, false);
+    }
+    if (!orderRow) {
+      return jsonResponse({ ok: false, error: 'لم يتم العثور على هذا الطلب.' }, 404);
+    }
+
+    const rawNotes = String(orderRow.notes || '');
+    const metaMatch = rawNotes.match(/\[META:([^\]]+)\]/);
+    const metaStr = metaMatch ? metaMatch[1] : '';
+    const storedCodeMatch = metaStr.match(/depCode=(\d{4,8})/);
+    const storedCode = storedCodeMatch ? storedCodeMatch[1] : '';
+    const depReqMatch = metaStr.match(/depReq=(\d+)/);
+    const totalAmount = Math.max(0, Number(orderRow.total_amount ?? 0));
+    const requiredDeposit = depReqMatch
+      ? Math.max(0, Math.min(totalAmount, Number(depReqMatch[1])))
+      : Math.round(totalAmount * 0.33);
+    const alreadyVerified = metaStr.includes('depVerified=1') || Number(orderRow.deposit_paid || 0) > 0;
+
+    if (alreadyVerified) {
+      const paid = Math.max(requiredDeposit, Number(orderRow.deposit_paid || 0));
+      const rem = Math.max(0, totalAmount - paid);
+      return jsonResponse({
+        ok: true,
+        alreadyVerified: true,
+        orderId: orderRow.id,
+        orderNumber: orderRow.order_number,
+        depositPaid: paid,
+        remainingAmount: rem,
+        status: orderRow.status || 'confirmed',
+      });
+    }
+
+    if (confirmByArtisan) {
+      const caller = await verifySupabaseUser(request, env);
+      if (!caller) {
+        return jsonResponse({ ok: false, error: 'يجب تسجيل الدخول لتأكيد استلام العربون' }, 401);
+      }
+      const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
+      const callerWid = await resolveCallerWorkshopId(env, caller);
+      const orderWid = String(orderRow.workshop_id || '').trim();
+      if (!isSuper && orderWid !== callerWid && orderWid !== caller.id) {
+        return jsonResponse({ ok: false, error: 'صلاحيات غير كافية لتأكيد عربون هذا الطلب' }, 403);
+      }
+    } else {
+      if (!submittedCode || submittedCode.length < 4) {
+        return jsonResponse({ ok: false, error: 'يرجى إدخال كود تأكيد العربون (6 أرقام) المستلم من المتجر.' }, 400);
+      }
+      if (!storedCode || submittedCode !== storedCode) {
+        return jsonResponse(
+          { ok: false, error: 'كود تأكيد العربون غير صحيح. تأكد من الكود المرسل لك من صاحب المتجر وحاول مجدداً.' },
+          400
+        );
+      }
+    }
+
+    const verifiedDeposit = requiredDeposit > 0 ? requiredDeposit : Math.round(totalAmount * 0.33);
+    const newRemaining = Math.max(0, totalAmount - verifiedDeposit);
+
+    let nextNotes = rawNotes;
+    if (metaMatch) {
+      let updatedMeta = metaStr
+        .replace(/confirmed=[01]/g, 'confirmed=1')
+        .replace(/depVerified=[01]/g, 'depVerified=1')
+        .replace(/mpStatus=[^;\]]+/g, 'mpStatus=in_production');
+      if (!updatedMeta.includes('confirmed=')) updatedMeta += ';confirmed=1';
+      if (!updatedMeta.includes('depVerified=')) updatedMeta += ';depVerified=1';
+      nextNotes = rawNotes.replace(/\[META:[^\]]+\]/, `[META:${updatedMeta}]`);
+    } else {
+      nextNotes = `${rawNotes} [META:confirmed=1;depReq=${verifiedDeposit};depVerified=1;mpStatus=in_production]`.trim();
+    }
+
+    const patchRes = await supabaseRestFetch(
+      env,
+      `marketplace_orders?id=eq.${encodeURIComponent(String(orderRow.id))}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          deposit_paid: verifiedDeposit,
+          remaining_amount: newRemaining,
+          status: 'confirmed',
+          notes: nextNotes,
+          updated_at: new Date().toISOString(),
+        }),
+      }
+    );
+
+    if (!patchRes || !patchRes.ok) {
+      return jsonResponse({ ok: false, error: 'تعذر تحديث حالة تأكيد العربون حالياً.' }, 502);
+    }
+
+    // Notify Artisan via Telegram Bot + Web Push that deposit is officially verified!
+    try {
+      const wsRow = await querySingleSupabaseRow(env, 'workshops', 'id', String(orderRow.workshop_id || ''), false);
+      const sc = wsRow?.store_config && typeof wsRow.store_config === 'object' ? wsRow.store_config : {};
+      const wsTgToken = String(sc?.telegramBotToken || '').trim();
+      const wsTgChatId = String(sc?.telegramChatId || '').trim();
+      const wsEmail = String(wsRow?.email || '').trim().toLowerCase();
+      const confirmNotice = [
+        `✅ تم تأكيد سداد العربون واعتماد الطلب نهائياً!`,
+        `━━━━━━━━━━━━━━━━━━`,
+        `🔢 رقم الطلب: #${orderRow.order_number}`,
+        `👤 العميل: ${orderRow.customer_name || 'عميل'}`,
+        `💚 العربون المؤكد: ${Math.round(verifiedDeposit).toLocaleString('en-US')} ج.م`,
+        `💵 المتبقي عند الاستلام: ${Math.round(newRemaining).toLocaleString('en-US')} ج.م`,
+        `🔨 يمكنك الآن بدء تجهيز الطلب بثقة كاملة!`,
+      ].join('\n');
+
+      if (wsTgToken && wsTgChatId) {
+        await sendTelegramOrderAlert(wsTgToken, wsTgChatId, confirmNotice).catch(() => {});
+      }
+      await sendWebPushToTargets(
+        env,
+        { workshopId: String(orderRow.workshop_id || ''), email: wsEmail || undefined, isSuperAdmin: true },
+        {
+          title: `✅ تم تأكيد عربون الطلب #${orderRow.order_number}`,
+          body: `تم خصم العربون (${Math.round(verifiedDeposit)} ج.م) — المتبقي عند الاستلام: ${Math.round(newRemaining)} ج.م.`,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          url: '/#orders',
+          tag: `order-deposit-${orderRow.order_number}`,
+          kind: 'order',
+        }
+      ).catch(() => {});
+    } catch {}
+
+    return jsonResponse({
+      ok: true,
+      orderId: orderRow.id,
+      orderNumber: orderRow.order_number,
+      depositPaid: verifiedDeposit,
+      remainingAmount: newRemaining,
+      status: 'confirmed',
     });
   }
 
@@ -2859,6 +3223,21 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
 
   if (path === '/api/store/layout' && method === 'POST') {
     return handleEdgeSaveStoreLayout(request, env);
+  }
+
+  if (path === '/api/store/config' && method === 'POST') {
+    return handleEdgeSaveStoreConfig(request, env);
+  }
+
+  if (path === '/api/workshop/orders' && method === 'GET') {
+    return handleEdgeGetWorkshopOrders(request, url, env);
+  }
+
+  if (path.startsWith('/api/workshop/orders/') && (method === 'PATCH' || method === 'PUT')) {
+    const orderId = decodeURIComponent(path.slice('/api/workshop/orders/'.length)).trim();
+    if (orderId) {
+      return handleEdgeUpdateWorkshopOrder(request, env, orderId);
+    }
   }
 
   if (path.startsWith('/api/store/') && method === 'GET') {
@@ -4004,6 +4383,208 @@ async function handleEdgeSaveStoreLayout(request: Request, env: CloudflareEnv): 
     layoutCols,
     productOrder,
   });
+}
+
+async function handleEdgeSaveStoreConfig(request: Request, env: CloudflareEnv): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller) {
+    return jsonResponse({ error: 'يجب تسجيل الدخول لحفظ إعدادات المتجر' }, 401);
+  }
+  const body: any = await request.json().catch(() => null);
+  const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
+  const callerWid = await resolveCallerWorkshopId(env, caller);
+  const requestedWid = typeof body?.workshopId === 'string' ? body.workshopId.trim() : '';
+  let targetWid = isSuper && requestedWid ? requestedWid : callerWid || requestedWid;
+
+  if (!targetWid) {
+    return jsonResponse({ error: 'تعذر تحديد الورشة المطلوبة' }, 400);
+  }
+
+  // Verify ownership if non-super-admin
+  const existingWs =
+    (await querySingleSupabaseRow(env, 'workshops', 'id', targetWid, false)) ||
+    (await querySingleSupabaseRow(env, 'workshops', 'owner_uid', caller.id, false)) ||
+    (caller.email ? await querySingleSupabaseRow(env, 'workshops', 'email', caller.email, true) : null);
+
+  if (!isSuper && existingWs) {
+    const ownsById = existingWs.id === callerWid || existingWs.owner_uid === caller.id;
+    const ownsByEmail =
+      Boolean(caller.email) && String(existingWs.email || '').trim().toLowerCase() === caller.email.toLowerCase();
+    if (!ownsById && !ownsByEmail) {
+      return jsonResponse({ error: 'صلاحيات غير كافية لتعديل إعدادات هذا المتجر' }, 403);
+    }
+  }
+  if (existingWs?.id) {
+    targetWid = String(existingWs.id);
+  }
+
+  const incomingCfg = body?.storeConfig && typeof body.storeConfig === 'object' ? body.storeConfig : {};
+  const existingSc = existingWs?.store_config && typeof existingWs.store_config === 'object' ? existingWs.store_config : {};
+  const nowIso = new Date().toISOString();
+  const mergedStoreConfig = {
+    ...existingSc,
+    ...incomingCfg,
+    updatedAt: nowIso,
+  };
+
+  const patchBody: Record<string, any> = {
+    store_config: mergedStoreConfig,
+    updated_at: nowIso,
+  };
+
+  // Sync real non-generic custom store logo onto workshop columns so OG & directory cards ALWAYS show the store's own logo!
+  const candidateLogo = String(
+    mergedStoreConfig?.logoArUrl ||
+      mergedStoreConfig?.logoUrl ||
+      mergedStoreConfig?.brandLogoUrl ||
+      mergedStoreConfig?.logoEnUrl ||
+      ''
+  ).trim();
+  const isGenericLogo =
+    !candidateLogo ||
+    candidateLogo.toLowerCase().includes('alshams_falcon_emblem') ||
+    candidateLogo.toLowerCase().includes('/og-image.');
+  if (!isGenericLogo) {
+    if (candidateLogo.startsWith('data:image/')) {
+      patchBody.logo_data = candidateLogo;
+    } else if (/^https?:\/\//i.test(candidateLogo) || candidateLogo.startsWith('/')) {
+      patchBody.logo_url = candidateLogo;
+    }
+  }
+
+  const upRes = await supabaseRestFetch(
+    env,
+    `workshops?id=eq.${encodeURIComponent(targetWid)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify(patchBody),
+    }
+  );
+
+  return jsonResponse({
+    success: true,
+    cloudSynced: Boolean(upRes && upRes.ok),
+    workshopId: targetWid,
+    storeConfig: mergedStoreConfig,
+  });
+}
+
+async function handleEdgeGetWorkshopOrders(
+  request: Request,
+  url: URL,
+  env: CloudflareEnv
+): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller) {
+    return jsonResponse({ error: 'يجب تسجيل الدخول لعرض طلبات المتجر' }, 401);
+  }
+  const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
+  const callerWid = await resolveCallerWorkshopId(env, caller);
+  const requestedWid = String(url.searchParams.get('workshopId') || '').trim();
+  const targetWid = isSuper && requestedWid ? requestedWid : callerWid || requestedWid;
+
+  if (!isSuper && requestedWid && callerWid && requestedWid !== callerWid && requestedWid !== caller.id) {
+    return jsonResponse({ error: 'صلاحيات غير كافية لعرض طلبات هذه الورشة' }, 403);
+  }
+
+  const query =
+    isSuper && !targetWid
+      ? 'marketplace_orders?select=*&order=created_at.desc&limit=200'
+      : `marketplace_orders?select=*&workshop_id=eq.${encodeURIComponent(targetWid)}&order=created_at.desc&limit=200`;
+
+  const res = await supabaseRestFetch(env, query);
+  const rows: any = res && res.ok ? await res.json().catch(() => []) : [];
+  const mapped = (Array.isArray(rows) ? rows : []).map((row: any) => {
+    const rawNotes = String(row.notes || '');
+    const metaMatch = rawNotes.match(/\[META:([^\]]+)\]/);
+    const metaStr = metaMatch ? metaMatch[1] : '';
+    const isHidden = metaMatch ? metaStr.includes('hidden=1') : false;
+    const depVerified = metaStr.includes('depVerified=1') || metaStr.includes('confirmed=1') || Number(row.deposit_paid || 0) > 0;
+    const depReqMatch = metaStr.match(/depReq=(\d+)/);
+    const depCodeMatch = metaStr.match(/depCode=(\d{4,8})/);
+    const mpStatusMatch = metaStr.match(/mpStatus=([^;\]]+)/);
+    const sourceMatch = metaStr.match(/source=(direct_store|marketplace|manual)/);
+    const cleanNotes = rawNotes.replace(/\[META:[^\]]+\]/g, '').trim();
+    const totalAmt = Number(row.total_amount ?? 0);
+    const paidAmt = depVerified ? Number(row.deposit_paid ?? 0) : 0;
+    const reqDep = depReqMatch ? Number(depReqMatch[1]) : 0;
+    const remAmt = depVerified
+      ? Number(row.remaining_amount ?? Math.max(0, totalAmt - paidAmt))
+      : totalAmt;
+
+    const maskPii = isHidden && !isSuper;
+    return {
+      id: row.id,
+      invoiceNumber: row.order_number || String(row.id).slice(-6),
+      orderNumber: row.order_number || String(row.id).slice(-6),
+      workshopId: row.workshop_id,
+      tenantId: row.workshop_id,
+      customerName: maskPii ? 'عميل منظومة الشمساوية (محمي)' : (row.customer_name || 'عميل'),
+      customerPhone: maskPii ? '' : (row.customer_phone || ''),
+      detailedAddress: maskPii ? 'توصيل عبر شحن المنظومة المركزي' : (row.customer_address || ''),
+      governorate: row.governorate || 'القاهرة',
+      items: Array.isArray(row.items) ? row.items : [],
+      subtotal: Number(row.subtotal ?? totalAmt),
+      shipping: Number(row.shipping_fee ?? 0),
+      shippingCost: Number(row.shipping_fee ?? 0),
+      finalTotal: totalAmt,
+      totalAmount: totalAmt,
+      paidAmount: paidAmt,
+      advancePaymentAmount: reqDep > 0 ? reqDep : paidAmt,
+      requiredDepositAmount: reqDep,
+      depositVerificationCode: depCodeMatch ? depCodeMatch[1] : undefined,
+      advancePaymentConfirmed: depVerified,
+      remainingAmount: remAmt,
+      paymentMethod: row.payment_method || 'instapay',
+      status: row.status || 'pending',
+      marketplaceStatus: mpStatusMatch ? mpStatusMatch[1] : (depVerified ? 'in_production' : 'pending_approval'),
+      isClientDataHiddenFromArtisan: isHidden,
+      orderSource: sourceMatch ? sourceMatch[1] : 'direct_store',
+      notes: cleanNotes || undefined,
+      createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+      updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+    };
+  });
+
+  return jsonResponse({ success: true, orders: mapped });
+}
+
+async function handleEdgeUpdateWorkshopOrder(
+  request: Request,
+  env: CloudflareEnv,
+  orderId: string
+): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller) {
+    return jsonResponse({ error: 'يجب تسجيل الدخول لتحديث حالة الطلب' }, 401);
+  }
+  const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
+  const callerWid = await resolveCallerWorkshopId(env, caller);
+  const existing = await querySingleSupabaseRow(env, 'marketplace_orders', 'id', orderId, false);
+  if (!existing) {
+    return jsonResponse({ error: 'الطلب غير موجود' }, 404);
+  }
+  if (!isSuper && String(existing.workshop_id || '') !== callerWid && String(existing.workshop_id || '') !== caller.id) {
+    return jsonResponse({ error: 'صلاحيات غير كافية لتحديث هذا الطلب' }, 403);
+  }
+
+  const body: any = await request.json().catch(() => null);
+  const patchPayload: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (typeof body?.status === 'string' && body.status.trim()) {
+    patchPayload.status = body.status.trim().slice(0, 60);
+  }
+  const upRes = await supabaseRestFetch(
+    env,
+    `marketplace_orders?id=eq.${encodeURIComponent(orderId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify(patchPayload),
+    }
+  );
+
+  return jsonResponse({ success: Boolean(upRes && upRes.ok), cloudSynced: Boolean(upRes && upRes.ok) });
 }
 
 async function handleEdgeAdminMarketplaceProducts(
@@ -6627,14 +7208,25 @@ async function resolveDynamicOgForPath(
     return { title: defaultTitle, description: defaultDesc, image: defaultImage, pageUrl };
   }
 
-  // 3) Detect workshop / catalog / supplier public store links: /s/:slug, /w/:slug, /store/:slug, /catalog/:slug, /artist/:slug, /supplier/:slug
+  // 3) Detect workshop / catalog / supplier public store links: /s/:slug, /w/:slug, /store/:slug, /catalog/:slug, /artist/:slug, /supplier/:slug OR ?store=:slug / ?s=:slug
   const storeMatch = url.pathname.match(/^\/(s|w|store|catalog|artist|supplier)\/([^/]+)/i);
-  if (!storeMatch) {
+  const queryStoreSlug = String(
+    url.searchParams.get('store') ||
+      url.searchParams.get('s') ||
+      url.searchParams.get('workshop') ||
+      url.searchParams.get('supplier') ||
+      ''
+  ).trim();
+  if (!storeMatch && !queryStoreSlug) {
     return { title: defaultTitle, description: defaultDesc, image: defaultImage, pageUrl };
   }
 
-  const prefix = storeMatch[1].toLowerCase();
-  let rawSlug = storeMatch[2];
+  const prefix = storeMatch
+    ? storeMatch[1].toLowerCase()
+    : url.searchParams.get('supplier')
+    ? 'supplier'
+    : 'store';
+  let rawSlug = storeMatch ? storeMatch[2] : queryStoreSlug;
   try {
     rawSlug = decodeURIComponent(rawSlug);
   } catch {}
@@ -6652,19 +7244,21 @@ async function resolveDynamicOgForPath(
 
     if (row && row.status !== 'banned') {
       const name = String(row.brand_name || row.artist_name || row.owner_name || '').trim();
-      const rawLogo = String(row.logo_data || row.logo_url || '').trim();
-      const hasCustomLogo = Boolean(
-        rawLogo &&
-          (rawLogo.startsWith('data:image/') ||
-            /^https?:\/\//i.test(rawLogo) ||
-            (rawLogo.startsWith('/') && !rawLogo.startsWith('//')))
+      const sc = row.store_config && typeof row.store_config === 'object' ? row.store_config : {};
+      const logoFingerprint = String(
+        sc?.logoArUrl || sc?.logoUrl || row.logo_data || row.logo_url || ''
       );
-      // Always serve via our Edge binary OG image endpoint so base64 data:image logos work on WhatsApp & Facebook!
-      const ogImageUrl = hasCustomLogo
-        ? `${url.origin}/api/og-image/store/${encodeURIComponent(slug)}${isSupplier ? '?kind=supplier' : ''}`
-        : `${url.origin}/api/og-image/store/${encodeURIComponent(slug)}${isSupplier ? '?kind=supplier' : ''}`;
+      const vSeed = `${row.updated_at || sc.updatedAt || ''}-${logoFingerprint.length}-${logoFingerprint.slice(-12)}`;
+      let vHash = 0;
+      for (let i = 0; i < vSeed.length; i++) {
+        vHash = (vHash * 31 + vSeed.charCodeAt(i)) >>> 0;
+      }
+      const verParam = `v=${vHash.toString(36)}`;
+      // Always serve via our Edge binary OG image endpoint with a cache-buster so WhatsApp shows the store's real logo!
+      const ogImageUrl = `${url.origin}/api/og-image/store/${encodeURIComponent(slug)}?${
+        isSupplier ? `kind=supplier&${verParam}` : verParam
+      }`;
 
-      const sc = row.store_config || {};
       const customDesc = String(sc.tagline || sc.description || sc.artistStory || '').trim();
       if (name) {
         const title = isSupplier

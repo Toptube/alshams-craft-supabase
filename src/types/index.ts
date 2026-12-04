@@ -427,6 +427,8 @@ export interface InvoiceRecord {
   baseCurrencyAmount?: number;
   originalAmount?: number;
   advancePaymentAmount?: number;
+  requiredDepositAmount?: number;
+  depositVerificationCode?: string;
   advancePaymentMethod?: string;
   advancePaymentTransactionId?: string;
   advancePaymentReceiptUrl?: string;

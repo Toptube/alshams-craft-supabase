@@ -675,6 +675,15 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
               telegramChatId: nextChatId,
             })
           }
+          onAutoSaveTelegram={async (nextToken, nextChatId) => {
+            const nextCfg = {
+              ...config,
+              telegramBotToken: nextToken,
+              telegramChatId: nextChatId,
+            };
+            onChange(nextCfg);
+            await onSaveCloud(nextCfg);
+          }}
           brandName={brandName}
           compact
         />
