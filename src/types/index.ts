@@ -1185,6 +1185,8 @@ export interface CustomerAuthUser {
   alternateAddress?: string;
   loyaltyPoints: number;
   firstOrderDiscountUsed?: boolean;
+  gender?: 'male' | 'female';
+  ageGroup?: '18-24' | '25-34' | '35-44' | '45-54' | '55+';
 }
 
 export type InventoryStockItem = RawMaterialItem;

@@ -5,7 +5,6 @@ import {
   Eye,
   Link2,
   MousePointerClick,
-  RefreshCw,
   Store,
   TrendingUp,
   Truck,
@@ -22,22 +21,30 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AnalyticsDateFilter,
   AnalyticsSummaryResponse,
   fetchAnalyticsSummary,
 } from '../../services/analyticsTrackingService';
 import { getPublicAppOrigin } from '../../lib/runtimeConfig';
+import { AnalyticsDateFilterBar } from './AnalyticsDateFilterBar';
+import { AnalyticsAudienceBreakdown } from './AnalyticsAudienceBreakdown';
 
 export const AdminPlatformAnalyticsSection: React.FC = () => {
-  const [days, setDays] = useState<7 | 30 | 90>(30);
+  const [dateFilter, setDateFilter] = useState<AnalyticsDateFilter>({ preset: 'month' });
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'standalone' | 'artisan' | 'supplier'>('all');
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<AnalyticsSummaryResponse | null>(null);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
 
-  const loadAdminStats = async (d: number) => {
+  const loadAdminStats = async (activeFilter: AnalyticsDateFilter) => {
     setLoading(true);
     try {
-      const res = await fetchAnalyticsSummary({ scope: 'admin', days: d });
+      const res = await fetchAnalyticsSummary({
+        scope: 'admin',
+        preset: activeFilter.preset,
+        fromDate: activeFilter.fromDate,
+        toDate: activeFilter.toDate,
+      });
       setSummary(res);
     } finally {
       setLoading(false);
@@ -45,8 +52,8 @@ export const AdminPlatformAnalyticsSection: React.FC = () => {
   };
 
   useEffect(() => {
-    void loadAdminStats(days);
-  }, [days]);
+    void loadAdminStats(dateFilter);
+  }, [dateFilter.preset, dateFilter.fromDate, dateFilter.toDate]);
 
   const filteredFunnels = useMemo(() => {
     const rows = summary?.funnelRows || [];
@@ -94,32 +101,12 @@ export const AdminPlatformAnalyticsSection: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl bg-[#EFE9DC] dark:bg-[#132040] p-1 border border-[#D4CCBC] dark:border-[#22355E]">
-            {([7, 30, 90] as const).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDays(d)}
-                className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer ${
-                  days === d
-                    ? 'bg-[#0C1427] dark:bg-[#F59E0B] text-white dark:text-[#0C1427]'
-                    : 'text-[#475569] dark:text-[#CBD5E1]'
-                }`}
-              >
-                {d} يوم
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => void loadAdminStats(days)}
-            className="p-2 rounded-xl bg-[#FAF7F0] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] cursor-pointer"
-            title="تحديث التحليلات"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
+        <AnalyticsDateFilterBar
+          filter={dateFilter}
+          onChange={setDateFilter}
+          loading={loading}
+          onRefresh={() => void loadAdminStats(dateFilter)}
+        />
       </div>
 
       {/* Top Executive KPI Row */}
@@ -147,6 +134,9 @@ export const AdminPlatformAnalyticsSection: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Traffic Sources (Google/FB/TikTok) + Worldwide Countries + Gender & Age Demographics */}
+      <AnalyticsAudienceBreakdown summary={summary} showDevices={true} />
 
       {/* Smart Ad Budget Recommendation Strip */}
       {topConvertingFunnel && (

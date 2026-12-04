@@ -43,6 +43,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [governorate, setGovernorate] = useState('القاهرة');
   const [detailedAddress, setDetailedAddress] = useState('');
   const [alternateAddress, setAlternateAddress] = useState('');
+  const [gender, setGender] = useState<'male' | 'female' | ''>('');
+  const [ageGroup, setAgeGroup] = useState<'18-24' | '25-34' | '35-44' | '45-54' | '55+' | ''>('');
   const [referralCode, setReferralCode] = useState<string>(() => capturePendingReferralCodeFromUrl() || '');
   const [referralPreview, setReferralPreview] = useState<ReferralResolvePreview>(() =>
     resolveReferralCodeLocal(capturePendingReferralCodeFromUrl() || '')
@@ -106,6 +108,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       alternateAddress: alternateAddress.trim() || undefined,
       loyaltyPoints: grantedPoints,
       firstOrderDiscountUsed: false,
+      gender: gender || undefined,
+      ageGroup: ageGroup || undefined,
     };
 
     saveStoredCustomerSession(newUser);
@@ -279,6 +283,51 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               placeholder="اختياري لتسليم الشحنة في حال عدم تواجدك"
               className="w-full px-3.5 py-2 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] font-bold outline-none focus:border-[#EA580C]"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[#0C1427] dark:text-[#F7F3EA] font-bold mb-1">
+                النوع (اختياري)
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { id: 'female' as const, label: 'أنثى' },
+                  { id: 'male' as const, label: 'ذكر' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setGender((prev) => (prev === opt.id ? '' : opt.id))}
+                    className={`py-2 rounded-xl border text-xs font-black cursor-pointer transition ${
+                      gender === opt.id
+                        ? 'bg-[#EA580C] text-white border-[#C2410C]'
+                        : 'bg-[#E9E2D4] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[#0C1427] dark:text-[#F7F3EA] font-bold mb-1">
+                الفئة العمرية (اختياري)
+              </label>
+              <select
+                value={ageGroup}
+                onChange={(e) => setAgeGroup(e.target.value as any)}
+                className="w-full px-3 py-2 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] font-bold outline-none focus:border-[#EA580C]"
+              >
+                <option value="">غير محدد</option>
+                <option value="18-24">18 – 24 سنة</option>
+                <option value="25-34">25 – 34 سنة</option>
+                <option value="35-44">35 – 44 سنة</option>
+                <option value="45-54">45 – 54 سنة</option>
+                <option value="55+">55 سنة فأكثر</option>
+              </select>
+            </div>
           </div>
 
           {/* Optional Tri-Track Referral Code */}

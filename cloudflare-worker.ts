@@ -1690,12 +1690,31 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       'funnel_cta_click',
       'funnel_signup',
     ]);
+    const ALLOWED_GENDERS = new Set(['male', 'female', 'unknown']);
+    const ALLOWED_AGES = new Set(['18-24', '25-34', '35-44', '45-54', '55+', 'unknown']);
+
     const targetType = String(body?.targetType || '').trim();
     const targetKey = String(body?.targetKey || '').trim().toLowerCase().slice(0, 120);
     const eventType = String(body?.eventType || '').trim();
     if (!ALLOWED_TARGETS.has(targetType) || !ALLOWED_EVENTS.has(eventType) || !targetKey) {
       return jsonResponse({ ok: false, error: 'Invalid analytics event' }, 400);
     }
+
+    // Authoritative 100% free worldwide country & city from Cloudflare Edge (falls back to client timezone code in dev)
+    const cfInfo: any = (request as any).cf || {};
+    const edgeCountryRaw = String(cfInfo.country || request.headers.get('cf-ipcountry') || '')
+      .trim()
+      .toUpperCase();
+    const validEdgeCountry =
+      /^[A-Z]{2}$/.test(edgeCountryRaw) && edgeCountryRaw !== 'XX' && edgeCountryRaw !== 'T1'
+        ? edgeCountryRaw
+        : '';
+    const clientCountryRaw = String(body?.countryCode || '').trim().toUpperCase();
+    const resolvedCountryCode =
+      validEdgeCountry || (/^[A-Z]{2}$/.test(clientCountryRaw) ? clientCountryRaw : '');
+    const resolvedCity = String(cfInfo.city || body?.city || '').trim().slice(0, 60) || undefined;
+    const rawGender = String(body?.visitorGender || 'unknown').trim().toLowerCase();
+    const rawAge = String(body?.visitorAgeGroup || 'unknown').trim();
 
     const sanitizedEvent = {
       id: String(body?.id || `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`).slice(0, 80),
@@ -1710,6 +1729,11 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       visitorRole: body?.visitorRole ? String(body.visitorRole).trim().slice(0, 30) : 'زائر',
       source: body?.source ? String(body.source).trim().slice(0, 40) : 'مباشر',
       device: body?.device === 'mobile' ? 'mobile' : 'desktop',
+      countryCode: resolvedCountryCode || undefined,
+      countryName: body?.countryName ? String(body.countryName).trim().slice(0, 50) : undefined,
+      city: resolvedCity,
+      visitorGender: ALLOWED_GENDERS.has(rawGender) ? rawGender : 'unknown',
+      visitorAgeGroup: ALLOWED_AGES.has(rawAge) ? rawAge : 'unknown',
       refCode: body?.refCode ? String(body.refCode).trim().slice(0, 40) : undefined,
     };
 
@@ -1729,8 +1753,8 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       if (!currentEvents.some((e: any) => e?.id === sanitizedEvent.id)) {
         currentEvents.push(sanitizedEvent);
       }
-      if (currentEvents.length > 1800) {
-        currentEvents = currentEvents.slice(currentEvents.length - 1800);
+      if (currentEvents.length > 3000) {
+        currentEvents = currentEvents.slice(currentEvents.length - 3000);
       }
 
       await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
@@ -1750,14 +1774,17 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       // Non-fatal: client already keeps local buffer
     }
 
-    return jsonResponse({ ok: true });
+    return jsonResponse({ ok: true, countryCode: resolvedCountryCode || undefined });
   }
 
   if (path === '/api/analytics/summary' && method === 'GET') {
     const scope = String(url.searchParams.get('scope') || 'admin').trim();
     const targetKey = String(url.searchParams.get('targetKey') || '').trim().toLowerCase();
     const days = Math.min(Math.max(Number(url.searchParams.get('days') || 30), 1), 365);
-    const cutoffTs = Date.now() - days * 24 * 60 * 60 * 1000;
+    const rawFromTs = Number(url.searchParams.get('fromTs') || 0);
+    const rawToTs = Number(url.searchParams.get('toTs') || 0);
+    const startTs = Number.isFinite(rawFromTs) && rawFromTs > 0 ? rawFromTs : Date.now() - days * 24 * 60 * 60 * 1000;
+    const endTs = Number.isFinite(rawToTs) && rawToTs > 0 ? rawToTs : Date.now() + 60_000;
 
     try {
       const res = await supabaseRestFetch(
@@ -1773,7 +1800,7 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
         }
       }
       const filtered = allEvents.filter((ev: any) => {
-        if (!ev || typeof ev.ts !== 'number' || ev.ts < cutoffTs) return false;
+        if (!ev || typeof ev.ts !== 'number' || ev.ts < startTs || ev.ts > endTs) return false;
         if (scope === 'admin') return true;
         if (scope === 'store') {
           return (ev.targetType === 'store' || ev.targetType === 'product') && ev.targetKey === targetKey;

@@ -11,10 +11,14 @@ import {
   UserCheck,
 } from 'lucide-react';
 import {
+  AnalyticsDateFilter,
   AnalyticsSummaryResponse,
   fetchAnalyticsSummary,
   formatAnalyticsEventLabelAr,
+  resolveCountryMeta,
 } from '../../services/analyticsTrackingService';
+import { AnalyticsDateFilterBar } from './AnalyticsDateFilterBar';
+import { AnalyticsAudienceBreakdown } from './AnalyticsAudienceBreakdown';
 
 interface PersonalProfileAnalyticsCardProps {
   memberId: string;
@@ -24,18 +28,20 @@ export const PersonalProfileAnalyticsCard: React.FC<PersonalProfileAnalyticsCard
   memberId,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const [days, setDays] = useState<7 | 30>(30);
+  const [dateFilter, setDateFilter] = useState<AnalyticsDateFilter>({ preset: 'month' });
   const [loading, setLoading] = useState(false);
   const [summary, setSummary] = useState<AnalyticsSummaryResponse | null>(null);
 
-  const loadStats = async (d: number) => {
+  const loadStats = async (activeFilter: AnalyticsDateFilter) => {
     if (!memberId) return;
     setLoading(true);
     try {
       const res = await fetchAnalyticsSummary({
         scope: 'profile',
         targetKey: memberId,
-        days: d,
+        preset: activeFilter.preset,
+        fromDate: activeFilter.fromDate,
+        toDate: activeFilter.toDate,
       });
       setSummary(res);
     } finally {
@@ -44,8 +50,8 @@ export const PersonalProfileAnalyticsCard: React.FC<PersonalProfileAnalyticsCard
   };
 
   useEffect(() => {
-    void loadStats(days);
-  }, [memberId, days]);
+    void loadStats(dateFilter);
+  }, [memberId, dateFilter.preset, dateFilter.fromDate, dateFilter.toDate]);
 
   const topWork = summary?.topItems?.[0];
 
@@ -89,7 +95,7 @@ export const PersonalProfileAnalyticsCard: React.FC<PersonalProfileAnalyticsCard
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => void loadStats(days)}
+            onClick={() => void loadStats(dateFilter)}
             className="p-2 rounded-xl bg-[#FAF7F0] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-[#475569] dark:text-[#CBD5E1] cursor-pointer"
             title="تحديث التحليلات"
           >
@@ -109,26 +115,15 @@ export const PersonalProfileAnalyticsCard: React.FC<PersonalProfileAnalyticsCard
       {/* Expanded Details */}
       {expanded && (
         <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-[#ECE6D9] dark:border-[#1B2B4E] space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-[#475569] dark:text-[#94A3B8]">
               الفترة الزمنية:
             </span>
-            <div className="inline-flex rounded-xl bg-[#EFE9DC] dark:bg-[#132040] p-0.5 border border-[#D4CCBC] dark:border-[#22355E]">
-              {([7, 30] as const).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDays(d)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                    days === d
-                      ? 'bg-[#0C1427] dark:bg-[#F59E0B] text-white dark:text-[#0C1427]'
-                      : 'text-[#475569] dark:text-[#CBD5E1]'
-                  }`}
-                >
-                  آخر {d} يوم
-                </button>
-              ))}
-            </div>
+            <AnalyticsDateFilterBar
+              filter={dateFilter}
+              onChange={setDateFilter}
+              loading={loading}
+            />
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -180,6 +175,8 @@ export const PersonalProfileAnalyticsCard: React.FC<PersonalProfileAnalyticsCard
             </div>
           )}
 
+          <AnalyticsAudienceBreakdown summary={summary} showDevices={false} />
+
           {/* Who Visited & What They Clicked */}
           <div className="space-y-2">
             <h4 className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
@@ -189,30 +186,34 @@ export const PersonalProfileAnalyticsCard: React.FC<PersonalProfileAnalyticsCard
 
             {summary && summary.recentFeed.length > 0 ? (
               <div className="divide-y divide-[#ECE6D9] dark:divide-[#1B2B4E] max-h-56 overflow-y-auto rounded-xl border border-[#E5DEC9] dark:border-[#1E2E52] px-3">
-                {summary.recentFeed.slice(0, 12).map((ev) => (
-                  <div key={ev.id} className="py-2 flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <p className="font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
-                        {ev.visitorName || 'زائر مباشر'}
-                        {ev.visitorRole && ev.visitorRole !== 'زائر' ? ` (${ev.visitorRole})` : ''}
-                        {' — '}
-                        {formatAnalyticsEventLabelAr(ev.eventType)}
-                        {ev.itemTitle ? `: ${ev.itemTitle}` : ''}
-                      </p>
-                      <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                        من: {ev.source} · {ev.device === 'mobile' ? 'موبايل' : 'كمبيوتر'}
-                      </p>
+                {summary.recentFeed.slice(0, 12).map((ev) => {
+                  const cMeta = resolveCountryMeta(ev.countryCode, ev.countryName);
+                  return (
+                    <div key={ev.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+                          {ev.visitorName || 'زائر مباشر'}
+                          {ev.visitorRole && ev.visitorRole !== 'زائر' ? ` (${ev.visitorRole})` : ''}
+                          {' — '}
+                          {formatAnalyticsEventLabelAr(ev.eventType)}
+                          {ev.itemTitle ? `: ${ev.itemTitle}` : ''}
+                        </p>
+                        <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                          من: {ev.source} · {cMeta.flag} {cMeta.name} ·{' '}
+                          {ev.device === 'mobile' ? 'موبايل' : 'كمبيوتر'}
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-mono text-[#64748B] shrink-0">
+                        {new Date(ev.ts).toLocaleDateString('ar-EG', {
+                          month: 'numeric',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
                     </div>
-                    <span className="text-[11px] font-mono text-[#64748B] shrink-0">
-                      {new Date(ev.ts).toLocaleDateString('ar-EG', {
-                        month: 'numeric',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <p className="text-xs text-[#64748B] dark:text-[#94A3B8] py-3">

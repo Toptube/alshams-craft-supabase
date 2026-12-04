@@ -8214,6 +8214,145 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
   }
 });
 
+// Unified Platform Analytics Endpoints (Dev parity with Cloudflare Worker)
+const localAnalyticsEventsBuffer: any[] = [];
+
+app.post('/api/analytics/event', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const ALLOWED_TARGETS = new Set(['store', 'supplier_store', 'profile', 'funnel', 'product']);
+    const ALLOWED_EVENTS = new Set([
+      'store_view',
+      'product_view',
+      'whatsapp_click',
+      'cart_add',
+      'order_submit',
+      'share_click',
+      'profile_view',
+      'profile_contact_click',
+      'profile_showcase_click',
+      'funnel_view',
+      'funnel_cta_click',
+      'funnel_signup',
+    ]);
+    const ALLOWED_GENDERS = new Set(['male', 'female', 'unknown']);
+    const ALLOWED_AGES = new Set(['18-24', '25-34', '35-44', '45-54', '55+', 'unknown']);
+
+    const targetType = String(body.targetType || '').trim();
+    const targetKey = String(body.targetKey || '').trim().toLowerCase().slice(0, 120);
+    const eventType = String(body.eventType || '').trim();
+    if (!ALLOWED_TARGETS.has(targetType) || !ALLOWED_EVENTS.has(eventType) || !targetKey) {
+      return res.status(400).json({ ok: false, error: 'Invalid analytics event' });
+    }
+
+    const hdrCountry = String(req.headers['cf-ipcountry'] || '').trim().toUpperCase();
+    const clientCountry = String(body.countryCode || '').trim().toUpperCase();
+    const resolvedCountryCode =
+      (/^[A-Z]{2}$/.test(hdrCountry) && hdrCountry !== 'XX' && hdrCountry !== 'T1' ? hdrCountry : '') ||
+      (/^[A-Z]{2}$/.test(clientCountry) ? clientCountry : '');
+    const rawGender = String(body.visitorGender || 'unknown').trim().toLowerCase();
+    const rawAge = String(body.visitorAgeGroup || 'unknown').trim();
+
+    const sanitizedEvent = {
+      id: String(body.id || `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`).slice(0, 80),
+      ts: typeof body.ts === 'number' && Number.isFinite(body.ts) ? body.ts : Date.now(),
+      targetType,
+      targetKey,
+      targetLabel: body.targetLabel ? String(body.targetLabel).trim().slice(0, 80) : undefined,
+      eventType,
+      itemId: body.itemId ? String(body.itemId).trim().slice(0, 80) : undefined,
+      itemTitle: body.itemTitle ? String(body.itemTitle).trim().slice(0, 100) : undefined,
+      visitorName: body.visitorName ? String(body.visitorName).trim().slice(0, 60) : 'زائر مباشر',
+      visitorRole: body.visitorRole ? String(body.visitorRole).trim().slice(0, 30) : 'زائر',
+      source: body.source ? String(body.source).trim().slice(0, 40) : 'مباشر',
+      device: body.device === 'mobile' ? 'mobile' : 'desktop',
+      countryCode: resolvedCountryCode || undefined,
+      countryName: body.countryName ? String(body.countryName).trim().slice(0, 50) : undefined,
+      visitorGender: ALLOWED_GENDERS.has(rawGender) ? rawGender : 'unknown',
+      visitorAgeGroup: ALLOWED_AGES.has(rawAge) ? rawAge : 'unknown',
+      refCode: body.refCode ? String(body.refCode).trim().slice(0, 40) : undefined,
+    };
+
+    if (!localAnalyticsEventsBuffer.some((e) => e.id === sanitizedEvent.id)) {
+      localAnalyticsEventsBuffer.push(sanitizedEvent);
+      if (localAnalyticsEventsBuffer.length > 3000) {
+        localAnalyticsEventsBuffer.splice(0, localAnalyticsEventsBuffer.length - 3000);
+      }
+    }
+
+    try {
+      const { data: row } = await supabaseAdminClient
+        .from('platform_settings')
+        .select('value')
+        .eq('key', 'platform_analytics_ledger_v1')
+        .maybeSingle();
+      let currentEvents: any[] = Array.isArray((row as any)?.value?.events) ? (row as any).value.events : [];
+      if (!currentEvents.some((e: any) => e?.id === sanitizedEvent.id)) {
+        currentEvents.push(sanitizedEvent);
+      }
+      if (currentEvents.length > 3000) {
+        currentEvents = currentEvents.slice(currentEvents.length - 3000);
+      }
+      await supabaseAdminClient.from('platform_settings').upsert(
+        {
+          key: 'platform_analytics_ledger_v1',
+          value: { events: currentEvents, updatedAt: new Date().toISOString() },
+        },
+        { onConflict: 'key' }
+      );
+    } catch {}
+
+    return res.json({ ok: true, countryCode: resolvedCountryCode || undefined });
+  } catch {
+    return res.json({ ok: true });
+  }
+});
+
+app.get('/api/analytics/summary', async (req: Request, res: Response) => {
+  const scope = String(req.query.scope || 'admin').trim();
+  const targetKey = String(req.query.targetKey || '').trim().toLowerCase();
+  const days = Math.min(Math.max(Number(req.query.days || 30), 1), 365);
+  const rawFromTs = Number(req.query.fromTs || 0);
+  const rawToTs = Number(req.query.toTs || 0);
+  const startTs = Number.isFinite(rawFromTs) && rawFromTs > 0 ? rawFromTs : Date.now() - days * 24 * 60 * 60 * 1000;
+  const endTs = Number.isFinite(rawToTs) && rawToTs > 0 ? rawToTs : Date.now() + 60_000;
+
+  try {
+    let allEvents: any[] = [...localAnalyticsEventsBuffer];
+    try {
+      const { data: row } = await supabaseAdminClient
+        .from('platform_settings')
+        .select('value')
+        .eq('key', 'platform_analytics_ledger_v1')
+        .maybeSingle();
+      if (Array.isArray((row as any)?.value?.events)) {
+        const merged = new Map<string, any>();
+        allEvents.forEach((e) => e?.id && merged.set(e.id, e));
+        (row as any).value.events.forEach((e: any) => e?.id && merged.set(e.id, e));
+        allEvents = Array.from(merged.values());
+      }
+    } catch {}
+
+    const filtered = allEvents.filter((ev: any) => {
+      if (!ev || typeof ev.ts !== 'number' || ev.ts < startTs || ev.ts > endTs) return false;
+      if (scope === 'admin') return true;
+      if (scope === 'store') {
+        return (ev.targetType === 'store' || ev.targetType === 'product') && ev.targetKey === targetKey;
+      }
+      if (scope === 'supplier_store') {
+        return (ev.targetType === 'supplier_store' || ev.targetType === 'product') && ev.targetKey === targetKey;
+      }
+      if (scope === 'profile') {
+        return ev.targetType === 'profile' && ev.targetKey === targetKey;
+      }
+      return true;
+    });
+    return res.json({ ok: true, events: filtered });
+  } catch {
+    return res.json({ ok: true, events: [] });
+  }
+});
+
 app.get('/api/admin/marketplace/orders', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const email = req.userEmail || req.user?.email || '';
   if (!isSuperAdmin(email)) {

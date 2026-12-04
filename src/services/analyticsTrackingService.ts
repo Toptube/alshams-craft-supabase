@@ -1,7 +1,7 @@
 // ==============================================================================
 // منظومة التحليلات الذكية الشاملة (Unified Real Analytics Engine)
-// تتبّع فوري للزيارات، النقرات، الواتساب، الطلبات، الملفات الشخصية، وروابط الحملات والباقات
-// مزامنة سحابية عبر /api/analytics/event و /api/analytics/summary + تخزين محلي فوري
+// تتبّع فوري للزيارات، النقرات، الواتساب، الطلبات، مصادر الزيارات والتحويلات،
+// الدول الجغرافية، الجمهور (النوع × الفئات العمرية)، وفلترة التواريخ المخصصة
 // ==============================================================================
 
 import {
@@ -26,6 +26,26 @@ export type AnalyticsEventType =
   | 'funnel_cta_click'
   | 'funnel_signup';
 
+export type AnalyticsVisitorGender = 'male' | 'female' | 'unknown';
+export type AnalyticsAgeGroup = '18-24' | '25-34' | '35-44' | '45-54' | '55+' | 'unknown';
+export type AnalyticsDatePreset = 'day' | 'week' | 'month' | 'custom';
+
+export const ANALYTICS_AGE_BRACKETS: Array<'18-24' | '25-34' | '35-44' | '45-54' | '55+'> = [
+  '18-24',
+  '25-34',
+  '35-44',
+  '45-54',
+  '55+',
+];
+
+export interface AnalyticsDateFilter {
+  preset: AnalyticsDatePreset;
+  /** YYYY-MM-DD (used when preset === 'custom') */
+  fromDate?: string;
+  /** YYYY-MM-DD (used when preset === 'custom') */
+  toDate?: string;
+}
+
 export interface AnalyticsEventRecord {
   id: string;
   ts: number;
@@ -39,6 +59,11 @@ export interface AnalyticsEventRecord {
   visitorRole?: string;
   source: string;
   device: 'mobile' | 'desktop';
+  countryCode?: string;
+  countryName?: string;
+  city?: string;
+  visitorGender?: AnalyticsVisitorGender;
+  visitorAgeGroup?: AnalyticsAgeGroup;
   refCode?: string;
 }
 
@@ -63,7 +88,41 @@ export interface AnalyticsTopItem {
 export interface AnalyticsSourceStat {
   source: string;
   count: number;
+  views: number;
+  clicks: number;
+  conversions: number;
   percent: number;
+}
+
+export interface AnalyticsCountryStat {
+  countryCode: string;
+  countryName: string;
+  flag: string;
+  views: number;
+  clicks: number;
+  conversions: number;
+  total: number;
+  percent: number;
+}
+
+export interface AnalyticsAgeGenderRow {
+  ageGroup: '18-24' | '25-34' | '35-44' | '45-54' | '55+';
+  labelAr: string;
+  male: number;
+  female: number;
+  total: number;
+  malePercent: number;
+  femalePercent: number;
+}
+
+export interface AnalyticsDemographicsSummary {
+  knownTotal: number;
+  unknownTotal: number;
+  maleCount: number;
+  femaleCount: number;
+  malePercent: number;
+  femalePercent: number;
+  ageGroups: AnalyticsAgeGenderRow[];
 }
 
 export interface AnalyticsFunnelRow {
@@ -92,6 +151,10 @@ export interface AnalyticsTargetLeaderboardRow {
 
 export interface AnalyticsSummaryResponse {
   days: number;
+  preset: AnalyticsDatePreset;
+  fromDate: string;
+  toDate: string;
+  rangeLabelAr: string;
   totalViews: number;
   totalClicks: number;
   whatsappClicks: number;
@@ -102,6 +165,8 @@ export interface AnalyticsSummaryResponse {
   desktopPercent: number;
   dailySeries: AnalyticsDailyPoint[];
   sources: AnalyticsSourceStat[];
+  countries: AnalyticsCountryStat[];
+  demographics: AnalyticsDemographicsSummary;
   topItems: AnalyticsTopItem[];
   recentFeed: AnalyticsEventRecord[];
   /** مخصّص للسوبر أدمن */
@@ -112,34 +177,217 @@ export interface AnalyticsSummaryResponse {
 }
 
 const LOCAL_EVENTS_KEY = 'alshams_analytics_events_v1';
-const MAX_LOCAL_EVENTS = 1200;
+const SESSION_SOURCE_KEY = 'alshams_analytics_session_source_v1';
+const SESSION_DEMO_KEY = 'alshams_analytics_session_demo_v1';
+const MAX_LOCAL_EVENTS = 1500;
 const DEDUP_WINDOW_MS = 25_000;
 const recentViewSessionMap = new Map<string, number>();
 
-export function detectTrafficSource(): string {
-  if (typeof window === 'undefined') return 'مباشر';
+const ARABIC_COUNTRY_NAMES: Record<string, string> = {
+  EG: 'مصر',
+  SA: 'السعودية',
+  KW: 'الكويت',
+  AE: 'الإمارات',
+  QA: 'قطر',
+  BH: 'البحرين',
+  OM: 'عُمان',
+  JO: 'الأردن',
+  PS: 'فلسطين',
+  LB: 'لبنان',
+  IQ: 'العراق',
+  SY: 'سوريا',
+  YE: 'اليمن',
+  MA: 'المغرب',
+  DZ: 'الجزائر',
+  TN: 'تونس',
+  LY: 'ليبيا',
+  SD: 'السودان',
+  MR: 'موريتانيا',
+  SO: 'الصومال',
+  US: 'الولايات المتحدة',
+  GB: 'المملكة المتحدة',
+  DE: 'ألمانيا',
+  FR: 'فرنسا',
+  IT: 'إيطاليا',
+  ES: 'إسبانيا',
+  NL: 'هولندا',
+  BE: 'بلجيكا',
+  SE: 'السويد',
+  CH: 'سويسرا',
+  AT: 'النمسا',
+  CA: 'كندا',
+  AU: 'أستراليا',
+  TR: 'تركيا',
+  MY: 'ماليزيا',
+  ID: 'إندونيسيا',
+  IN: 'الهند',
+  PK: 'باكستان',
+  BR: 'البرازيل',
+  RU: 'روسيا',
+  CN: 'الصين',
+  JP: 'اليابان',
+  KR: 'كوريا الجنوبية',
+};
+
+const TIMEZONE_TO_COUNTRY: Record<string, string> = {
+  'Africa/Cairo': 'EG',
+  'Asia/Riyadh': 'SA',
+  'Asia/Kuwait': 'KW',
+  'Asia/Dubai': 'AE',
+  'Asia/Qatar': 'QA',
+  'Asia/Bahrain': 'BH',
+  'Asia/Muscat': 'OM',
+  'Asia/Amman': 'JO',
+  'Asia/Gaza': 'PS',
+  'Asia/Hebron': 'PS',
+  'Asia/Beirut': 'LB',
+  'Asia/Baghdad': 'IQ',
+  'Asia/Damascus': 'SY',
+  'Asia/Aden': 'YE',
+  'Africa/Casablanca': 'MA',
+  'Africa/Algiers': 'DZ',
+  'Africa/Tunis': 'TN',
+  'Africa/Tripoli': 'LY',
+  'Africa/Khartoum': 'SD',
+  'Europe/London': 'GB',
+  'Europe/Berlin': 'DE',
+  'Europe/Paris': 'FR',
+  'Europe/Rome': 'IT',
+  'Europe/Madrid': 'ES',
+  'Europe/Amsterdam': 'NL',
+  'Europe/Istanbul': 'TR',
+  'America/New_York': 'US',
+  'America/Chicago': 'US',
+  'America/Denver': 'US',
+  'America/Los_Angeles': 'US',
+  'America/Toronto': 'CA',
+  'Australia/Sydney': 'AU',
+};
+
+export function countryCodeToFlag(code: string): string {
+  const clean = String(code || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(clean)) return '🌍';
+  return String.fromCodePoint(
+    0x1f1e6 + clean.charCodeAt(0) - 65,
+    0x1f1e6 + clean.charCodeAt(1) - 65
+  );
+}
+
+export function resolveCountryMeta(rawCode?: string, fallbackName?: string): {
+  code: string;
+  name: string;
+  flag: string;
+} {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!code || code === 'XX' || code === 'T1' || !/^[A-Z]{2}$/.test(code)) {
+    return { code: 'UN', name: fallbackName || 'غير محدد', flag: '🌍' };
+  }
+  let name = ARABIC_COUNTRY_NAMES[code] || fallbackName || '';
+  if (!name && typeof Intl !== 'undefined' && typeof (Intl as any).DisplayNames === 'function') {
+    try {
+      const dn = new Intl.DisplayNames(['ar'], { type: 'region' });
+      name = dn.of(code) || code;
+    } catch {
+      name = code;
+    }
+  }
+  return {
+    code,
+    name: name || code,
+    flag: countryCodeToFlag(code),
+  };
+}
+
+export function detectClientCountryFallback(): { countryCode: string; countryName: string } {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const mapped = TIMEZONE_TO_COUNTRY[tz];
+    if (mapped) {
+      const meta = resolveCountryMeta(mapped);
+      return { countryCode: meta.code, countryName: meta.name };
+    }
+  } catch {}
+  return { countryCode: '', countryName: '' };
+}
+
+function classifySourceFromUrlAndReferrer(): string | null {
+  if (typeof window === 'undefined') return null;
   try {
     const params = new URLSearchParams(window.location.search || '');
-    const utm = (params.get('utm_source') || params.get('src') || '').toLowerCase().trim();
-    if (utm.includes('wa') || utm.includes('whatsapp')) return 'واتساب';
-    if (utm.includes('fb') || utm.includes('facebook')) return 'فيسبوك';
-    if (utm.includes('ig') || utm.includes('insta')) return 'إنستجرام';
-    if (utm.includes('tiktok') || utm.includes('tt')) return 'تيك توك';
-    if (utm.includes('google')) return 'جوجل';
-    if (params.get('ref')) return 'رابط إحالة عضو';
+    const utm = (params.get('utm_source') || params.get('src') || params.get('source') || '')
+      .toLowerCase()
+      .trim();
+
+    // Paid / platform click IDs (100% accurate attribution even when referrer is stripped)
+    if (params.get('gclid') || params.get('gbraid') || params.get('wbraid') || utm.includes('google') || utm === 'gads') {
+      return 'جوجل';
+    }
+    if (params.get('fbclid') || utm.includes('fb') || utm.includes('facebook') || utm.includes('meta')) {
+      return 'فيسبوك';
+    }
+    if (params.get('ttclid') || utm.includes('tiktok') || utm === 'tt') {
+      return 'تيك توك';
+    }
+    if (params.get('igshid') || utm.includes('ig') || utm.includes('insta')) {
+      return 'إنستجرام';
+    }
+    if (utm.includes('wa') || utm.includes('whatsapp')) {
+      return 'واتساب';
+    }
+    if (utm.includes('tg') || utm.includes('telegram')) {
+      return 'تيليجرام';
+    }
+    if (utm.includes('yt') || utm.includes('youtube')) {
+      return 'يوتيوب';
+    }
+    if (params.get('twclid') || utm.includes('twitter') || utm === 'x') {
+      return 'إكس (تويتر)';
+    }
+    if (params.get('sclid') || utm.includes('snap')) {
+      return 'سناب شات';
+    }
+    if (params.get('ref')) {
+      return 'رابط إحالة عضو';
+    }
+    if (utm) {
+      return 'مصادر أخرى';
+    }
 
     const ref = (document.referrer || '').toLowerCase();
-    if (!ref) return 'مباشر';
+    if (!ref) return null;
+    if (ref.includes('google.') || ref.includes('googlesyndication') || ref.includes('googleadservices')) {
+      return 'جوجل';
+    }
+    if (ref.includes('facebook.') || ref.includes('fb.com') || ref.includes('fb.me') || ref.includes('messenger.')) {
+      return 'فيسبوك';
+    }
+    if (ref.includes('tiktok.')) return 'تيك توك';
+    if (ref.includes('instagram.') || ref.includes('ig.me')) return 'إنستجرام';
     if (ref.includes('whatsapp') || ref.includes('wa.me')) return 'واتساب';
-    if (ref.includes('facebook') || ref.includes('fb.com') || ref.includes('m.facebook')) return 'فيسبوك';
-    if (ref.includes('instagram')) return 'إنستجرام';
-    if (ref.includes('tiktok')) return 'تيك توك';
-    if (ref.includes('google')) return 'جوجل';
+    if (ref.includes('t.me') || ref.includes('telegram')) return 'تيليجرام';
+    if (ref.includes('youtube.') || ref.includes('youtu.be')) return 'يوتيوب';
+    if (ref.includes('t.co') || ref.includes('twitter.') || ref.includes('x.com')) return 'إكس (تويتر)';
+    if (ref.includes('snapchat.')) return 'سناب شات';
     if (ref.includes(window.location.hostname.toLowerCase())) return 'من داخل المنظومة';
-    return 'رابط خارجي';
+    return 'مصادر أخرى';
   } catch {
-    return 'مباشر';
+    return null;
   }
+}
+
+export function detectTrafficSource(): string {
+  if (typeof window === 'undefined') return 'مباشر';
+  const fresh = classifySourceFromUrlAndReferrer();
+  try {
+    // Keep external campaign/social attribution sticky across the visitor's session so product clicks & orders credit the true ad/platform source
+    if (fresh && fresh !== 'من داخل المنظومة') {
+      sessionStorage.setItem(SESSION_SOURCE_KEY, fresh);
+      return fresh;
+    }
+    const sticky = sessionStorage.getItem(SESSION_SOURCE_KEY);
+    if (sticky) return sticky;
+  } catch {}
+  return fresh || 'مباشر';
 }
 
 export function detectDeviceType(): 'mobile' | 'desktop' {
@@ -151,8 +399,93 @@ export function detectDeviceType(): 'mobile' | 'desktop' {
   return 'desktop';
 }
 
+function normalizeGender(val: any): AnalyticsVisitorGender {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'male' || s === 'm' || s === 'ذكر' || s === 'رجال') return 'male';
+  if (s === 'female' || s === 'f' || s === 'أنثى' || s === 'انثى' || s === 'نساء') return 'female';
+  return 'unknown';
+}
+
+function normalizeAgeGroup(val: any): AnalyticsAgeGroup {
+  const s = String(val || '').trim();
+  if (s === '18-24' || s === '25-34' || s === '35-44' || s === '45-54' || s === '55+') return s;
+  const num = Number(s);
+  if (Number.isFinite(num) && num >= 13 && num <= 100) {
+    if (num <= 24) return '18-24';
+    if (num <= 34) return '25-34';
+    if (num <= 44) return '35-44';
+    if (num <= 54) return '45-54';
+    return '55+';
+  }
+  return 'unknown';
+}
+
+function resolveVisitorDemographics(): {
+  visitorGender: AnalyticsVisitorGender;
+  visitorAgeGroup: AnalyticsAgeGroup;
+} {
+  if (typeof window === 'undefined') {
+    return { visitorGender: 'unknown', visitorAgeGroup: 'unknown' };
+  }
+  let g: AnalyticsVisitorGender = 'unknown';
+  let a: AnalyticsAgeGroup = 'unknown';
+
+  // 1) Ad campaign UTM demographic tags (e.g., ?utm_gender=female&utm_age=25-34) — persisted per session
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const ug = normalizeGender(params.get('utm_gender') || params.get('gender'));
+    const ua = normalizeAgeGroup(params.get('utm_age') || params.get('age_group'));
+    if (ug !== 'unknown' || ua !== 'unknown') {
+      sessionStorage.setItem(SESSION_DEMO_KEY, JSON.stringify({ g: ug, a: ua }));
+      g = ug;
+      a = ua;
+    } else {
+      const saved = sessionStorage.getItem(SESSION_DEMO_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        g = normalizeGender(parsed?.g);
+        a = normalizeAgeGroup(parsed?.a);
+      }
+    }
+  } catch {}
+
+  // 2) Registered customer session (optional gender & age group chosen by customer)
+  if (g === 'unknown' || a === 'unknown') {
+    try {
+      const rawCust = localStorage.getItem('alshams_customer_session');
+      if (rawCust) {
+        const c = JSON.parse(rawCust);
+        if (g === 'unknown') g = normalizeGender(c?.gender);
+        if (a === 'unknown') a = normalizeAgeGroup(c?.ageGroup);
+      }
+    } catch {}
+  }
+
+  // 3) Logged-in member profile (if gender/ageGroup exists)
+  if (g === 'unknown' || a === 'unknown') {
+    try {
+      const rawProf = localStorage.getItem('alshams_profile');
+      if (rawProf) {
+        const p = JSON.parse(rawProf);
+        if (g === 'unknown') g = normalizeGender(p?.gender);
+        if (a === 'unknown') a = normalizeAgeGroup(p?.ageGroup);
+      }
+    } catch {}
+  }
+
+  return { visitorGender: g, visitorAgeGroup: a };
+}
+
 function resolveCurrentVisitorIdentity(): { name: string; role: string } {
   if (typeof window === 'undefined') return { name: 'زائر مباشر', role: 'visitor' };
+  try {
+    const rawCust = localStorage.getItem('alshams_customer_session');
+    if (rawCust) {
+      const c = JSON.parse(rawCust);
+      const cname = String(c?.name || '').trim();
+      if (cname) return { name: cname.slice(0, 60), role: 'عميل مسجّل' };
+    }
+  } catch {}
   try {
     const raw = localStorage.getItem('alshams_profile');
     if (raw) {
@@ -225,6 +558,9 @@ export function trackAnalyticsEvent(input: {
   }
 
   const visitor = resolveCurrentVisitorIdentity();
+  const demo = resolveVisitorDemographics();
+  const clientGeo = detectClientCountryFallback();
+
   const ev: AnalyticsEventRecord = {
     id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     ts: Date.now(),
@@ -238,12 +574,16 @@ export function trackAnalyticsEvent(input: {
     visitorRole: visitor.role,
     source: detectTrafficSource(),
     device: detectDeviceType(),
+    countryCode: clientGeo.countryCode || undefined,
+    countryName: clientGeo.countryName || undefined,
+    visitorGender: demo.visitorGender,
+    visitorAgeGroup: demo.visitorAgeGroup,
     refCode: input.refCode?.trim().slice(0, 40),
   };
 
   writeLocalEvent(ev);
 
-  // إرسال غير معطّل للسحابة (Cloudflare Worker / Express -> Supabase)
+  // إرسال غير معطّل للسحابة (Cloudflare Worker يُضيف كود الدولة الحقيقي من request.cf.country تلقائياً)
   try {
     void fetch('/api/analytics/event', {
       method: 'POST',
@@ -254,7 +594,7 @@ export function trackAnalyticsEvent(input: {
   } catch {}
 }
 
-function getDateKey(ts: number): string {
+export function getLocalDateKey(ts: number): string {
   const d = new Date(ts);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -268,21 +608,112 @@ function formatArabicDayLabel(dateKey: string): string {
   return `${Number(parts[2])}/${Number(parts[1])}`;
 }
 
+export function resolveDateWindow(options: {
+  days?: number;
+  preset?: AnalyticsDatePreset;
+  fromDate?: string;
+  toDate?: string;
+}): {
+  startTs: number;
+  endTs: number;
+  days: number;
+  preset: AnalyticsDatePreset;
+  fromDate: string;
+  toDate: string;
+  rangeLabelAr: string;
+} {
+  const now = new Date();
+  const todayKey = getLocalDateKey(now.getTime());
+
+  if (options.preset === 'custom' && (options.fromDate || options.toDate)) {
+    const rawFrom = (options.fromDate || options.toDate || todayKey).trim();
+    const rawTo = (options.toDate || options.fromDate || todayKey).trim();
+    const fromKey = rawFrom <= rawTo ? rawFrom : rawTo;
+    const toKey = rawFrom <= rawTo ? rawTo : rawFrom;
+
+    const startObj = new Date(`${fromKey}T00:00:00`);
+    const endObj = new Date(`${toKey}T23:59:59.999`);
+    const startTs = Number.isFinite(startObj.getTime()) ? startObj.getTime() : Date.now() - 30 * 864e5;
+    const endTs = Number.isFinite(endObj.getTime()) ? endObj.getTime() : Date.now();
+    const spanDays = Math.max(1, Math.min(365, Math.round((endTs - startTs) / 864e5) + 1));
+
+    return {
+      startTs,
+      endTs,
+      days: spanDays,
+      preset: 'custom',
+      fromDate: fromKey,
+      toDate: toKey,
+      rangeLabelAr: fromKey === toKey ? `يوم ${fromKey}` : `من ${fromKey} إلى ${toKey}`,
+    };
+  }
+
+  const preset: AnalyticsDatePreset =
+    options.preset ||
+    (options.days === 1 ? 'day' : options.days === 7 ? 'week' : 'month');
+
+  if (preset === 'day') {
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+    return {
+      startTs: startOfToday,
+      endTs: now.getTime(),
+      days: 1,
+      preset: 'day',
+      fromDate: todayKey,
+      toDate: todayKey,
+      rangeLabelAr: 'اليوم',
+    };
+  }
+
+  const daysCount = preset === 'week' ? 7 : Math.min(Math.max(Number(options.days || 30), 1), 365);
+  const startDate = new Date(now.getTime() - (daysCount - 1) * 864e5);
+  const startTs = new Date(
+    startDate.getFullYear(),
+    startDate.getMonth(),
+    startDate.getDate(),
+    0,
+    0,
+    0,
+    0
+  ).getTime();
+
+  return {
+    startTs,
+    endTs: now.getTime(),
+    days: daysCount,
+    preset,
+    fromDate: getLocalDateKey(startTs),
+    toDate: todayKey,
+    rangeLabelAr: preset === 'week' ? 'آخر 7 أيام (أسبوع)' : `آخر ${daysCount} يوماً`,
+  };
+}
+
+const AGE_BRACKET_LABELS: Record<'18-24' | '25-34' | '35-44' | '45-54' | '55+', string> = {
+  '18-24': '18 – 24 سنة',
+  '25-34': '25 – 34 سنة',
+  '35-44': '35 – 44 سنة',
+  '45-54': '45 – 54 سنة',
+  '55+': '55+ سنة',
+};
+
 export function buildAnalyticsSummaryFromEvents(
   events: AnalyticsEventRecord[],
   options: {
     scope: 'store' | 'supplier_store' | 'profile' | 'admin';
     targetKey?: string;
     days?: number;
+    preset?: AnalyticsDatePreset;
+    fromDate?: string;
+    toDate?: string;
   }
 ): AnalyticsSummaryResponse {
-  const days = Math.min(Math.max(Number(options.days || 30), 1), 365);
-  const cutoffTs = Date.now() - days * 24 * 60 * 60 * 1000;
+  const windowInfo = resolveDateWindow(options);
   const normalizedTarget = (options.targetKey || '').trim().toLowerCase();
 
-  // تصفية الأحداث حسب النطاق والفترة
+  // تصفية الأحداث حسب النطاق والفترة الزمنية الدقيقة
   const scoped = events.filter((ev) => {
-    if (!ev || typeof ev.ts !== 'number' || ev.ts < cutoffTs) return false;
+    if (!ev || typeof ev.ts !== 'number') return false;
+    if (ev.ts < windowInfo.startTs || ev.ts > windowInfo.endTs) return false;
     if (options.scope === 'admin') return true;
     if (options.scope === 'store') {
       return (
@@ -302,11 +733,11 @@ export function buildAnalyticsSummaryFromEvents(
     return false;
   });
 
-  // تجهيز سلسلة الأيام (آخر N يوم — بحد أقصى 14 عموداً مرئياً بوضوح لو 30 يوم نجمع يوم بيوم أو نعرض آخر 14 يوم)
-  const chartDaysCount = Math.min(days, 14);
+  // بناء سلسلة الأيام للرسم البياني (بحد أقصى 16 عموداً واضحاً داخل الفترة المختارة)
   const dayBuckets = new Map<string, AnalyticsDailyPoint>();
+  const chartDaysCount = Math.min(windowInfo.days, 16);
   for (let i = chartDaysCount - 1; i >= 0; i--) {
-    const dk = getDateKey(Date.now() - i * 24 * 60 * 60 * 1000);
+    const dk = getLocalDateKey(windowInfo.endTs - i * 864e5);
     dayBuckets.set(dk, {
       dateKey: dk,
       label: formatArabicDayLabel(dk),
@@ -324,11 +755,40 @@ export function buildAnalyticsSummaryFromEvents(
   let mobileCount = 0;
   let desktopCount = 0;
 
-  const sourceMap = new Map<string, number>();
+  const sourceMap = new Map<
+    string,
+    { count: number; views: number; clicks: number; conversions: number }
+  >();
+  const countryMap = new Map<
+    string,
+    {
+      countryCode: string;
+      countryName: string;
+      flag: string;
+      views: number;
+      clicks: number;
+      conversions: number;
+      total: number;
+    }
+  >();
   const itemMap = new Map<string, AnalyticsTopItem>();
 
+  let maleCount = 0;
+  let femaleCount = 0;
+  let unknownDemoCount = 0;
+  const ageAcc: Record<
+    '18-24' | '25-34' | '35-44' | '45-54' | '55+',
+    { male: number; female: number }
+  > = {
+    '18-24': { male: 0, female: 0 },
+    '25-34': { male: 0, female: 0 },
+    '35-44': { male: 0, female: 0 },
+    '45-54': { male: 0, female: 0 },
+    '55+': { male: 0, female: 0 },
+  };
+
   for (const ev of scoped) {
-    const dk = getDateKey(ev.ts);
+    const dk = getLocalDateKey(ev.ts);
     const bucket = dayBuckets.get(dk);
 
     const isView =
@@ -367,9 +827,46 @@ export function buildAnalyticsSummaryFromEvents(
     if (ev.device === 'mobile') mobileCount++;
     else desktopCount++;
 
+    // 1) Traffic Source Breakdown (Views + Clicks + Conversions)
     const src = ev.source || 'مباشر';
-    sourceMap.set(src, (sourceMap.get(src) || 0) + 1);
+    const srcAcc = sourceMap.get(src) || { count: 0, views: 0, clicks: 0, conversions: 0 };
+    srcAcc.count++;
+    if (isView) srcAcc.views++;
+    if (isClick) srcAcc.clicks++;
+    if (isConversion) srcAcc.conversions++;
+    sourceMap.set(src, srcAcc);
 
+    // 2) Country Breakdown (Worldwide via Cloudflare Edge + fallback)
+    const cMeta = resolveCountryMeta(ev.countryCode, ev.countryName);
+    const cAcc = countryMap.get(cMeta.code) || {
+      countryCode: cMeta.code,
+      countryName: cMeta.name,
+      flag: cMeta.flag,
+      views: 0,
+      clicks: 0,
+      conversions: 0,
+      total: 0,
+    };
+    cAcc.total++;
+    if (isView) cAcc.views++;
+    if (isClick) cAcc.clicks++;
+    if (isConversion) cAcc.conversions++;
+    countryMap.set(cMeta.code, cAcc);
+
+    // 3) Real Audience Demographics (Gender × Age Groups)
+    const g = normalizeGender(ev.visitorGender);
+    const ag = normalizeAgeGroup(ev.visitorAgeGroup);
+    if (g === 'male') {
+      maleCount++;
+      if (ag !== 'unknown') ageAcc[ag].male++;
+    } else if (g === 'female') {
+      femaleCount++;
+      if (ag !== 'unknown') ageAcc[ag].female++;
+    } else {
+      unknownDemoCount++;
+    }
+
+    // 4) Top Products / Items
     if (ev.itemId || ev.itemTitle) {
       const iKey = ev.itemId || ev.itemTitle || 'item';
       const cur = itemMap.get(iKey) || {
@@ -397,13 +894,50 @@ export function buildAnalyticsSummaryFromEvents(
 
   const totalSourceEvents = Math.max(1, scoped.length);
   const sources: AnalyticsSourceStat[] = Array.from(sourceMap.entries())
-    .map(([source, count]) => ({
+    .map(([source, stat]) => ({
       source,
-      count,
-      percent: Math.round((count / totalSourceEvents) * 100),
+      count: stat.count,
+      views: stat.views,
+      clicks: stat.clicks,
+      conversions: stat.conversions,
+      percent: Math.round((stat.count / totalSourceEvents) * 100),
     }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 6);
+    .sort((a, b) => b.conversions * 5 + b.count - (a.conversions * 5 + a.count))
+    .slice(0, 10);
+
+  const countries: AnalyticsCountryStat[] = Array.from(countryMap.values())
+    .map((c) => ({
+      ...c,
+      percent: Math.round((c.total / totalSourceEvents) * 100),
+    }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 12);
+
+  const knownDemoTotal = maleCount + femaleCount;
+  const ageGroups: AnalyticsAgeGenderRow[] = ANALYTICS_AGE_BRACKETS.map((bracket) => {
+    const m = ageAcc[bracket].male;
+    const f = ageAcc[bracket].female;
+    const t = m + f;
+    return {
+      ageGroup: bracket,
+      labelAr: AGE_BRACKET_LABELS[bracket],
+      male: m,
+      female: f,
+      total: t,
+      malePercent: knownDemoTotal > 0 ? Math.round((m / knownDemoTotal) * 100) : 0,
+      femalePercent: knownDemoTotal > 0 ? Math.round((f / knownDemoTotal) * 100) : 0,
+    };
+  });
+
+  const demographics: AnalyticsDemographicsSummary = {
+    knownTotal: knownDemoTotal,
+    unknownTotal: unknownDemoCount,
+    maleCount,
+    femaleCount,
+    malePercent: knownDemoTotal > 0 ? Math.round((maleCount / knownDemoTotal) * 100) : 0,
+    femalePercent: knownDemoTotal > 0 ? Math.round((femaleCount / knownDemoTotal) * 100) : 0,
+    ageGroups,
+  };
 
   const topItems = Array.from(itemMap.values())
     .sort((a, b) => b.totalScore - a.totalScore)
@@ -422,7 +956,11 @@ export function buildAnalyticsSummaryFromEvents(
   const recentFeed = [...scoped].sort((a, b) => b.ts - a.ts).slice(0, 30);
 
   const result: AnalyticsSummaryResponse = {
-    days,
+    days: windowInfo.days,
+    preset: windowInfo.preset,
+    fromDate: windowInfo.fromDate,
+    toDate: windowInfo.toDate,
+    rangeLabelAr: windowInfo.rangeLabelAr,
     totalViews,
     totalClicks,
     whatsappClicks,
@@ -433,6 +971,8 @@ export function buildAnalyticsSummaryFromEvents(
     desktopPercent,
     dailySeries: Array.from(dayBuckets.values()),
     sources,
+    countries,
+    demographics,
     topItems,
     recentFeed,
   };
@@ -572,14 +1112,20 @@ export async function fetchAnalyticsSummary(options: {
   scope: 'store' | 'supplier_store' | 'profile' | 'admin';
   targetKey?: string;
   days?: number;
+  preset?: AnalyticsDatePreset;
+  fromDate?: string;
+  toDate?: string;
 }): Promise<AnalyticsSummaryResponse> {
+  const windowInfo = resolveDateWindow(options);
   const localEvents = readLocalEvents();
   let cloudEvents: AnalyticsEventRecord[] = [];
 
   try {
     const qs = new URLSearchParams({
       scope: options.scope,
-      days: String(options.days || 30),
+      days: String(windowInfo.days),
+      fromTs: String(windowInfo.startTs),
+      toTs: String(windowInfo.endTs),
       ...(options.targetKey ? { targetKey: options.targetKey } : {}),
     });
     const res = await fetch(`/api/analytics/summary?${qs.toString()}`);
@@ -593,12 +1139,12 @@ export async function fetchAnalyticsSummary(options: {
     // Fallback cleanly to local events
   }
 
-  // دمج الأحداث السحابية والمحلية بدون أي تكرار (بواسطة id)
+  // دمج الأحداث السحابية والمحلية بدون أي تكرار (بواسطة id — مع أولوية بيانات السحابة لأنها تحمل دولة Cloudflare الحقيقية)
   const mergedMap = new Map<string, AnalyticsEventRecord>();
-  for (const ev of cloudEvents) {
+  for (const ev of localEvents) {
     if (ev && ev.id) mergedMap.set(ev.id, ev);
   }
-  for (const ev of localEvents) {
+  for (const ev of cloudEvents) {
     if (ev && ev.id) mergedMap.set(ev.id, ev);
   }
 

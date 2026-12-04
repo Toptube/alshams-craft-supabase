@@ -6,12 +6,9 @@ import {
   Eye,
   MessageCircle,
   MousePointerClick,
-  RefreshCw,
   ShoppingBag,
-  Smartphone,
   Sparkles,
   TrendingUp,
-  Monitor,
   AlertCircle,
 } from 'lucide-react';
 import {
@@ -24,11 +21,15 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AnalyticsDateFilter,
   AnalyticsSummaryResponse,
   fetchAnalyticsSummary,
   formatAnalyticsEventLabelAr,
+  resolveCountryMeta,
 } from '../../services/analyticsTrackingService';
 import { buildProductLandingUrl } from '../../lib/appRoutes';
+import { AnalyticsDateFilterBar } from './AnalyticsDateFilterBar';
+import { AnalyticsAudienceBreakdown } from './AnalyticsAudienceBreakdown';
 
 export interface StoreCatalogItemBrief {
   id: string;
@@ -53,18 +54,20 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
   onCopyStoreUrl,
   onTriggerPostDesigner,
 }) => {
-  const [days, setDays] = useState<7 | 30 | 90>(30);
+  const [dateFilter, setDateFilter] = useState<AnalyticsDateFilter>({ preset: 'month' });
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<AnalyticsSummaryResponse | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const loadData = async (selectedDays: number) => {
+  const loadData = async (activeFilter: AnalyticsDateFilter) => {
     setLoading(true);
     try {
       const res = await fetchAnalyticsSummary({
         scope: role === 'supplier' ? 'supplier_store' : 'store',
         targetKey: storeSlug,
-        days: selectedDays,
+        preset: activeFilter.preset,
+        fromDate: activeFilter.fromDate,
+        toDate: activeFilter.toDate,
       });
       setSummary(res);
     } finally {
@@ -73,8 +76,8 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
   };
 
   useEffect(() => {
-    void loadData(days);
-  }, [role, storeSlug, days]);
+    void loadData(dateFilter);
+  }, [role, storeSlug, dateFilter.preset, dateFilter.fromDate, dateFilter.toDate]);
 
   // منتجات شغالة (عليها مشاهدات/نقرات) vs منتجات نايمة (محتاجة تنشيط وبوست)
   const inactiveItems = useMemo(() => {
@@ -112,32 +115,12 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl bg-[#EFE9DC] dark:bg-[#132040] p-1 border border-[#D4CCBC] dark:border-[#22355E]">
-            {([7, 30, 90] as const).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDays(d)}
-                className={`px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
-                  days === d
-                    ? 'bg-[#0C1427] dark:bg-[#F59E0B] text-white dark:text-[#0C1427]'
-                    : 'text-[#475569] dark:text-[#CBD5E1] hover:text-[#0C1427]'
-                }`}
-              >
-                {d === 7 ? '7 أيام' : d === 30 ? '30 يوماً' : '90 يوماً'}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => void loadData(days)}
-            className="p-2 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#0C1427] dark:text-[#F7F3EA] cursor-pointer"
-            title="تحديث البيانات"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
+        <AnalyticsDateFilterBar
+          filter={dateFilter}
+          onChange={setDateFilter}
+          loading={loading}
+          onRefresh={() => void loadData(dateFilter)}
+        />
       </div>
 
       {/* 4 Executive KPI Cards */}
@@ -193,7 +176,7 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
       <div className="rounded-2xl bg-white dark:bg-[#0D162E] border border-[#E5DEC9] dark:border-[#1E2E52] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-            حركة الزيارات والنقرات اليومية (آخر {Math.min(days, 14)} يوم)
+            حركة الزيارات والنقرات اليومية ({summary?.rangeLabelAr || 'آخر 30 يوماً'})
           </h3>
           <div className="flex items-center gap-4 text-[11px] font-bold">
             <span className="inline-flex items-center gap-1.5 text-[#EA580C]">
@@ -369,64 +352,20 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
         </div>
       </div>
 
-      {/* Traffic Sources + Devices + Recent Live Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#0D162E] border border-[#E5DEC9] dark:border-[#1E2E52] p-4 sm:p-5 space-y-4">
-          <h3 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-            مصادر الزيارات والأجهزة
-          </h3>
+      {/* Traffic Sources + Countries Worldwide + Gender & Age Demographics */}
+      <AnalyticsAudienceBreakdown summary={summary} showDevices={true} />
 
-          {summary && summary.sources.length > 0 ? (
-            <div className="space-y-2.5">
-              {summary.sources.map((src) => (
-                <div key={src.source} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-[#0C1427] dark:text-[#F7F3EA]">{src.source}</span>
-                    <span className="font-mono tabular-nums text-[#64748B] dark:text-[#94A3B8]">
-                      {src.count} ({src.percent}%)
-                    </span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-[#EFE9DC] dark:bg-[#132040] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#EA580C]"
-                      style={{ width: `${Math.max(6, src.percent)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-              سيظهر هنا توزيع الزوار من واتساب، فيسبوك، إنستجرام، وسوق الشمساوية فور بدء الزيارات.
-            </p>
-          )}
+      {/* Recent Live Activity Feed */}
+      <div className="rounded-2xl bg-white dark:bg-[#0D162E] border border-[#E5DEC9] dark:border-[#1E2E52] p-4 sm:p-5 space-y-3">
+        <h3 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+          سجل آخر الزيارات والتفاعلات الحية
+        </h3>
 
-          <div className="pt-3 border-t border-[#ECE6D9] dark:border-[#1B2B4E] grid grid-cols-2 gap-2.5 text-xs font-bold">
-            <div className="rounded-xl bg-[#FAF7F0] dark:bg-[#091124] p-3 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[#475569] dark:text-[#CBD5E1]">
-                <Smartphone className="w-4 h-4 text-[#EA580C]" />
-                موبايل
-              </span>
-              <span className="font-mono tabular-nums font-black">{summary?.mobilePercent ?? 0}%</span>
-            </div>
-            <div className="rounded-xl bg-[#FAF7F0] dark:bg-[#091124] p-3 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[#475569] dark:text-[#CBD5E1]">
-                <Monitor className="w-4 h-4 text-sky-600" />
-                كمبيوتر
-              </span>
-              <span className="font-mono tabular-nums font-black">{summary?.desktopPercent ?? 0}%</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#0D162E] border border-[#E5DEC9] dark:border-[#1E2E52] p-4 sm:p-5 space-y-3">
-          <h3 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-            سجل آخر الزيارات والتفاعلات الحية
-          </h3>
-
-          {summary && summary.recentFeed.length > 0 ? (
-            <div className="divide-y divide-[#ECE6D9] dark:divide-[#1B2B4E] max-h-64 overflow-y-auto">
-              {summary.recentFeed.slice(0, 12).map((ev) => (
+        {summary && summary.recentFeed.length > 0 ? (
+          <div className="divide-y divide-[#ECE6D9] dark:divide-[#1B2B4E] max-h-64 overflow-y-auto">
+            {summary.recentFeed.slice(0, 15).map((ev) => {
+              const cMeta = resolveCountryMeta(ev.countryCode, ev.countryName);
+              return (
                 <div key={ev.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <p className="font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
@@ -434,7 +373,8 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
                       {ev.itemTitle ? ` (${ev.itemTitle})` : ''}
                     </p>
                     <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                      المصدر: {ev.source} · {ev.device === 'mobile' ? 'موبايل' : 'كمبيوتر'}
+                      المصدر: {ev.source} · {cMeta.flag} {cMeta.name} ·{' '}
+                      {ev.device === 'mobile' ? 'موبايل' : 'كمبيوتر'}
                     </p>
                   </div>
                   <span className="text-[11px] font-mono text-[#64748B] dark:text-[#94A3B8] shrink-0">
@@ -446,14 +386,14 @@ export const StoreAnalyticsPanel: React.FC<StoreAnalyticsPanelProps> = ({
                     })}
                   </span>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <p className="py-8 text-center text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">
-              أي زيارة أو نقرة على متجرك أو منتجاتك ستظهر هنا فوراً بالاسم والمصدر والوقت.
-            </p>
-          )}
-        </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="py-8 text-center text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">
+            أي زيارة أو نقرة على متجرك أو منتجاتك ستظهر هنا فوراً بالاسم والمصدر والدولة والوقت.
+          </p>
+        )}
       </div>
     </div>
   );
