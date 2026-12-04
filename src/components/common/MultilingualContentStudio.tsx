@@ -77,7 +77,7 @@ export const MultilingualContentStudio: React.FC<MultilingualContentStudioProps>
     nonArabicEnabled[0] || 'en'
   );
   const [translating, setTranslating] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState<'ar' | 'en' | null>(null);
 
   const toggleLanguage = (code: PublicLocaleCode) => {
@@ -145,7 +145,10 @@ export const MultilingualContentStudio: React.FC<MultilingualContentStudioProps>
       }
     });
     if (Object.keys(payload).length === 0) {
-      setStatusMsg('اكتب النصوص العربية أولاً ثم اضغط على الترجمة التلقائية.');
+      setStatusMsg({
+        type: 'warning',
+        text: 'اكتب النصوص العربية في المتجر أولاً ثم اضغط على الترجمة التلقائية.',
+      });
       return;
     }
     setTranslating(true);
@@ -163,9 +166,15 @@ export const MultilingualContentStudio: React.FC<MultilingualContentStudioProps>
         });
         playSuccessSound();
         const langMeta = PUBLIC_LANGUAGES.find((l) => l.code === targetLang);
-        setStatusMsg(`تمت الترجمة تلقائياً إلى ${langMeta?.nameAr || targetLang} بنجاح ✨ — يمكنك مراجعتها وتعديلها`);
+        setStatusMsg({
+          type: 'success',
+          text: `تمت الترجمة تلقائياً إلى ${langMeta?.nameAr || targetLang} بنجاح ✨ — يمكنك مراجعتها وتعديلها بحرية.`,
+        });
       } else {
-        setStatusMsg(res.error || 'تعذرت الترجمة التلقائية حالياً — يمكنك الكتابة يدوياً.');
+        setStatusMsg({
+          type: 'warning',
+          text: res.error || 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.',
+        });
       }
     } finally {
       setTranslating(false);
@@ -412,20 +421,31 @@ export const MultilingualContentStudio: React.FC<MultilingualContentStudioProps>
             </button>
           </div>
 
+          <p className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+            نصوص متجرك العربية محفوظة وتظهر للزوار العرب تلقائياً — هذه الخانات اختيارية لترجمة نصوص المتجر للزوار الأجانب، ويمكنك ترجمتها كلها بضغطة واحدة مجاناً.
+          </p>
+
           {statusMsg && (
-            <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-200">
-              {statusMsg}
+            <div
+              className={`px-3 py-2 rounded-xl border text-xs font-bold ${
+                statusMsg.type === 'success'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              {statusMsg.text}
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {fields.map((f) => {
               const translatedVal = translations?.[activeEditLang]?.[f.key] || '';
+              const localizedPlaceholder = `اكتب الترجمة بـ ${currentLangMeta.nameAr} هنا أو اضغط زر الترجمة التلقائية بالأعلى...`;
               return (
                 <div key={f.key} className={f.multiline ? 'sm:col-span-2' : ''}>
                   <label className="flex items-center justify-between gap-2 text-[11px] font-black mb-1">
                     <span>
-                      {f.labelAr} ({currentLangMeta.flag} {currentLangMeta.nativeName})
+                      {f.labelAr} ({currentLangMeta.flag} {currentLangMeta.nameAr})
                     </span>
                     {f.sourceArabicValue && (
                       <span className="text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8] truncate max-w-[160px]">
@@ -439,7 +459,7 @@ export const MultilingualContentStudio: React.FC<MultilingualContentStudioProps>
                       rows={3}
                       value={translatedVal}
                       onChange={(e) => handleFieldChange(activeEditLang, f.key, e.target.value)}
-                      placeholder={f.placeholderEn || `Enter ${currentLangMeta.nativeName} translation...`}
+                      placeholder={localizedPlaceholder}
                       className="w-full px-3 py-2 rounded-xl bg-[#F7F3EA] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] focus:border-[#EA580C] focus:outline-none text-xs font-bold"
                     />
                   ) : (
@@ -448,7 +468,7 @@ export const MultilingualContentStudio: React.FC<MultilingualContentStudioProps>
                       dir={currentLangMeta.dir}
                       value={translatedVal}
                       onChange={(e) => handleFieldChange(activeEditLang, f.key, e.target.value)}
-                      placeholder={f.placeholderEn || `Enter ${currentLangMeta.nativeName} translation...`}
+                      placeholder={localizedPlaceholder}
                       className="w-full px-3 py-2 rounded-xl bg-[#F7F3EA] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] focus:border-[#EA580C] focus:outline-none text-xs font-bold"
                     />
                   )}

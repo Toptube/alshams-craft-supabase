@@ -3073,15 +3073,286 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     return handleEdgeDeleteStorageMediaUrls(request, env);
   }
 
-  // Default fallback for unmapped advanced Express-only routes
+  // 19. 100% Free Zero-Key Auto-Translation Engine (Google GTX + MyMemory + optional AI backup)
+  if (path === '/api/translate' && method === 'POST') {
+    return handleEdgeTranslate(request, url, env);
+  }
+
+  // Default fallback for unmapped routes: never expose technical details to end users; quietly alert Super Admin
+  try {
+    const caller = await verifySupabaseUser(request, env).catch(() => null);
+    await notifySuperAdminTechnicalIssue(env, {
+      feature: 'مسار غير مرتبط بالسحابة',
+      path,
+      detail: `طلب على مسار غير مدعوم في السحابة (${method} ${path})`,
+      userEmail: caller?.email || request.headers.get('x-user-email') || '',
+    });
+  } catch {}
+
   return jsonResponse(
     {
       ok: false,
-      error: 'هذا المسار المتقدم يتطلب ربط خادم Node/Express خارجي عبر BACKEND_API_ORIGIN.',
-      path,
+      error: 'هذه الخدمة غير متاحة حالياً، يرجى المحاولة لاحقاً.',
     },
     501
   );
+}
+
+// ============================================================================
+// Private Super Admin Technical Alert Dispatcher (Rate-Limited, Never Shown to End Users)
+// ============================================================================
+const EDGE_TECH_ALERT_COOLDOWN_MS = 5 * 60 * 1000;
+const edgeTechAlertLastSent = new Map<string, number>();
+
+async function notifySuperAdminTechnicalIssue(
+  env: CloudflareEnv,
+  info: { feature: string; path: string; detail: string; userEmail?: string }
+): Promise<void> {
+  try {
+    const throttleKey = `${info.feature}|${info.path}`;
+    const now = Date.now();
+    const prev = edgeTechAlertLastSent.get(throttleKey) || 0;
+    if (now - prev < EDGE_TECH_ALERT_COOLDOWN_MS) return;
+    edgeTechAlertLastSent.set(throttleKey, now);
+
+    const adminTarget = await resolveAdminAlertTarget(env).catch(() => null);
+    if (!adminTarget?.tgToken || !adminTarget?.tgChatId) return;
+
+    const cleanDetail = String(info.detail || '').trim().slice(0, 320);
+    const cleanUser = String(info.userEmail || '').trim().slice(0, 120);
+    const alertText = [
+      `🛠️ تنبيه فني تلقائي — للسوبر أدمن فقط`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `📌 القسم: ${String(info.feature || 'النظام').slice(0, 80)}`,
+      `🔗 المسار: ${String(info.path || '/').slice(0, 140)}`,
+      cleanUser ? `👤 الحساب: ${cleanUser}` : '',
+      `📝 التفاصيل: ${cleanDetail}`,
+      `✅ تم إظهار رسالة لطيفة غير تقنية للمستخدم.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    await Promise.race([
+      sendTelegramOrderAlert(adminTarget.tgToken, adminTarget.tgChatId, alertText),
+      new Promise((resolve) => setTimeout(resolve, 2500)),
+    ]);
+  } catch {}
+}
+
+// ============================================================================
+// 100% Free Zero-API-Key Edge Translation Engine (/api/translate)
+// ============================================================================
+const EDGE_TRANSLATE_LANG_ALLOWLIST = new Set(['ar', 'en', 'fr', 'de', 'es', 'it', 'tr', 'nl']);
+
+async function edgeTranslateViaGoogleFree(
+  text: string,
+  sourceLang: string,
+  targetLang: string
+): Promise<string | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    const endpoint = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+      sourceLang
+    )}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text.slice(0, 1500))}`;
+    const res = await fetch(endpoint, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0 (compatible; AlShamsawyaEdge/1.0)',
+      },
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
+    const translated = data[0]
+      .map((seg: any) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('')
+      .trim();
+    return translated || null;
+  } catch {
+    return null;
+  }
+}
+
+async function edgeTranslateViaMyMemory(
+  text: string,
+  sourceLang: string,
+  targetLang: string
+): Promise<string | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    const endpoint = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+      text.slice(0, 480)
+    )}&langpair=${encodeURIComponent(`${sourceLang}|${targetLang}`)}`;
+    const res = await fetch(endpoint, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    const translated = String(data?.responseData?.translatedText || '').trim();
+    if (!translated || translated.toUpperCase().includes('MYMEMORY WARNING')) {
+      return null;
+    }
+    return translated;
+  } catch {
+    return null;
+  }
+}
+
+async function handleEdgeTranslate(
+  request: Request,
+  url: URL,
+  env: CloudflareEnv
+): Promise<Response> {
+  const friendlyFallback = 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.';
+
+  // Basic abuse protection: allow authenticated users OR same-origin browser requests from this app
+  const caller = await verifySupabaseUser(request, env).catch(() => null);
+  const originHeader = request.headers.get('origin') || '';
+  const refererHeader = request.headers.get('referer') || '';
+  let isSameOrigin = false;
+  try {
+    if (originHeader && new URL(originHeader).host === url.host) isSameOrigin = true;
+    else if (refererHeader && new URL(refererHeader).host === url.host) isSameOrigin = true;
+  } catch {}
+  if (!caller && !isSameOrigin) {
+    return jsonResponse({ success: false, error: 'يرجى تسجيل الدخول للمتابعة.' }, 401);
+  }
+
+  const body: any = await request.json().catch(() => ({}));
+  const rawFields = body?.fields;
+  if (!rawFields || typeof rawFields !== 'object' || Array.isArray(rawFields)) {
+    return jsonResponse(
+      { success: false, error: 'يرجى كتابة النصوص العربية أولاً قبل الترجمة.' },
+      400
+    );
+  }
+
+  const rawSource = String(body?.sourceLang || 'ar').toLowerCase().trim();
+  const rawTarget = String(body?.targetLang || 'en').toLowerCase().trim();
+  const sourceCode = EDGE_TRANSLATE_LANG_ALLOWLIST.has(rawSource) ? rawSource : 'ar';
+  const targetCode = EDGE_TRANSLATE_LANG_ALLOWLIST.has(rawTarget) ? rawTarget : 'en';
+
+  const cleanFields: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawFields)) {
+    if (Object.keys(cleanFields).length >= 25) break;
+    const cleanKey = String(k || '').trim().slice(0, 80);
+    if (cleanKey && typeof v === 'string' && v.trim()) {
+      cleanFields[cleanKey] = v.trim().slice(0, 1800);
+    }
+  }
+
+  if (Object.keys(cleanFields).length === 0) {
+    return jsonResponse(
+      { success: false, error: 'اكتب النصوص العربية أولاً ثم اضغط على الترجمة التلقائية.' },
+      400
+    );
+  }
+
+  if (sourceCode === targetCode) {
+    return jsonResponse({ success: true, translations: cleanFields, provider: 'identity' });
+  }
+
+  // Translate all fields in parallel using 100% free, zero-API-key providers (Google GTX -> MyMemory)
+  const translations: Record<string, string> = {};
+  let usedGoogle = false;
+  let usedMyMemory = false;
+
+  await Promise.all(
+    Object.entries(cleanFields).map(async ([k, val]) => {
+      const gTr = await edgeTranslateViaGoogleFree(val, sourceCode, targetCode);
+      if (gTr) {
+        translations[k] = gTr;
+        usedGoogle = true;
+        return;
+      }
+      const mTr = await edgeTranslateViaMyMemory(val, sourceCode, targetCode);
+      if (mTr) {
+        translations[k] = mTr;
+        usedMyMemory = true;
+      }
+    })
+  );
+
+  if (Object.keys(translations).length > 0) {
+    return jsonResponse({
+      success: true,
+      translations,
+      provider: usedGoogle ? 'google_free' : usedMyMemory ? 'mymemory_free' : 'free',
+    });
+  }
+
+  // Optional backup via Groq if configured on Cloudflare Workers secrets
+  const groqKey = String(env.GROQ_API_KEY || env.GROQ_API_KEY_SECONDARY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+  if (groqKey) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groqKey}`,
+        },
+        body: JSON.stringify({
+          model: env.GROQ_MODEL || 'openai/gpt-oss-20b',
+          temperature: 0.2,
+          max_tokens: 1400,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Translate every JSON value naturally for an online handmade craft storefront. Keep all keys exact. Return ONLY valid raw JSON.',
+            },
+            {
+              role: 'user',
+              content: `Translate from ${sourceCode} to ${targetCode}:\n${JSON.stringify(cleanFields)}`,
+            },
+          ],
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (groqRes.ok) {
+        const gData: any = await groqRes.json();
+        const rawText = String(gData?.choices?.[0]?.message?.content || '')
+          .replace(/<think>[\s\S]*?<\/think>/gi, '')
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        const sIdx = rawText.indexOf('{');
+        const eIdx = rawText.lastIndexOf('}');
+        if (sIdx !== -1 && eIdx > sIdx) {
+          const parsed = JSON.parse(rawText.slice(sIdx, eIdx + 1));
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const out: Record<string, string> = {};
+            for (const [k, v] of Object.entries(parsed)) {
+              if (typeof v === 'string' && v.trim() && cleanFields[k]) {
+                out[k] = v.trim();
+              }
+            }
+            if (Object.keys(out).length > 0) {
+              return jsonResponse({ success: true, translations: out, provider: 'groq_backup' });
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // All providers failed: quietly notify Super Admin, show friendly non-technical message to user
+  await notifySuperAdminTechnicalIssue(env, {
+    feature: 'الترجمة التلقائية للمتجر',
+    path: '/api/translate',
+    detail: `تعذر الوصول لمزودي الترجمة المجانيين (${sourceCode} -> ${targetCode}, حقول: ${Object.keys(cleanFields).length})`,
+    userEmail: caller?.email || request.headers.get('x-user-email') || '',
+  });
+
+  return jsonResponse({ success: false, error: friendlyFallback }, 200);
 }
 
 // ============================================================================

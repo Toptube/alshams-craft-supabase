@@ -62,6 +62,35 @@ function extractJsonObject(raw: string): Record<string, string> | null {
   return null;
 }
 
+async function translateSingleViaGoogleFree(
+  text: string,
+  sourceLang: string,
+  targetLang: string
+): Promise<string | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+      sourceLang
+    )}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text.slice(0, 1500))}`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
+    const translated = data[0]
+      .map((seg: any) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('')
+      .trim();
+    return translated || null;
+  } catch {
+    return null;
+  }
+}
+
 async function translateSingleViaMyMemory(
   text: string,
   sourceLang: string,
@@ -258,21 +287,38 @@ ${JSON.stringify(cleanFields, null, 2)}`;
     }
   }
 
-  // 4. Tier-4 emergency keyless public fallback (MyMemory) so translation stays resilient
+  // 4. Tier-4 100% free zero-key public translation fallback (Google GTX -> MyMemory in parallel)
   try {
-    const entries = Object.entries(cleanFields);
+    const safeSource = LANG_NAMES[sourceCode] ? sourceCode : 'ar';
+    const safeTarget = LANG_NAMES[targetCode] ? targetCode : 'en';
+    const entries = Object.entries(cleanFields).slice(0, 25);
     const out: Record<string, string> = {};
-    for (const [k, val] of entries) {
-      const tr = await translateSingleViaMyMemory(val, sourceCode, targetCode);
-      if (tr) out[k] = tr;
-    }
+    let usedGoogle = false;
+    await Promise.all(
+      entries.map(async ([k, val]) => {
+        const gTr = await translateSingleViaGoogleFree(val, safeSource, safeTarget);
+        if (gTr) {
+          out[k] = gTr;
+          usedGoogle = true;
+          return;
+        }
+        const mTr = await translateSingleViaMyMemory(val, safeSource, safeTarget);
+        if (mTr) {
+          out[k] = mTr;
+        }
+      })
+    );
     if (Object.keys(out).length > 0) {
-      return { success: true, translations: out, provider: 'mymemory' };
+      return {
+        success: true,
+        translations: out,
+        provider: usedGoogle ? 'google_free' : 'mymemory',
+      };
     }
   } catch {}
 
   return {
     success: false,
-    error: 'تعذرت الترجمة التلقائية مؤقتاً — يمكنك كتابة الترجمة يدوياً في الحقول أدناه.',
+    error: 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.',
   };
 }

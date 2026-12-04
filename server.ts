@@ -6678,7 +6678,7 @@ app.post('/api/translate', requireAuth, async (req: AuthenticatedRequest, res: R
   try {
     const { fields, targetLang, sourceLang } = req.body || {};
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
-      res.status(400).json({ success: false, error: 'حقول الترجمة مطلوبة' });
+      res.status(400).json({ success: false, error: 'يرجى كتابة النصوص العربية أولاً قبل الترجمة.' });
       return;
     }
     const result = await translateFieldsBatch(
@@ -6688,7 +6688,11 @@ app.post('/api/translate', requireAuth, async (req: AuthenticatedRequest, res: R
     );
     res.json(result);
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || 'تعذرت الترجمة' });
+    console.warn('[Translate Route Error]:', String(err?.message || '').slice(0, 180));
+    res.status(500).json({
+      success: false,
+      error: 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.',
+    });
   }
 });
 

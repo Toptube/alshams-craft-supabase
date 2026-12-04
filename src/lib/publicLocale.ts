@@ -179,8 +179,22 @@ export function resolveBilingualLogo(
   return (logoEnUrl && logoEnUrl.trim()) || (logoArUrl && logoArUrl.trim()) || fallback;
 }
 
+const FRIENDLY_TRANSLATE_FALLBACK =
+  'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.';
+
+function sanitizeUserFacingTranslationError(raw?: string): string {
+  const msg = String(raw || '').trim();
+  if (!msg) return FRIENDLY_TRANSLATE_FALLBACK;
+  const technicalPattern =
+    /(BACKEND_API_ORIGIN|Node\/Express|Express|API|HTTP|status\s*\d+|Failed to fetch|NetworkError|TypeError|SyntaxError|JSON|timeout|ECONN|501|502|503|500|404|401|403|token|key|server|خادم)/i;
+  if (technicalPattern.test(msg)) {
+    return FRIENDLY_TRANSLATE_FALLBACK;
+  }
+  return msg;
+}
+
 /**
- * Calls server-side Gemini translation endpoint to translate multiple fields at once.
+ * Calls free built-in server/edge translation endpoint to translate multiple fields at once (100% free, no API keys needed).
  */
 export async function translateFieldsWithAI(
   fields: Record<string, string>,
@@ -194,7 +208,7 @@ export async function translateFieldsWithAI(
     }
   });
   if (Object.keys(nonEmpty).length === 0) {
-    return { success: false, error: 'لا توجد نصوص للترجمة' };
+    return { success: false, error: 'اكتب النصوص العربية أولاً ثم اضغط على الترجمة التلقائية.' };
   }
 
   try {
@@ -223,9 +237,9 @@ export async function translateFieldsWithAI(
     if (res.ok && json?.success && json?.translations) {
       return { success: true, translations: json.translations };
     }
-    return { success: false, error: json?.error || 'تعذرت الترجمة التلقائية الآن' };
-  } catch (err: any) {
-    return { success: false, error: err?.message || 'خطأ في الاتصال بخدمة الترجمة' };
+    return { success: false, error: sanitizeUserFacingTranslationError(json?.error) };
+  } catch {
+    return { success: false, error: FRIENDLY_TRANSLATE_FALLBACK };
   }
 }
 
