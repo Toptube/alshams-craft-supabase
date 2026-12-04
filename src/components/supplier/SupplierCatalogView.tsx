@@ -1061,10 +1061,11 @@ export const SupplierCatalogView: React.FC<SupplierCatalogViewProps> = ({
                 />
               </div>
 
-              {/* Multilingual Translations & 1-Click AI Translation */}
+              {/* Multilingual Translations & 1-Click Free Translation */}
               <MultilingualContentStudio
                 title="ترجمة اسم ومواصفات الخامة للزوار الأجانب (اختياري)"
-                subtitle="ترجم الخامة للإنجليزية أو أي لغة بضغطة زر لتظهر بلغة الزائر داخل متجرك وسوق الموردين"
+                subtitle="اكتب اسم ومواصفات الخامة بالعربي براحتك، وبعدها ضغطة واحدة وهنترجملك كله في ثانية مجاناً ✨"
+                showBilingualLogos={false}
                 enabledLanguages={itemEnabledLanguages}
                 onChangeEnabledLanguages={setItemEnabledLanguages}
                 translations={itemTranslations}
@@ -1074,14 +1075,12 @@ export const SupplierCatalogView: React.FC<SupplierCatalogViewProps> = ({
                     key: 'name',
                     labelAr: 'اسم الخامة',
                     sourceArabicValue: name,
-                    placeholderEn: 'e.g. 4mm Twisted Egyptian Cotton Macrame Cord',
                   },
                   {
                     key: 'description',
                     labelAr: 'وصف ومواصفات الخامة',
                     sourceArabicValue: description,
                     multiline: true,
-                    placeholderEn: '100% Egyptian cotton, 500g spool...',
                   },
                 ]}
               />

@@ -181,6 +181,62 @@ export const MultilingualContentStudio: React.FC<MultilingualContentStudioProps>
     }
   };
 
+  const handleAutoTranslateAllLanguages = async () => {
+    if (nonArabicEnabled.length <= 1) {
+      await handleAutoTranslate();
+      return;
+    }
+    const payload: Record<string, string> = {};
+    fields.forEach((f) => {
+      if (f.sourceArabicValue && f.sourceArabicValue.trim()) {
+        payload[f.key] = f.sourceArabicValue.trim();
+      }
+    });
+    if (Object.keys(payload).length === 0) {
+      setStatusMsg({
+        type: 'warning',
+        text: 'اكتب نصوصك بالعربي الأول، وبعدها ضغطة واحدة وهنترجملك كله في ثانية!',
+      });
+      return;
+    }
+    setTranslating(true);
+    setStatusMsg(null);
+    try {
+      const results = await Promise.all(
+        nonArabicEnabled.map(async (langCode) => ({
+          langCode,
+          res: await translateFieldsWithAI(payload, langCode, 'ar'),
+        }))
+      );
+      const nextTranslations = { ...translations };
+      let okCount = 0;
+      for (const { langCode, res } of results) {
+        if (res.success && res.translations) {
+          nextTranslations[langCode] = {
+            ...(nextTranslations[langCode] || {}),
+            ...res.translations,
+          };
+          okCount += 1;
+        }
+      }
+      if (okCount > 0) {
+        onChangeTranslations(nextTranslations);
+        playSuccessSound();
+        setStatusMsg({
+          type: 'success',
+          text: `تمت الترجمة تلقائياً لكل اللغات المفعّلة (${okCount} لغات) في لحظة ✨ — تقدر تراجعها وتعدّل براحتك.`,
+        });
+      } else {
+        setStatusMsg({
+          type: 'warning',
+          text: 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.',
+        });
+      }
+    } finally {
+      setTranslating(false);
+    }
+  };
+
   const currentLangMeta = PUBLIC_LANGUAGES.find((l) => l.code === activeEditLang) || PUBLIC_LANGUAGES[1];
 
   return (
@@ -402,27 +458,41 @@ export const MultilingualContentStudio: React.FC<MultilingualContentStudioProps>
               })}
             </div>
 
-            <button
-              type="button"
-              disabled={translating}
-              onClick={handleAutoTranslate}
-              className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#0C1427] via-[#1E3A8A] to-[#EA580C] hover:opacity-95 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-60"
-            >
-              {translating ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5 text-[#FBBF24]" />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={translating}
+                onClick={handleAutoTranslate}
+                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#0C1427] via-[#1E3A8A] to-[#EA580C] hover:opacity-95 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-60"
+              >
+                {translating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 text-[#FBBF24]" />
+                )}
+                <span>
+                  {translating
+                    ? 'جاري الترجمة...'
+                    : `ترجمة فورية إلى ${currentLangMeta.nameAr}`}
+                </span>
+              </button>
+
+              {nonArabicEnabled.length > 1 && (
+                <button
+                  type="button"
+                  disabled={translating}
+                  onClick={handleAutoTranslateAllLanguages}
+                  className="px-3 py-1.5 rounded-xl bg-[#EA580C]/12 hover:bg-[#EA580C] text-[#C2410C] dark:text-[#FBBF24] hover:text-white border border-[#EA580C]/40 text-xs font-black flex items-center gap-1 cursor-pointer transition disabled:opacity-60"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>ترجمة لكل اللغات ({nonArabicEnabled.length})</span>
+                </button>
               )}
-              <span>
-                {translating
-                  ? 'جاري الترجمة...'
-                  : `ترجمة تلقائية إلى ${currentLangMeta.nameAr}`}
-              </span>
-            </button>
+            </div>
           </div>
 
           <p className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
-            نصوص متجرك العربية محفوظة وتظهر للزوار العرب تلقائياً — هذه الخانات اختيارية لترجمة نصوص المتجر للزوار الأجانب، ويمكنك ترجمتها كلها بضغطة واحدة مجاناً.
+            اكتب كل حاجة بالعربي براحتك في المتجر، وبعدها ضغطة واحدة على زر الترجمة وهنترجملك كل الخانات في ثانية واحدة مجاناً ✨ (ونصوصك العربية بتظهر للزوار العرب تلقائياً).
           </p>
 
           {statusMsg && (

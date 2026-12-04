@@ -731,13 +731,78 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
         playSuccessSound();
       } else {
         playErrorSound();
-        setTranslateNotice(result.error || 'تعذرت الترجمة التلقائية حالياً، جرب مرة أخرى أو اكتبها يدوياً.');
+        setTranslateNotice(
+          result.error || 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.'
+        );
         setTimeout(() => setTranslateNotice(null), 3500);
       }
     } catch {
       playErrorSound();
-      setTranslateNotice('تعذرت الترجمة التلقائية حالياً، جرب مرة أخرى.');
+      setTranslateNotice('لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.');
       setTimeout(() => setTranslateNotice(null), 3500);
+    } finally {
+      setTranslatingKey(null);
+    }
+  };
+
+  const handleAutoTranslateAllProfile = async () => {
+    const payload: Record<string, string> = {};
+    if (displayNameDraft.trim()) payload.displayName = displayNameDraft.trim();
+    if (brandNameDraft.trim()) payload.brandName = brandNameDraft.trim();
+    if (bioHeadlineDraft.trim()) payload.bioHeadline = bioHeadlineDraft.trim();
+    if (govDraft.trim()) payload.governorate = govDraft.trim();
+    if (storyDraft.trim()) payload.storyText = storyDraft.trim();
+
+    if (Object.keys(payload).length === 0) {
+      setTranslateNotice('اكتب بيانات صفحتك بالعربي الأول، وبعدها ضغطة واحدة وهنترجملك كله في ثانية!');
+      setTimeout(() => setTranslateNotice(null), 3200);
+      return;
+    }
+
+    const targetLangs: PublicLocaleCode[] = Array.from(
+      new Set<PublicLocaleCode>(['en', ...extraEnabledLanguages])
+    );
+    setTranslatingKey('all_profile');
+    setTranslateNotice(null);
+    try {
+      const results = await Promise.all(
+        targetLangs.map(async (langCode) => ({
+          langCode,
+          res: await translateFieldsWithAI(payload, langCode, 'ar'),
+        }))
+      );
+
+      let okCount = 0;
+      setTranslationsDraft((prev) => {
+        const next = { ...prev };
+        for (const { langCode, res } of results) {
+          if (!res.success || !res.translations) continue;
+          okCount += 1;
+          next[langCode] = {
+            ...(next[langCode] || {}),
+            ...(res.translations.displayName ? { displayName: res.translations.displayName } : {}),
+            ...(res.translations.brandName ? { brandName: res.translations.brandName } : {}),
+            ...(res.translations.bioHeadline ? { bioHeadline: res.translations.bioHeadline } : {}),
+            ...(res.translations.governorate ? { governorate: res.translations.governorate } : {}),
+            ...(res.translations.storyText ? { storyText: res.translations.storyText } : {}),
+          };
+        }
+        return next;
+      });
+
+      if (okCount > 0) {
+        playSuccessSound();
+        setTranslateNotice(
+          okCount > 1
+            ? `تمت ترجمة كل بيانات صفحتك إلى ${okCount} لغات في لحظة ✨`
+            : 'تمت ترجمة كل بيانات صفحتك للإنجليزية في لحظة ✨ — تقدر تراجعها وتعدّل براحتك.'
+        );
+        setTimeout(() => setTranslateNotice(null), 4000);
+      } else {
+        playErrorSound();
+        setTranslateNotice('لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.');
+        setTimeout(() => setTranslateNotice(null), 3500);
+      }
     } finally {
       setTranslatingKey(null);
     }
@@ -1449,8 +1514,43 @@ ${
                   onRestored={(prevUrl) => setPersonalAvatarDraft(prevUrl)}
                 />
 
+                {/* بانر الترجمة الفورية الشاملة لكل بيانات الصفحة بضغطة واحدة */}
+                <div className="rounded-2xl bg-gradient-to-l from-[#FFF7ED] via-[#FFFDF8] to-[#EFF6FF] dark:from-[#132040] dark:via-[#0D162E] dark:to-[#132040] border border-[#EA580C]/35 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                      اكتب كل بيانات صفحتك بالعربي براحتك ✨
+                    </p>
+                    <p className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                      الاسم، البراند، الوصف، المحافظة، وقصتك — اكتبهم بالعربي وضغطة واحدة هنا وهنترجملك الصفحة كلها في ثانية مجاناً!
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={translatingKey !== null}
+                    onClick={handleAutoTranslateAllProfile}
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0C1427] via-[#1E3A8A] to-[#EA580C] hover:opacity-95 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-55 shrink-0"
+                  >
+                    {translatingKey === 'all_profile' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-[#FBBF24]" />
+                    )}
+                    <span>
+                      {translatingKey === 'all_profile'
+                        ? 'جاري ترجمة الصفحة...'
+                        : 'ترجم كل بيانات صفحتي بضغطة واحدة'}
+                    </span>
+                  </button>
+                </div>
+
                 {translateNotice && (
-                  <div className="rounded-xl px-3 py-2 text-[11px] font-bold bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200">
+                  <div
+                    className={`rounded-xl px-3 py-2 text-[11px] font-bold border ${
+                      translateNotice.includes('تمت') || translateNotice.includes('✨')
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                    }`}
+                  >
                     {translateNotice}
                   </div>
                 )}
@@ -1463,7 +1563,7 @@ ${
                         الاسم والبراند (عربي وإنجليزي)
                       </span>
                       <span className="block text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
-                        اكتب بالعربي فقط، أو بالإنجليزي فقط، أو بالاثنين معاً — والترجمة الفورية شغالة بالاتجاهين.
+                        اكتب بالعربي براحتك واضغط ترجمة فورية — وكمان شغالة بالعكس من إنجليزي لعربي.
                       </span>
                     </div>
                     <button
@@ -1776,7 +1876,7 @@ ${
                       dir="ltr"
                       value={translationsDraft.en?.storyText || ''}
                       onChange={(e) => updateTranslationField('en', 'storyText', e.target.value)}
-                      placeholder="Write your craft story and studio background in English..."
+                      placeholder="هتتترجم تلقائياً بضغطة زر — أو اكتب قصتك بالإنجليزي يدوياً"
                       className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] text-xs sm:text-sm leading-relaxed text-left"
                     />
                   </div>
@@ -2304,7 +2404,7 @@ ${
                     dir="ltr"
                     value={newPostCaptionEn}
                     onChange={(e) => setNewPostCaptionEn(e.target.value)}
-                    placeholder="Write English caption for international visitors..."
+                    placeholder="هيتترجم تلقائياً بضغطة زر — أو اكتب وصف العمل بالإنجليزي يدوياً"
                     className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-xs text-left"
                   />
                 </div>
@@ -2417,7 +2517,7 @@ ${
                     dir="ltr"
                     value={editPostCaptionEn}
                     onChange={(e) => setEditPostCaptionEn(e.target.value)}
-                    placeholder="English caption..."
+                    placeholder="هيتترجم تلقائياً بضغطة زر — أو اكتب الوصف بالإنجليزي يدوياً"
                     className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-xs text-left"
                   />
                 </div>
@@ -2854,7 +2954,7 @@ ${
                         dir="ltr"
                         value={trainerDescEn}
                         onChange={(e) => setTrainerDescEn(e.target.value)}
-                        placeholder="Key takeaways and tutorial notes in English..."
+                        placeholder="هيتترجم تلقائياً بضغطة زر — أو اكتب ملخص الشرح بالإنجليزي يدوياً"
                         className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-xs leading-relaxed text-left"
                       />
                     </div>

@@ -39,6 +39,7 @@ import {
   DEFAULT_PRODUCT_OFFER,
   ProductOfferEditorSection,
 } from './ProductOfferEditorSection';
+import { playSuccessSound } from '../../lib/sounds';
 
 interface ArtisanProductEditorModalProps {
   product: SavedProductRecord;
@@ -90,10 +91,24 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
   const [uploadingImg, setUploadingImg] = useState(false);
   const [imgLimitNotice, setImgLimitNotice] = useState('');
   const [productTranslations, setProductTranslations] = useState<
-    Partial<Record<string, { name?: string; description?: string }>>
-  >(() => (product.translations && typeof product.translations === 'object' ? product.translations : {}));
+    Partial<
+      Record<
+        string,
+        {
+          name?: string;
+          description?: string;
+          sizes?: Record<string, string>;
+          colors?: Record<string, string>;
+        }
+      >
+    >
+  >(() => (product.translations && typeof product.translations === 'object' ? (product.translations as any) : {}));
   const [editTransLang, setEditTransLang] = useState<PublicLocaleCode>('en');
   const [translatingProduct, setTranslatingProduct] = useState(false);
+  const [translateStatus, setTranslateStatus] = useState<{
+    type: 'success' | 'warning';
+    text: string;
+  } | null>(null);
 
   // Colors
   const [colors, setColors] = useState<string[]>(
@@ -742,45 +757,111 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
           {/* 6. Product Multilingual Translations (EN / FR / DE / ES / TR...) */}
           <div className="p-4 rounded-2xl bg-[#F2ECE1] dark:bg-[#132040]/70 border border-[#D4CCBC] dark:border-[#22355E] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Globe className="w-4 h-4 text-[#EA580C]" />
-                <h4 className="font-black text-[#C2410C] dark:text-[#FBBF24]">
-                  ترجمة اسم ووصف المنتج للغات الأخرى (اختياري)
-                </h4>
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <Globe className="w-4 h-4 text-[#EA580C]" />
+                  <h4 className="font-black text-[#C2410C] dark:text-[#FBBF24]">
+                    ترجمة المنتج للغات الأخرى بضغطة واحدة (اختياري)
+                  </h4>
+                </div>
+                <p className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                  اكتب الاسم والوصف والمقاسات والألوان بالعربي براحتك، وبعدها ضغطة واحدة وهنترجملك كله في ثانية مجاناً ✨
+                </p>
               </div>
               <button
                 type="button"
                 disabled={translatingProduct}
                 onClick={async () => {
+                  const payload: Record<string, string> = {};
+                  if (productName.trim()) payload.name = productName.trim();
+                  if (storeDescription.trim()) payload.description = storeDescription.trim();
+                  sizeVariants.forEach((sv) => {
+                    if (sv.label.trim()) payload[`sz__${sv.id}`] = sv.label.trim();
+                  });
+                  colors.forEach((c, idx) => {
+                    if (c.trim()) payload[`cl__${idx}`] = c.trim();
+                  });
+                  if (Object.keys(payload).length === 0) {
+                    setTranslateStatus({
+                      type: 'warning',
+                      text: 'اكتب اسم المنتج أو وصفه بالعربي الأول، وبعدها اضغط ترجمة!',
+                    });
+                    return;
+                  }
                   setTranslatingProduct(true);
+                  setTranslateStatus(null);
                   try {
-                    const res = await translateFieldsWithAI(
-                      { name: productName, description: storeDescription },
-                      editTransLang,
-                      'ar'
-                    );
+                    const res = await translateFieldsWithAI(payload, editTransLang, 'ar');
                     if (res.success && res.translations) {
+                      const tr = res.translations;
+                      const nextSizesMap: Record<string, string> = {};
+                      sizeVariants.forEach((sv) => {
+                        const sVal = tr[`sz__${sv.id}`];
+                        if (sVal) nextSizesMap[sv.label] = sVal;
+                      });
+                      const nextColorsMap: Record<string, string> = {};
+                      colors.forEach((c, idx) => {
+                        const cVal = tr[`cl__${idx}`];
+                        if (cVal) nextColorsMap[c] = cVal;
+                      });
+
                       setProductTranslations((prev) => ({
                         ...prev,
                         [editTransLang]: {
                           ...(prev[editTransLang] || {}),
-                          ...(res.translations?.name ? { name: res.translations.name } : {}),
-                          ...(res.translations?.description ? { description: res.translations.description } : {}),
+                          ...(tr.name ? { name: tr.name } : {}),
+                          ...(tr.description ? { description: tr.description } : {}),
+                          ...(Object.keys(nextSizesMap).length > 0
+                            ? { sizes: { ...(prev[editTransLang]?.sizes || {}), ...nextSizesMap } }
+                            : {}),
+                          ...(Object.keys(nextColorsMap).length > 0
+                            ? { colors: { ...(prev[editTransLang]?.colors || {}), ...nextColorsMap } }
+                            : {}),
                         },
                       }));
+
+                      if (sizeVariants.length > 0 && Object.keys(nextSizesMap).length > 0) {
+                        setSizeVariants((prev) =>
+                          prev.map((sv) => {
+                            const sVal = tr[`sz__${sv.id}`];
+                            if (!sVal) return sv;
+                            return {
+                              ...sv,
+                              ...(editTransLang === 'en' ? { labelEn: sVal } : {}),
+                              translations: { ...(sv.translations || {}), [editTransLang]: sVal },
+                            };
+                          })
+                        );
+                      }
+
+                      playSuccessSound();
+                      const langMeta = PUBLIC_LANGUAGES.find((l) => l.code === editTransLang);
+                      setTranslateStatus({
+                        type: 'success',
+                        text: `تمت ترجمة اسم ووصف ومقاسات وألوان المنتج إلى ${langMeta?.nameAr || editTransLang} في لحظة ✨`,
+                      });
+                    } else {
+                      setTranslateStatus({
+                        type: 'warning',
+                        text: res.error || 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.',
+                      });
                     }
                   } finally {
                     setTranslatingProduct(false);
                   }
                 }}
-                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#0C1427] via-[#1E3A8A] to-[#EA580C] text-white text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0C1427] via-[#1E3A8A] to-[#EA580C] text-white text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-60"
               >
                 {translatingProduct ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <Sparkles className="w-3.5 h-3.5 text-[#FBBF24]" />
                 )}
-                <span>{translatingProduct ? 'جاري الترجمة...' : 'ترجمة تلقائية فورية'}</span>
+                <span>
+                  {translatingProduct
+                    ? 'جاري الترجمة...'
+                    : `ترجمة فورية إلى ${PUBLIC_LANGUAGES.find((l) => l.code === editTransLang)?.nameAr || 'الإنجليزية'}`}
+                </span>
               </button>
             </div>
 
@@ -789,17 +870,32 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
                 <button
                   key={lang.code}
                   type="button"
-                  onClick={() => setEditTransLang(lang.code)}
+                  onClick={() => {
+                    setEditTransLang(lang.code);
+                    setTranslateStatus(null);
+                  }}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition ${
                     editTransLang === lang.code
                       ? 'bg-[#EA580C] text-white'
                       : 'bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-[#334155] dark:text-[#CBD5E1]'
                   }`}
                 >
-                  {lang.flag} {lang.nativeName}
+                  {lang.flag} {lang.nameAr}
                 </button>
               ))}
             </div>
+
+            {translateStatus && (
+              <div
+                className={`px-3 py-2 rounded-xl border text-[11px] font-bold ${
+                  translateStatus.type === 'success'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                }`}
+              >
+                {translateStatus.text}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-2.5">
               <input
@@ -812,7 +908,7 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
                     [editTransLang]: { ...(prev[editTransLang] || {}), name: e.target.value },
                   }))
                 }
-                placeholder={`Product Name (${editTransLang.toUpperCase()})`}
+                placeholder={`اسم المنتج بـ ${PUBLIC_LANGUAGES.find((l) => l.code === editTransLang)?.nameAr || 'الإنجليزية'} (يُترجم تلقائياً بضغطة زر)`}
                 className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
               />
               <textarea
@@ -825,7 +921,7 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
                     [editTransLang]: { ...(prev[editTransLang] || {}), description: e.target.value },
                   }))
                 }
-                placeholder={`Product Description (${editTransLang.toUpperCase()})`}
+                placeholder={`وصف المنتج بـ ${PUBLIC_LANGUAGES.find((l) => l.code === editTransLang)?.nameAr || 'الإنجليزية'} (يُترجم تلقائياً بضغطة زر)`}
                 className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
               />
             </div>

@@ -49,6 +49,7 @@ import {
   localizeColorLabel,
 } from '../../lib/publicLocale';
 import { consumeProductWizardPrefillDraft } from '../../services/shamousaProductWizard';
+import { playSuccessSound } from '../../lib/sounds';
 
 interface DirectCatalogProductPageProps {
   isOpen?: boolean;
@@ -234,9 +235,9 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
   const [activeExtraLang, setActiveExtraLang] = useState<PublicLocaleCode | null>(null);
   const [showExtraLangsPanel, setShowExtraLangsPanel] = useState(false);
 
-  // Per-field live translation loaders + subtle success feedback
+  // Per-field & master 1-click live translation loaders + subtle success feedback
   const [translatingField, setTranslatingField] = useState<
-    null | 'name' | 'description' | 'sizes' | 'colors' | 'extra'
+    null | 'all' | 'name' | 'description' | 'sizes' | 'colors' | 'extra'
   >(null);
   const [translateNotice, setTranslateNotice] = useState<string | null>(null);
 
@@ -315,6 +316,120 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
     setColorInputEn('');
   };
 
+  // Master 1-click translation: translates Name, Description, ALL Sizes, and ALL Colors into English + any extra enabled store languages
+  const handleTranslateAllProductFields = async () => {
+    const payload: Record<string, string> = {};
+    if (productName.trim()) payload.name = productName.trim();
+    if (storeDescription.trim()) payload.description = storeDescription.trim();
+    if (newSizeLabel.trim()) payload.__draftSize = newSizeLabel.trim();
+    sizeVariants.forEach((sv) => {
+      if (sv.label.trim()) payload[`sz__${sv.id}`] = sv.label.trim();
+    });
+    if (colorInput.trim()) payload.__draftColor = colorInput.trim();
+    colors.forEach((c, idx) => {
+      payload[`cl__${idx}`] = c;
+    });
+
+    if (Object.keys(payload).length === 0) {
+      setErrorMsg('اكتب اسم المنتج أو وصفه بالعربي الأول، وبعدها ضغطة واحدة وهنترجملك كله في ثانية!');
+      return;
+    }
+
+    setErrorMsg(null);
+    setTranslatingField('all');
+    try {
+      const targetLangs: PublicLocaleCode[] = Array.from(
+        new Set<PublicLocaleCode>(['en', ...extraEnabledLanguages])
+      );
+      const results = await Promise.all(
+        targetLangs.map(async (langCode) => ({
+          langCode,
+          res: await translateFieldsWithAI(payload, langCode, 'ar'),
+        }))
+      );
+
+      let translatedAny = false;
+      for (const { langCode, res } of results) {
+        if (!res.success || !res.translations) continue;
+        translatedAny = true;
+        const tr = res.translations;
+        if (langCode === 'en') {
+          if (tr.name) setEnName(tr.name);
+          if (tr.description) setEnDescription(tr.description);
+          if (tr.__draftSize) setNewSizeLabelEn(tr.__draftSize);
+          if (tr.__draftColor) setColorInputEn(tr.__draftColor);
+          if (sizeVariants.length > 0) {
+            setSizeVariants((prev) =>
+              prev.map((sv) => {
+                const sVal = tr[`sz__${sv.id}`];
+                if (!sVal) return sv;
+                return {
+                  ...sv,
+                  labelEn: sVal,
+                  translations: { ...(sv.translations || {}), en: sVal },
+                };
+              })
+            );
+          }
+          if (colors.length > 0) {
+            setColorTranslations((prev) => {
+              const next = { ...prev };
+              colors.forEach((c, idx) => {
+                const cVal = tr[`cl__${idx}`];
+                if (cVal) next[c] = { ...(next[c] || {}), en: cVal };
+              });
+              return next;
+            });
+          }
+        } else {
+          setExtraTranslations((prev) => ({
+            ...prev,
+            [langCode]: {
+              ...(prev[langCode] || {}),
+              ...(tr.name ? { name: tr.name } : {}),
+              ...(tr.description ? { description: tr.description } : {}),
+            },
+          }));
+          if (sizeVariants.length > 0) {
+            setSizeVariants((prev) =>
+              prev.map((sv) => {
+                const sVal = tr[`sz__${sv.id}`];
+                if (!sVal) return sv;
+                return {
+                  ...sv,
+                  translations: { ...(sv.translations || {}), [langCode]: sVal },
+                };
+              })
+            );
+          }
+          if (colors.length > 0) {
+            setColorTranslations((prev) => {
+              const next = { ...prev };
+              colors.forEach((c, idx) => {
+                const cVal = tr[`cl__${idx}`];
+                if (cVal) next[c] = { ...(next[c] || {}), [langCode]: cVal };
+              });
+              return next;
+            });
+          }
+        }
+      }
+
+      if (translatedAny) {
+        playSuccessSound();
+        showTempNotice(
+          targetLangs.length > 1
+            ? `تمت ترجمة كل بيانات المنتج (${targetLangs.length} لغات) في لحظة ✨`
+            : 'تمت ترجمة كل بيانات المنتج للإنجليزية في لحظة ✨'
+        );
+      } else {
+        setErrorMsg('لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.');
+      }
+    } finally {
+      setTranslatingField(null);
+    }
+  };
+
   // Translate product name directly into English
   const handleTranslateNameEn = async () => {
     const src = productName.trim();
@@ -328,9 +443,10 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
       const res = await translateFieldsWithAI({ name: src }, 'en', 'ar');
       if (res.success && res.translations?.name) {
         setEnName(res.translations.name);
+        playSuccessSound();
         showTempNotice('تمت ترجمة اسم المنتج للإنجليزية ✨');
       } else {
-        setErrorMsg(res.error || 'تعذرت الترجمة التلقائية حالياً، يمكنك الكتابة يدوياً.');
+        setErrorMsg(res.error || 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.');
       }
     } finally {
       setTranslatingField(null);
@@ -350,9 +466,10 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
       const res = await translateFieldsWithAI({ description: src }, 'en', 'ar');
       if (res.success && res.translations?.description) {
         setEnDescription(res.translations.description);
+        playSuccessSound();
         showTempNotice('تمت ترجمة وصف المنتج للإنجليزية ✨');
       } else {
-        setErrorMsg(res.error || 'تعذرت الترجمة التلقائية حالياً، يمكنك الكتابة يدوياً.');
+        setErrorMsg(res.error || 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.');
       }
     } finally {
       setTranslatingField(null);
@@ -385,6 +502,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
             };
           })
         );
+        playSuccessSound();
         showTempNotice('تمت ترجمة المقاسات للإنجليزية ✨');
       } else {
         // Smart dictionary fallback for sizes
@@ -428,6 +546,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
           });
           return next;
         });
+        playSuccessSound();
         showTempNotice('تمت ترجمة الألوان للإنجليزية ✨');
       } else {
         if (colorInput.trim()) setColorInputEn(localizeColorLabel(colorInput.trim(), 'en'));
@@ -497,10 +616,11 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
             return next;
           });
         }
+        playSuccessSound();
         const meta = PUBLIC_LANGUAGES.find((l) => l.code === targetLang);
         showTempNotice(`تمت ترجمة جميع حقول المنتج إلى ${meta?.nameAr || targetLang} بنجاح ✨`);
       } else {
-        setErrorMsg(res.error || 'تعذرت الترجمة التلقائية حالياً، يمكنك الكتابة يدوياً.');
+        setErrorMsg(res.error || 'لا تتوفر الترجمة التلقائية حالياً، يرجى ملء الحقول يدوياً بكل سهولة.');
       }
     } finally {
       setTranslatingField(null);
@@ -964,9 +1084,33 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
 
         {/* STEP 2: Name, Pricing & Stock */}
         <section className="p-4 rounded-2xl bg-white/80 dark:bg-[#101C38] border border-[#D4CCBC] dark:border-[#22355E] space-y-4">
-          <h3 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-            ٢. اسم المنتج والتسعير الأساسي
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                ٢. اسم المنتج والتسعير الأساسي
+              </h3>
+              <p className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                اكتب كل حاجة بالعربي براحتك (الاسم، الوصف، المقاسات، الألوان)، وبعدها ضغطة واحدة وهنترجملك كله في ثانية مجاناً ✨
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={translatingField !== null}
+              onClick={handleTranslateAllProductFields}
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0C1427] via-[#1E3A8A] to-[#EA580C] hover:opacity-95 text-white text-[11px] font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-55 shrink-0"
+            >
+              {translatingField === 'all' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-[#FBBF24]" />
+              )}
+              <span>
+                {translatingField === 'all'
+                  ? 'جاري ترجمة المنتج كله...'
+                  : 'ترجم كل بيانات المنتج بضغطة واحدة'}
+              </span>
+            </button>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -999,7 +1143,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
                   ) : (
                     <Sparkles className="w-3 h-3" />
                   )}
-                  <span>{translatingField === 'name' ? 'جاري الترجمة...' : 'ترجمة تلقائية EN'}</span>
+                  <span>{translatingField === 'name' ? 'جاري الترجمة...' : 'ترجمة فورية EN'}</span>
                 </button>
               </div>
               <input
@@ -1007,7 +1151,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
                 dir="ltr"
                 value={enName}
                 onChange={(e) => setEnName(e.target.value)}
-                placeholder="e.g., Boho Macrame Wall Hanging with Wooden Beads"
+                placeholder="هيتترجم تلقائياً بضغطة زر — أو اكتبه بالإنجليزي يدوياً"
                 className="w-full h-11 px-3.5 rounded-xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-sm font-bold text-[#0C1427] dark:text-[#F7F3EA] outline-none focus:border-[#EA580C]"
               />
             </div>
@@ -1125,7 +1269,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
                         )
                       );
                     }}
-                    placeholder="Size in English (e.g. Medium 60×90 cm)"
+                    placeholder="المقاس بالإنجليزية (يُترجم تلقائياً بضغطة زر)"
                     className="w-full h-9 px-2.5 rounded-lg bg-white dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
                   />
                   <div className="flex items-center gap-1.5">
@@ -1183,7 +1327,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
               dir="ltr"
               value={newSizeLabelEn}
               onChange={(e) => setNewSizeLabelEn(e.target.value)}
-              placeholder="Size in English (e.g. Medium 60×90 cm)"
+              placeholder="المقاس بالإنجليزية (يُترجم تلقائياً بضغطة زر)"
               className="w-full h-10 px-3 rounded-xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold outline-none focus:border-[#EA580C]"
             />
             <input
@@ -1258,7 +1402,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
                     handleAddColor();
                   }
                 }}
-                placeholder="Color in English (e.g. Off-White, Camel)"
+                placeholder="اللون بالإنجليزية (يُترجم تلقائياً بضغطة زر)"
                 className="w-full h-9 px-3 rounded-xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold outline-none focus:border-[#EA580C]"
               />
               <button
@@ -1476,7 +1620,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
                 dir="ltr"
                 value={enDescription}
                 onChange={(e) => setEnDescription(e.target.value)}
-                placeholder="Product features, materials, and care instructions in English..."
+                placeholder="هيتترجم تلقائياً بضغطة زر — أو اكتب الوصف بالإنجليزي يدوياً"
                 className="w-full p-3 rounded-xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold outline-none focus:border-[#EA580C] resize-none"
               />
             </div>
