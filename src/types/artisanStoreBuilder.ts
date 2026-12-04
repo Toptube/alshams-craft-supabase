@@ -202,7 +202,7 @@ export const DEFAULT_ARTISAN_STORE_CONFIG: ArtisanStoreConfig = {
   showProductionTurnaround: true,
   customOrderBadgeText: 'متاح التنفيذ الخاص بألوان ومقاسات حسب الطلب',
   showCustomOrderBadge: true,
-  showPhoneButtons: true,
+  showPhoneButtons: false,
   showDeliveryBadge: true,
   promoBanner: {
     enabled: false,
@@ -232,7 +232,7 @@ export const DEFAULT_ARTISAN_STORE_CONFIG: ArtisanStoreConfig = {
     label: 'عرض الباقة: اشترِ قطعتين أو أكثر واحصل على خصم إضافي تلقائي بالسلة',
   },
   socialLinks: {
-    displayMode: 'both',
+    displayMode: 'floating_bubble',
     bubbleLabel: 'تواصل معي',
     phone: '',
     showPhone: true,

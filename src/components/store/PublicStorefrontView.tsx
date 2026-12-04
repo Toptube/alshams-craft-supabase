@@ -953,12 +953,41 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
     return translated && translated !== pb.text ? { ...pb, text: translated } : pb;
   }, [artisanConfig.promoBanner, effectiveConfig.translations, locale]);
   const artistName = workshop?.artistName || 'فنان الشمساوية';
-  const phone = workshop?.phoneNumber || OFFICIAL_SUPPORT_PHONE;
+  const phone = (
+    effectiveConfig.socialLinks?.phone ||
+    effectiveConfig.socialLinks?.whatsapp ||
+    workshop?.phoneNumber ||
+    (workshop as any)?.phone_number ||
+    ownerProfile?.phoneNumber ||
+    ''
+  ).trim();
   const whatsappNumber = useMemo(() => {
-    const digits = String(phone).replace(/\D/g, '');
-    if (!digits) return '201000996059';
+    const rawWa = (
+      effectiveConfig.socialLinks?.whatsapp ||
+      effectiveConfig.socialLinks?.phone ||
+      workshop?.phoneNumber ||
+      (workshop as any)?.phone_number ||
+      ownerProfile?.phoneNumber ||
+      ''
+    ).trim();
+    const digits = rawWa.replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('00')) return digits.slice(2);
+    if (digits.startsWith('01') && digits.length === 11) return '2' + digits;
     return digits.startsWith('0') ? '2' + digits : digits;
-  }, [phone]);
+  }, [
+    effectiveConfig.socialLinks?.whatsapp,
+    effectiveConfig.socialLinks?.phone,
+    workshop?.phoneNumber,
+    (workshop as any)?.phone_number,
+    ownerProfile?.phoneNumber,
+  ]);
+  const contactDisplayMode = effectiveConfig.socialLinks?.displayMode || 'floating_bubble';
+  const showHeroDirectContacts = Boolean(
+    effectiveConfig.showPhoneButtons &&
+      contactDisplayMode === 'footer' &&
+      (phone || whatsappNumber)
+  );
 
   const effectiveStoreAnalyticsKey = workshop?.storeSlug || slug || workshop?.id || '';
 
@@ -1108,7 +1137,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
     <div
       data-alshams-scope="artisan-storefront"
       style={pageStyle}
-      className="min-h-screen w-full max-w-full overflow-x-clip pb-20 font-sans transition-colors duration-300"
+      className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col font-sans transition-colors duration-300"
       dir={dir}
     >
       <StorefrontThemeEffectsLayer
@@ -1460,35 +1489,39 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {effectiveConfig.showPhoneButtons && (
+                {showHeroDirectContacts && (
                   <>
-                    <a
-                      href={`tel:${phone}`}
-                      style={accentBtnStyle}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition hover:opacity-90"
-                    >
-                      <Phone className="w-3.5 h-3.5" />
-                      <span dir="ltr">{phone}</span>
-                    </a>
-                    <a
-                      href={`https://wa.me/${whatsappNumber}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={() => {
-                        if (!isOwnerPreview && effectiveStoreAnalyticsKey) {
-                          trackAnalyticsEvent({
-                            targetType: 'store',
-                            targetKey: effectiveStoreAnalyticsKey,
-                            targetLabel: brandName,
-                            eventType: 'whatsapp_click',
-                          });
-                        }
-                      }}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      <span>واتساب</span>
-                    </a>
+                    {phone && (
+                      <a
+                        href={`tel:${phone}`}
+                        style={accentBtnStyle}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black transition hover:opacity-90"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span dir="ltr">{phone}</span>
+                      </a>
+                    )}
+                    {whatsappNumber && (
+                      <a
+                        href={`https://wa.me/${whatsappNumber}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() => {
+                          if (!isOwnerPreview && effectiveStoreAnalyticsKey) {
+                            trackAnalyticsEvent({
+                              targetType: 'store',
+                              targetKey: effectiveStoreAnalyticsKey,
+                              targetLabel: brandName,
+                              eventType: 'whatsapp_click',
+                            });
+                          }
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>واتساب</span>
+                      </a>
+                    )}
                   </>
                 )}
                 {workshop?.id && (
@@ -1596,7 +1629,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {effectiveConfig.showPhoneButtons && (
+                {showHeroDirectContacts && whatsappNumber && (
                   <a
                     href={`https://wa.me/${whatsappNumber}`}
                     target="_blank"
@@ -1787,32 +1820,36 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               )}
 
               {/* Direct Contact with the Artisan */}
-              {(effectiveConfig.showPhoneButtons || effectiveConfig.showDeliveryBadge) && (
+              {(showHeroDirectContacts || effectiveConfig.showDeliveryBadge) && (
                 <div
                   className={`pt-1 flex flex-wrap items-center gap-3 text-xs ${
                     isCenteredHero ? 'justify-center' : ''
                   }`}
                 >
-                  {effectiveConfig.showPhoneButtons && (
+                  {showHeroDirectContacts && (
                     <>
-                      <a
-                        href={`tel:${phone}`}
-                        style={accentBtnStyle}
-                        className={`inline-flex items-center gap-2 px-4 py-2 ${themeSpec.buttonRadiusClass} font-black transition hover:opacity-90 cursor-pointer whitespace-nowrap`}
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                        <span dir="ltr">{phone}</span>
-                      </a>
+                      {phone && (
+                        <a
+                          href={`tel:${phone}`}
+                          style={accentBtnStyle}
+                          className={`inline-flex items-center gap-2 px-4 py-2 ${themeSpec.buttonRadiusClass} font-black transition hover:opacity-90 cursor-pointer whitespace-nowrap`}
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span dir="ltr">{phone}</span>
+                        </a>
+                      )}
 
-                      <a
-                        href={`https://wa.me/${whatsappNumber}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={`inline-flex items-center gap-2 px-4 py-2 ${themeSpec.buttonRadiusClass} bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition cursor-pointer whitespace-nowrap`}
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>واتساب الفنان</span>
-                      </a>
+                      {whatsappNumber && (
+                        <a
+                          href={`https://wa.me/${whatsappNumber}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={`inline-flex items-center gap-2 px-4 py-2 ${themeSpec.buttonRadiusClass} bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition cursor-pointer whitespace-nowrap`}
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>واتساب الفنان</span>
+                        </a>
+                      )}
                     </>
                   )}
 
@@ -1881,7 +1918,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       </section>
 
       {/* 3. Main Storefront Catalog */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-6">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-6">
         {workshop?.suspended && (
           <div className="p-8 rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#EA580C]/40 text-center space-y-3">
             <ShieldCheck className="w-9 h-9 mx-auto text-[#C2410C] dark:text-[#FBBF24]" />
@@ -3513,7 +3550,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       )}
 
       {/* Floating Animated Contact Bubble Dock ("تواصل معي") */}
-      {(effectiveConfig.socialLinks?.displayMode || 'both') !== 'footer' && (
+      {contactDisplayMode !== 'footer' && (
         <ContactBubbleDock
           social={effectiveConfig.socialLinks}
           fallbackPhone={phone}
@@ -3521,14 +3558,14 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
         />
       )}
 
-      {/* Minimal Unified Footer */}
+      {/* Minimal Unified Footer anchored cleanly at the bottom */}
       <footer
         style={{
           backgroundColor: themeSpec.surfaceBg,
           borderColor: themeSpec.borderColor,
           color: themeSpec.inkColor,
         }}
-        className="mt-16 border-t py-5 px-4 sm:px-6 transition-colors duration-300"
+        className="mt-auto border-t pt-5 pb-20 sm:pb-6 px-4 sm:px-6 transition-colors duration-300"
       >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           {/* اليمين: سوق الشمساوية */}
@@ -3547,8 +3584,8 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
             <span>سوق الشمساوية</span>
           </a>
 
-          {/* الوسط: قنوات التواصل وروابط السوشيال المفعلة من لوحة الفنان */}
-          {(effectiveConfig.socialLinks?.displayMode || 'both') !== 'floating_bubble' && (
+          {/* الوسط: تظهر أيقونات التواصل هنا فقط إذا ألغى الفنان زر "تواصل معي" العائم واختار الفوتر فقط */}
+          {contactDisplayMode === 'footer' && (
             <ArtisanFooterContacts social={effectiveConfig.socialLinks} fallbackPhone={phone} />
           )}
 

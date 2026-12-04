@@ -2178,16 +2178,11 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
     const testText = [
       `✅ تم تفعيل بوت إشعارات الطلبات المجاني بنجاح!`,
       `الحساب: ${brand}`,
-      `من الآن سيصلك أي طلب جديد تلقائياً هنا في أقل من ثانية واحدة — ومعه زر مباشر لمراسلة العميل على واتساب.`,
+      `من الآن سيصلك أي طلب جديد تلقائياً هنا في أقل من ثانية واحدة — ومع كل طلب حقيقي سيظهر لك زر مباشر يفتح محادثة العميل على واتساب برقمه تلقائياً.`,
       `— منظومة الشمساوية ☀️`,
     ].join('\n');
 
-    const sent = await sendTelegramOrderAlert(
-      botToken,
-      chatId,
-      testText,
-      'https://wa.me/201000996059'
-    );
+    const sent = await sendTelegramOrderAlert(botToken, chatId, testText);
     if (!sent.ok) {
       return jsonResponse(
         {

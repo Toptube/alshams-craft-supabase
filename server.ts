@@ -7901,7 +7901,7 @@ app.post('/api/alerts/telegram/detect-and-test', async (req: Request, res: Respo
     const testText = [
       `✅ تم تفعيل بوت إشعارات الطلبات المجاني بنجاح!`,
       `الحساب: ${brand}`,
-      `من الآن سيصلك أي طلب جديد تلقائياً هنا في أقل من ثانية واحدة — ومعه زر مباشر لمراسلة العميل على واتساب.`,
+      `من الآن سيصلك أي طلب جديد تلقائياً هنا في أقل من ثانية واحدة — ومع كل طلب حقيقي سيظهر لك زر مباشر يفتح محادثة العميل على واتساب برقمه تلقائياً.`,
       `— منظومة الشمساوية ☀️`,
     ].join('\n');
 
@@ -7912,9 +7912,6 @@ app.post('/api/alerts/telegram/detect-and-test', async (req: Request, res: Respo
         chat_id: chatId,
         text: testText,
         disable_web_page_preview: true,
-        reply_markup: {
-          inline_keyboard: [[{ text: '💬 فتح محادثة العميل على واتساب فوراً', url: 'https://wa.me/201000996059' }]],
-        },
       }),
     });
     const sendJson: any = await sendRes.json().catch(() => null);
