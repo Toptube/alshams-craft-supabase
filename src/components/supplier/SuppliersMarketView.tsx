@@ -580,8 +580,12 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
       if (res.success && res.order) {
         playSuccessSound();
         const itemsSummary = cart
-          .slice(0, 6)
-          .map((c) => `• ${c.item.name} × ${c.quantity} ${c.item.unit}`)
+          .slice(0, 12)
+          .map((c) => {
+            const unitP = Number(c.item.wholesalePrice || c.item.retailPrice || 0);
+            const variantTxt = c.variantLabel ? ` (${c.variantLabel})` : '';
+            return `• ${c.item.name}${variantTxt} × ${c.quantity} ${c.item.unit}${unitP > 0 ? ` — ${Math.round(unitP * c.quantity).toLocaleString('en-US')} ${cartSummary.supplier.currencySymbol || 'ج.م'}` : ''}`;
+          })
           .join('\n');
         fetch('/api/supplier/orders/notify', {
           method: 'POST',
@@ -592,9 +596,20 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
             buyerBrand: buyerWorkshopBrand.trim() || profile?.brandName || 'ورشة بالشمساوية',
             buyerName: buyerName.trim() || profile?.artistName || 'فنان',
             buyerPhone: buyerPhone.trim() || profile?.phoneNumber || '',
+            governorate: buyerGovernorate.trim() || '',
+            notes: orderNotes.trim() || '',
             totalAmount: cartSummary.subtotal,
             currencySymbol: cartSummary.supplier.currencySymbol || 'ج.م',
             itemsSummary,
+            items: cart.map((c) => ({
+              name: c.item.name,
+              unit: c.item.unit,
+              variantLabel: c.variantLabel || '',
+              quantity: c.quantity,
+              unitPrice: Number(c.item.wholesalePrice || c.item.retailPrice || 0),
+              totalPrice: Number(c.item.wholesalePrice || c.item.retailPrice || 0) * c.quantity,
+              imageUrl: c.item.images?.[0] || '',
+            })),
           }),
         }).catch(() => {});
         setCart([]);

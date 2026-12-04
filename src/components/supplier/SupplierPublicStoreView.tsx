@@ -588,8 +588,11 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
       if (res.success) {
         playSuccessSound();
         const itemsSummary = cart
-          .slice(0, 6)
-          .map((c) => `• ${c.item.name} × ${c.quantity} ${c.item.unit}`)
+          .slice(0, 12)
+          .map((c) => {
+            const unitP = Number(c.item.wholesalePrice || c.item.retailPrice || 0);
+            return `• ${c.item.name} × ${c.quantity} ${c.item.unit}${unitP > 0 ? ` — ${Math.round(unitP * c.quantity).toLocaleString('en-US')} ${supplier.currencySymbol || 'ج.م'}` : ''}`;
+          })
           .join('\n');
         fetch('/api/supplier/orders/notify', {
           method: 'POST',
@@ -600,9 +603,18 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
             buyerBrand: profile?.brandName || 'ورشة بالمنظومة',
             buyerName: buyerName.trim() || profile?.artistName || 'فنان',
             buyerPhone: buyerPhone.trim() || profile?.phoneNumber || '',
+            notes: `${notes.trim()}${couponNote}`.trim(),
             totalAmount: cartTotal,
             currencySymbol: supplier.currencySymbol || 'ج.م',
             itemsSummary,
+            items: cart.map((c) => ({
+              name: c.item.name,
+              unit: c.item.unit,
+              quantity: c.quantity,
+              unitPrice: Number(c.item.wholesalePrice || c.item.retailPrice || 0),
+              totalPrice: Number(c.item.wholesalePrice || c.item.retailPrice || 0) * c.quantity,
+              imageUrl: c.item.images?.[0] || '',
+            })),
           }),
         }).catch(() => {});
         if (!isOwnerPreview && (supplier.storeSlug || slug)) {

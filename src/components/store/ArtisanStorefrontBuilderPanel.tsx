@@ -32,6 +32,8 @@ import {
   Globe,
   Gift,
   User,
+  ChevronDown,
+  CheckCircle2,
 } from 'lucide-react';
 import { ArtisanContactDisplayMode } from '../../types/artisanStoreBuilder';
 import {
@@ -79,6 +81,18 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
   const [portAfterUrl, setPortAfterUrl] = useState('');
   const [portBeforeUrl, setPortBeforeUrl] = useState('');
   const [uploadingCover, setUploadingCover] = useState(false);
+
+  // Collapsible accordion state for contact channels & social links (auto-collapsed if already filled)
+  const filledSocialCount = [
+    config.socialLinks?.phone,
+    config.socialLinks?.whatsapp,
+    config.socialLinks?.facebook,
+    config.socialLinks?.instagram,
+    config.socialLinks?.tiktok,
+    config.socialLinks?.youtube,
+    config.socialLinks?.website,
+  ].filter((v) => String(v || '').trim().length > 0).length;
+  const [isContactsExpanded, setIsContactsExpanded] = useState<boolean>(() => filledSocialCount === 0);
 
   // Coupon creator state
   const [newCouponCode, setNewCouponCode] = useState('');
@@ -220,7 +234,10 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
             )}
             <button
               type="button"
-              onClick={() => onSaveCloud(config)}
+              onClick={() => {
+                if (filledSocialCount > 0) setIsContactsExpanded(false);
+                onSaveCloud(config);
+              }}
               disabled={saving}
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] text-white font-black flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60"
             >
@@ -436,20 +453,44 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
           </div>
         </div>
 
-        {/* 3.5 Contact Channels, Social Links & Floating "تواصل معي" Bubble Dock */}
+        {/* 3.5 Contact Channels, Social Links & Floating "تواصل معي" Bubble Dock (Collapsible Accordion) */}
         <div className="p-4 rounded-2xl bg-[#F7F3EA] dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h5 className="font-black flex items-center gap-2">
-                <MessageCircle className="w-4 h-4 text-[#EA580C]" />
+          <button
+            type="button"
+            onClick={() => setIsContactsExpanded((prev) => !prev)}
+            aria-expanded={isContactsExpanded}
+            className="w-full flex items-center justify-between gap-2.5 text-right cursor-pointer"
+          >
+            <div className="min-w-0">
+              <h5 className="font-black flex flex-wrap items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-[#EA580C] shrink-0" />
                 <span>قنوات التواصل والروابط الاجتماعية + زر "تواصل معي" العائم</span>
+                {filledSocialCount > 0 ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black">
+                    <CheckCircle2 className="w-3 h-3" />
+                    مضبوط ({filledSocialCount})
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EA580C]/15 text-[#C2410C] dark:text-amber-300 text-[10px] font-black">
+                    بحاجة لإضافة أرقامك
+                  </span>
+                )}
               </h5>
-              <p className="text-[11px] text-[#475569] dark:text-[#94A3B8]">
-                فعّل القنوات التي يظهر بها متجرك، واختر عرضها في تذييل الصفحة أو داخل جعبة عائمة تنبثق أيقوناتها للعميل.
+              <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                {!isContactsExpanded && filledSocialCount > 0
+                  ? 'تم ضبط أرقام وروابط التواصل — اضغط هنا للفتح أو التعديل في أي وقت.'
+                  : 'فعّل القنوات التي يظهر بها متجرك، واختر عرضها داخل زر «تواصل معي» العائم أو تذييل الصفحة.'}
               </p>
             </div>
-          </div>
+            <span className="w-8 h-8 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white/80 dark:bg-[#0D162E] text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center shrink-0">
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ${isContactsExpanded ? 'rotate-180' : ''}`}
+              />
+            </span>
+          </button>
 
+          {isContactsExpanded && (
+            <div className="pt-3 border-t border-[#D4CCBC]/70 dark:border-[#22355E] space-y-3.5">
           {/* Display Mode & Floating Pouch Label */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="sm:col-span-2">
@@ -460,7 +501,7 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
                   { id: 'floating_bubble' as ArtisanContactDisplayMode, label: 'الجعبة العائمة فقط 🎈' },
                   { id: 'footer' as ArtisanContactDisplayMode, label: 'تذييل الصفحة فقط 📌' },
                 ].map((opt) => {
-                  const active = (config.socialLinks?.displayMode || 'both') === opt.id;
+                  const active = (config.socialLinks?.displayMode || 'floating_bubble') === opt.id;
                   return (
                     <button
                       key={opt.id}
@@ -607,20 +648,36 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
             })}
           </div>
 
-          <WhatsAppFreeAlertConfigCard
-            botToken={config.telegramBotToken || ''}
-            chatId={config.telegramChatId || ''}
-            onChangeTelegram={(nextToken, nextChatId) =>
-              onChange({
-                ...config,
-                telegramBotToken: nextToken,
-                telegramChatId: nextChatId,
-              })
-            }
-            brandName={brandName}
-            compact
-          />
+          {filledSocialCount > 0 && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsContactsExpanded(false)}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>تم ضبط الروابط — طي القائمة</span>
+              </button>
+            </div>
+          )}
+            </div>
+          )}
         </div>
+
+        {/* 3.6 Independent Collapsible Telegram Order Alerts Card */}
+        <WhatsAppFreeAlertConfigCard
+          botToken={config.telegramBotToken || ''}
+          chatId={config.telegramChatId || ''}
+          onChangeTelegram={(nextToken, nextChatId) =>
+            onChange({
+              ...config,
+              telegramBotToken: nextToken,
+              telegramChatId: nextChatId,
+            })
+          }
+          brandName={brandName}
+          compact
+        />
 
         {/* 4. Before / After Portfolio Gallery */}
         <div className="p-4 rounded-2xl bg-[#F7F3EA] dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] space-y-3">

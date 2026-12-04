@@ -79,7 +79,6 @@ import {
   addToCart,
   getStoredCart,
   getStoredCustomerSession,
-  OFFICIAL_SUPPORT_PHONE,
   syncPlatformSettingsFromCloud,
 } from '../../services/marketplaceCartService';
 import {
@@ -372,7 +371,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                     id: wid,
                     brandName: localProf.brandName || 'ورشة الشمساوية',
                     artistName: localProf.artistName || 'فنان الشمساوية',
-                    phoneNumber: localProf.phoneNumber || OFFICIAL_SUPPORT_PHONE,
+                    phoneNumber: localProf.phoneNumber || '',
                     country: localProf.country || 'مصر',
                     currencySymbol: localProf.currencySymbol || 'ج.م',
                     logoUrl: localProf.logo_url || localProf.logoUrl || localProf.logoBase64,
@@ -566,7 +565,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                   workshop_id: fallbackWid,
                   brand_name: ownerProfile?.brandName || decoded || 'متجر حرفي',
                   artist_name: ownerProfile?.artistName || 'فنان الشمساوية',
-                  phone_number: ownerProfile?.phoneNumber || OFFICIAL_SUPPORT_PHONE,
+                  phone_number: ownerProfile?.phoneNumber || '',
                   logo_url: ownerProfile?.logoUrl || ownerProfile?.logoBase64,
                   store_slug: slug,
                   product_name: p.productName,
@@ -598,7 +597,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                 id: fallbackWid,
                 brandName: ownerProfile?.brandName || decoded || 'متجر حرفي',
                 artistName: ownerProfile?.artistName || 'فنان الشمساوية',
-                phoneNumber: ownerProfile?.phoneNumber || OFFICIAL_SUPPORT_PHONE,
+                phoneNumber: ownerProfile?.phoneNumber || '',
                 country: ownerProfile?.country || 'مصر',
                 currencySymbol: ownerProfile?.currencySymbol || 'ج.م',
                 ratingStars: ownerProfile?.ratingStars || 5,
@@ -3565,32 +3564,37 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
           borderColor: themeSpec.borderColor,
           color: themeSpec.inkColor,
         }}
-        className="mt-auto border-t pt-5 pb-20 sm:pb-6 px-4 sm:px-6 transition-colors duration-300"
+        className="mt-auto border-t py-4 pb-20 sm:pb-5 px-4 sm:px-6 transition-colors duration-300"
       >
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
-          {/* اليمين: سوق الشمساوية */}
-          <a
-            href="/#/market"
-            onClick={(e) => {
-              if (onNavigateToMarket) {
-                e.preventDefault();
-                onNavigateToMarket();
-              }
-            }}
-            style={{ color: themeSpec.accentText }}
-            className="inline-flex items-center gap-2 text-sm sm:text-base font-black hover:opacity-80 transition-opacity"
-          >
-            <ShoppingBag className="w-4 h-4 shrink-0" />
-            <span>سوق الشمساوية</span>
-          </a>
-
-          {/* الوسط: تظهر أيقونات التواصل هنا فقط إذا ألغى الفنان زر "تواصل معي" العائم واختار الفوتر فقط */}
+        <div className="max-w-7xl mx-auto flex flex-col items-center justify-center gap-3">
+          {/* تظهر أيقونات التواصل هنا فقط إذا ألغى الفنان زر "تواصل معي" العائم واختار الفوتر فقط */}
           {contactDisplayMode === 'footer' && (
             <ArtisanFooterContacts social={effectiveConfig.socialLinks} fallbackPhone={phone} />
           )}
 
-          {/* الشمال من تحت: الدعم الفني بعلامة الرسالة لإرسال رسالة مباشرة للأدمن للشكاوى بخصوص المتجر أو الكتالوج */}
-          <div className="flex flex-col items-end gap-1">
+          {/* صف موحّد وأنيق في منتصف أسفل الصفحة: سوق الشمساوية وبجواره أيقونة الظرف للشكاوى والدعم الفني */}
+          <div className="inline-flex items-center justify-center gap-3">
+            <a
+              href="/#/market"
+              onClick={(e) => {
+                if (onNavigateToMarket) {
+                  e.preventDefault();
+                  onNavigateToMarket();
+                }
+              }}
+              style={{ color: themeSpec.accentText }}
+              className="inline-flex items-center gap-2 text-sm sm:text-base font-black hover:opacity-80 transition-opacity"
+            >
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span>سوق الشمساوية</span>
+            </a>
+
+            <span
+              aria-hidden="true"
+              style={{ backgroundColor: themeSpec.borderColor }}
+              className="w-px h-4 opacity-80"
+            />
+
             <button
               type="button"
               onClick={() => {
@@ -3599,16 +3603,13 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                 setSupportFeedbackStatus(null);
                 setIsAdminSupportModalOpen(true);
               }}
-              title="الشكاوى والاستفسارات بخصوص المتجر أو الكتالوج — تواصل مباشر مع الإدارة"
+              title="الشكاوى والاستفسارات والدعم الفني"
+              aria-label="الشكاوى والاستفسارات والدعم الفني"
               style={softBtnStyle}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 ${themeSpec.buttonRadiusClass} border font-bold text-xs transition hover:opacity-90 cursor-pointer active:scale-95 shrink-0 shadow-xs`}
+              className={`inline-flex items-center justify-center w-9 h-9 ${themeSpec.buttonRadiusClass} border transition hover:opacity-90 cursor-pointer active:scale-95 shrink-0 shadow-xs`}
             >
-              <Mail className="w-3.5 h-3.5" style={{ color: themeSpec.accentText }} />
-              <span>الدعم الفني</span>
+              <Mail className="w-4 h-4" style={{ color: themeSpec.accentText }} />
             </button>
-            <span style={{ color: themeSpec.mutedColor }} className="text-[10px] font-bold">
-              للشكاوى والاستفسارات بخصوص المتجر أو الكتالوج
-            </span>
           </div>
         </div>
       </footer>

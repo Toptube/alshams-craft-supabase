@@ -158,6 +158,19 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
   );
   const [instagramUrl, setInstagramUrl] = useState(initialCfg.instagramUrl || '');
   const [facebookUrl, setFacebookUrl] = useState(initialCfg.facebookUrl || '');
+  const supplierFilledContactsCount = [
+    whatsappNumber,
+    instagramUrl,
+    facebookUrl,
+  ].filter((v) => String(v || '').trim().length > 0).length;
+  const [isSupplierContactsExpanded, setIsSupplierContactsExpanded] = useState<boolean>(
+    () =>
+      !Boolean(
+        String(initialCfg.whatsappNumber || profile.phoneNumber || '').trim() ||
+          String(initialCfg.instagramUrl || '').trim() ||
+          String(initialCfg.facebookUrl || '').trim()
+      )
+  );
   const [shippingNote, setShippingNote] = useState(initialCfg.shippingNote || '');
   const [freeShippingAbove, setFreeShippingAbove] = useState<number>(
     Number(initialCfg.freeShippingAbove || 0)
@@ -850,34 +863,88 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">رقم الواتساب للطلبات</label>
-                  <input
-                    type="tel"
-                    value={whatsappNumber}
-                    onChange={(e) => setWhatsappNumber(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#132040] font-mono text-left"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">رابط Instagram</label>
-                  <input
-                    type="url"
-                    value={instagramUrl}
-                    onChange={(e) => setInstagramUrl(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#132040] font-mono text-left"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">رابط Facebook</label>
-                  <input
-                    type="url"
-                    value={facebookUrl}
-                    onChange={(e) => setFacebookUrl(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#132040] font-mono text-left"
-                  />
-                </div>
+              {/* Collapsible Supplier Contact Numbers & Social Links */}
+              <div className="p-3.5 rounded-2xl bg-[#EFE9DC]/60 dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setIsSupplierContactsExpanded((prev) => !prev)}
+                  aria-expanded={isSupplierContactsExpanded}
+                  className="w-full flex items-center justify-between gap-2 text-right cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <h5 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex flex-wrap items-center gap-1.5">
+                      <span>أرقام وروابط التواصل الخاصة بالمورد</span>
+                      {supplierFilledContactsCount > 0 ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black">
+                          <CheckCircle2 className="w-3 h-3" />
+                          مضبوط ({supplierFilledContactsCount})
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EA580C]/15 text-[#C2410C] dark:text-amber-300 text-[10px] font-black">
+                          غير مكتمل
+                        </span>
+                      )}
+                    </h5>
+                    <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                      {!isSupplierContactsExpanded && supplierFilledContactsCount > 0
+                        ? 'تم حفظ أرقام وروابط التواصل — اضغط هنا للفتح أو التعديل.'
+                        : 'أضف رقم الواتساب للطلبات وروابط صفحاتك الاجتماعية.'}
+                    </p>
+                  </div>
+                  <span className="w-8 h-8 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white/80 dark:bg-[#0D162E] text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center shrink-0">
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform duration-200 ${
+                        isSupplierContactsExpanded ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {isSupplierContactsExpanded && (
+                  <div className="pt-2.5 border-t border-[#D4CCBC]/70 dark:border-[#22355E] space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-bold mb-1">رقم الواتساب للطلبات</label>
+                        <input
+                          type="tel"
+                          value={whatsappNumber}
+                          onChange={(e) => setWhatsappNumber(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#132040] font-mono text-left"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">رابط Instagram</label>
+                        <input
+                          type="url"
+                          value={instagramUrl}
+                          onChange={(e) => setInstagramUrl(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#132040] font-mono text-left"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">رابط Facebook</label>
+                        <input
+                          type="url"
+                          value={facebookUrl}
+                          onChange={(e) => setFacebookUrl(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#132040] font-mono text-left"
+                        />
+                      </div>
+                    </div>
+                    {supplierFilledContactsCount > 0 && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setIsSupplierContactsExpanded(false)}
+                          className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>تم — طي القائمة</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <WhatsAppFreeAlertConfigCard

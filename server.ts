@@ -7699,13 +7699,68 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
       } catch {}
     }
 
+    const buildConfirmWaText = (params: {
+      customerName: string;
+      orderNumber: string;
+      storeName: string;
+      itemsSummary?: string;
+      totalLabel?: string;
+    }): string =>
+      [
+        `✅ تم استلام طلبك بنجاح! ✓`,
+        ``,
+        `أهلاً بك يا ${params.customerName} 🌿`,
+        `نؤكد لك استلام طلبك رقم #${params.orderNumber} بنجاح، وسيتم البدء في تنفيذه وتجهيزه في أقرب وقت ممكن.`,
+        params.itemsSummary ? `\n🛍️ ملخص الطلب:\n${params.itemsSummary}` : '',
+        params.totalLabel ? `💰 الإجمالي: ${params.totalLabel}` : '',
+        ``,
+        `شكراً لثقتك بنا 🤍`,
+        `— ${params.storeName}`,
+      ]
+        .filter((line) => line !== undefined && line !== null)
+        .join('\n');
+
     const sendTelegramMsg = async (
       token: string,
       chatId: string,
       text: string,
-      whatsappReplyUrl?: string
+      whatsappReplyUrl?: string,
+      buttonLabel = '✅ تأكيد الطلب ومراسلة العميل على واتساب',
+      photos?: Array<{ url: string; caption?: string }>
     ): Promise<{ ok: boolean; error?: string }> => {
       if (!token || !chatId) return { ok: false, error: 'بيانات البوت ناقصة' };
+      const validPhotos = Array.isArray(photos)
+        ? photos.filter((p) => p && /^https:\/\//i.test(p.url)).slice(0, 10)
+        : [];
+      if (validPhotos.length === 1) {
+        try {
+          await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendPhoto`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: chatId,
+              photo: validPhotos[0].url,
+              caption: (validPhotos[0].caption || '').slice(0, 200),
+            }),
+          });
+        } catch {}
+      } else if (validPhotos.length >= 2) {
+        try {
+          await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMediaGroup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: chatId,
+              media: validPhotos.map((p) => ({
+                type: 'photo',
+                media: p.url,
+                caption: (p.caption || '').slice(0, 200),
+              })),
+            }),
+          });
+        } catch {}
+      }
+
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8500);
       try {
@@ -7716,7 +7771,7 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
         };
         if (whatsappReplyUrl && /^https:\/\/wa\.me\//i.test(whatsappReplyUrl)) {
           payload.reply_markup = {
-            inline_keyboard: [[{ text: '💬 فتح محادثة العميل على واتساب فوراً', url: whatsappReplyUrl }]],
+            inline_keyboard: [[{ text: buttonLabel, url: whatsappReplyUrl }]],
           };
         }
         const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
@@ -7735,22 +7790,66 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
       }
     };
 
-    const itemsSummary = Array.isArray(supaRow.items) && supaRow.items.length > 0
-      ? supaRow.items.slice(0, 6).map((it: any) => `• ${it?.productName || it?.product_name || 'منتج'} ×${it?.quantity || 1}`).join('\n')
+    const rawItems: any[] = Array.isArray(supaRow.items) ? supaRow.items : [];
+    const itemsDetailed = rawItems.length > 0
+      ? rawItems
+          .slice(0, 15)
+          .map((it: any, idx: number) => {
+            const name = String(it?.productName || it?.product_name || it?.name || 'منتج يدوي').trim();
+            const qty = Math.max(1, Number(it?.quantity || 1));
+            const lineTotal = Number(it?.totalPrice ?? it?.total_price ?? Number(it?.unitPrice || it?.price || 0) * qty);
+            const opts = [
+              it?.color ? `اللون: ${it.color}` : '',
+              it?.size ? `المقاس: ${it.size}` : '',
+              it?.notes ? `ملاحظة: ${it.notes}` : '',
+            ].filter(Boolean).join(' | ');
+            const pricePart = lineTotal > 0 ? ` — ${Math.round(lineTotal).toLocaleString('en-US')} ج.م` : '';
+            return `${idx + 1}) ${name} × ${qty}${pricePart}${opts ? `\n   ↳ ${opts}` : ''}`;
+          })
+          .join('\n')
       : '• مشغولات يدوية مختارة';
+
+    const itemsCompactForWa = rawItems.length > 0
+      ? rawItems
+          .slice(0, 6)
+          .map((it: any) => `• ${String(it?.productName || it?.product_name || it?.name || 'منتج').trim()} × ${Math.max(1, Number(it?.quantity || 1))}`)
+          .join('\n')
+      : '• مشغولات يدوية مختارة';
+
+    const itemPhotos = rawItems
+      .map((it: any) => {
+        const u = String(it?.imageUrl || it?.image_url || it?.image || '').trim();
+        if (!/^https:\/\//i.test(u)) return null;
+        const name = String(it?.productName || it?.product_name || it?.name || 'منتج').trim();
+        const qty = Math.max(1, Number(it?.quantity || 1));
+        const lineTotal = Number(it?.totalPrice ?? it?.total_price ?? Number(it?.unitPrice || it?.price || 0) * qty);
+        return {
+          url: u,
+          caption: `${name} × ${qty}${lineTotal > 0 ? ` — ${Math.round(lineTotal).toLocaleString('en-US')} ج.م` : ''}`,
+        };
+      })
+      .filter((x): x is { url: string; caption: string } => Boolean(x))
+      .slice(0, 10);
+
     const cleanWsPhone = formatWaPhone(wsPhone);
     const cleanCustomerPhone = formatWaPhone(supaRow.customer_phone);
     const waText = [
-      `🛍️ *أوردر جديد من منظومة الشمساوية*`,
-      `رقم الطلب: #${orderNumber}`,
-      wsBrand ? `المتجر: ${wsBrand}` : '',
-      !isClientHidden ? `العميل: ${supaRow.customer_name}` : '',
-      !isClientHidden && supaRow.customer_phone ? `هاتف العميل: ${supaRow.customer_phone}` : '',
-      `المحافظة: ${supaRow.governorate}`,
-      `القطع:\n${itemsSummary}`,
-      `الإجمالي: ${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
-      supaRow.deposit_paid > 0 ? `دفعة الجدية: ${Math.round(supaRow.deposit_paid).toLocaleString('en-US')} ج.م` : '',
-      `المتبقي عند الاستلام: ${Math.round(supaRow.remaining_amount).toLocaleString('en-US')} ج.م`,
+      `🛍️ فاتورة طلب جديد — ${wsBrand || 'منظومة الشمساوية'}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `🔢 رقم الطلب: #${orderNumber}`,
+      !isClientHidden ? `👤 العميل: ${supaRow.customer_name}` : '',
+      !isClientHidden && supaRow.customer_phone ? `📞 الهاتف / واتساب: ${supaRow.customer_phone}` : '',
+      `📍 المحافظة: ${supaRow.governorate}`,
+      !isClientHidden && supaRow.customer_address ? `🏠 العنوان: ${supaRow.customer_address}` : '',
+      `━━━━━━━━━━━━━━━━━━`,
+      `📦 الأصناف المطلوبة:\n${itemsDetailed}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      supaRow.subtotal > 0 ? `🧾 المجموع الفرعي: ${Math.round(supaRow.subtotal).toLocaleString('en-US')} ج.م` : '',
+      supaRow.shipping_fee > 0 ? `🚚 الشحن: ${Math.round(supaRow.shipping_fee).toLocaleString('en-US')} ج.م` : '',
+      `💰 الإجمالي النهائي: ${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
+      supaRow.deposit_paid > 0 ? `✅ دفعة الجدية: ${Math.round(supaRow.deposit_paid).toLocaleString('en-US')} ج.م` : '',
+      `💵 المتبقي عند الاستلام: ${Math.round(supaRow.remaining_amount).toLocaleString('en-US')} ج.م`,
+      cleanNotes ? `📝 ملاحظات: ${cleanNotes}` : '',
     ]
       .filter(Boolean)
       .join('\n');
@@ -7760,13 +7859,26 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
     const customerReplyWaUrl =
       !isClientHidden && cleanCustomerPhone
         ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(
-            `أهلاً ${supaRow.customer_name}، تم استلام طلبك رقم #${orderNumber} من ${wsBrand || 'منظومة الشمساوية'} وجاري تأكيده الآن.`
+            buildConfirmWaText({
+              customerName: supaRow.customer_name,
+              orderNumber,
+              storeName: wsBrand || 'منظومة الشمساوية',
+              itemsSummary: itemsCompactForWa,
+              totalLabel: `${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
+            })
           )}`
         : '';
 
     let whatsappAutoSent = false;
     if (wsTgToken && wsTgChatId) {
-      const tg = await sendTelegramMsg(wsTgToken, wsTgChatId, waText.replace(/\*/g, ''), customerReplyWaUrl);
+      const tg = await sendTelegramMsg(
+        wsTgToken,
+        wsTgChatId,
+        waText,
+        customerReplyWaUrl,
+        '✅ تأكيد الطلب ومراسلة العميل على واتساب',
+        itemPhotos
+      );
       whatsappAutoSent = tg.ok;
     } else if (cleanWsPhone && wsKey) {
       const r = await sendCallMeBot(cleanWsPhone, wsKey, waText);
@@ -7787,25 +7899,39 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
       const adminKey = String(wsSupport?.callmebotApiKey || process.env.CALLMEBOT_ADMIN_APIKEY || '').trim();
 
       const admText = [
-        `🔔 أوردر جديد على منظومة الشمساوية`,
-        `رقم الطلب: #${orderNumber}`,
-        wsBrand ? `الورشة: ${wsBrand}` : '',
-        `العميل: ${supaRow.customer_name} (${supaRow.customer_phone || '—'})`,
-        `المحافظة: ${supaRow.governorate}`,
-        `القطع:\n${itemsSummary}`,
-        `الإجمالي: ${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
+        `🔔 فاتورة أوردر جديد — منظومة الشمساوية`,
+        `━━━━━━━━━━━━━━━━━━`,
+        `🔢 رقم الطلب: #${orderNumber}`,
+        wsBrand ? `🏪 الورشة: ${wsBrand}` : '',
+        `👤 العميل: ${supaRow.customer_name} (${supaRow.customer_phone || '—'})`,
+        `📍 المحافظة: ${supaRow.governorate}${supaRow.customer_address ? ` — ${supaRow.customer_address}` : ''}`,
+        `📦 الأصناف:\n${itemsDetailed}`,
+        `💰 الإجمالي: ${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
       ]
         .filter(Boolean)
         .join('\n');
 
       const adminCustWa = cleanCustomerPhone
         ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(
-            `أهلاً ${supaRow.customer_name}، معك خدمة عملاء منظومة الشمساوية بخصوص طلبك رقم #${orderNumber}.`
+            buildConfirmWaText({
+              customerName: supaRow.customer_name,
+              orderNumber,
+              storeName: 'منظومة الشمساوية',
+              itemsSummary: itemsCompactForWa,
+              totalLabel: `${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
+            })
           )}`
         : '';
 
       if (adminTgToken && adminTgChatId && adminTgChatId !== wsTgChatId) {
-        const admTg = await sendTelegramMsg(adminTgToken, adminTgChatId, admText, adminCustWa);
+        const admTg = await sendTelegramMsg(
+          adminTgToken,
+          adminTgChatId,
+          admText,
+          adminCustWa,
+          '✅ تأكيد الطلب للعميل على واتساب',
+          itemPhotos
+        );
         adminWhatsappAutoSent = admTg.ok;
       } else if (adminPhone && adminKey && adminPhone !== cleanWsPhone) {
         const admRes = await sendCallMeBot(adminPhone, adminKey, admText);
@@ -7900,9 +8026,24 @@ app.post('/api/alerts/telegram/detect-and-test', async (req: Request, res: Respo
 
     const testText = [
       `✅ تم تفعيل بوت إشعارات الطلبات المجاني بنجاح!`,
-      `الحساب: ${brand}`,
-      `من الآن سيصلك أي طلب جديد تلقائياً هنا في أقل من ثانية واحدة — ومع كل طلب حقيقي سيظهر لك زر مباشر يفتح محادثة العميل على واتساب برقمه تلقائياً.`,
+      `🏪 الحساب: ${brand}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `من الآن سيصلك أي طلب جديد هنا في أقل من ثانية واحدة بكامل الفاتورة وصور المنتجات المطلوبة — ومعه زر مباشر يفتح محادثة العميل على واتساب برسالة تأكيد فورية جاهزة للإرسال.`,
+      `👇 اضغط الزر بالأسفل لتجربة رسالة تأكيد الطلب الجاهزة على واتساب الآن (رقم تجريبي للمعاينة):`,
       `— منظومة الشمساوية ☀️`,
+    ].join('\n');
+
+    const testConfirmWaText = [
+      `✅ تم استلام طلبك بنجاح! ✓`,
+      ``,
+      `أهلاً بك يا عميلنا العزيز 🌿`,
+      `نؤكد لك استلام طلبك رقم #TEST-101 بنجاح، وسيتم البدء في تنفيذه وتجهيزه في أقرب وقت ممكن.`,
+      ``,
+      `🛍️ ملخص الطلب:`,
+      `• طلب تجريبي لمعاينة رسالة التأكيد الفورية × 1`,
+      ``,
+      `شكراً لثقتك بنا 🤍`,
+      `— ${brand}`,
     ].join('\n');
 
     const sendRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`, {
@@ -7912,6 +8053,16 @@ app.post('/api/alerts/telegram/detect-and-test', async (req: Request, res: Respo
         chat_id: chatId,
         text: testText,
         disable_web_page_preview: true,
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: '✅ تجربة إرسال تأكيد الطلب على واتساب فوراً',
+                url: `https://wa.me/201000996059?text=${encodeURIComponent(testConfirmWaText)}`,
+              },
+            ],
+          ],
+        },
       }),
     });
     const sendJson: any = await sendRes.json().catch(() => null);
@@ -7967,20 +8118,67 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
     const orderNumber = String(body.orderNumber || `SUP-${Date.now().toString().slice(-5)}`).trim();
     const cleanPhone = formatWa(supPhone);
     const cleanBuyerPhone = formatWa(String(body.buyerPhone || ''));
+    const buyerBrandStr = String(body.buyerBrand || 'ورشة بالشمساوية').trim();
+    const buyerNameStr = String(body.buyerName || 'فنان').trim();
+    const itemsSummaryStr = String(body.itemsSummary || '• خامات ومستلزمات').slice(0, 1200);
+    const totalStr = `${Math.round(Number(body.totalAmount ?? 0)).toLocaleString('en-US')} ${String(body.currencySymbol || 'ج.م')}`;
+    const supRawItems: any[] = Array.isArray(body.items) ? body.items : [];
+    const supPhotos = supRawItems
+      .map((it: any) => {
+        const u = String(it?.imageUrl || it?.image_url || '').trim();
+        if (!/^https:\/\//i.test(u)) return null;
+        return { url: u, caption: `${String(it?.name || 'خامة').trim()} × ${Math.max(1, Number(it?.quantity || 1))}` };
+      })
+      .filter((x): x is { url: string; caption: string } => Boolean(x))
+      .slice(0, 10);
+
     const msgText = [
-      `📦 طلب توريد خامات جديد من منظومة الشمساوية`,
-      `رقم الطلب: #${orderNumber}`,
-      supBrand ? `المورد: ${supBrand}` : '',
-      `الورشة: ${String(body.buyerBrand || 'ورشة بالشمساوية')} (${String(body.buyerName || 'فنان')})`,
-      body.buyerPhone ? `هاتف المشتري: ${String(body.buyerPhone)}` : '',
-      `الأصناف:\n${String(body.itemsSummary || '• خامات ومستلزمات').slice(0, 800)}`,
-      `الإجمالي: ${Math.round(Number(body.totalAmount ?? 0)).toLocaleString('en-US')} ${String(body.currencySymbol || 'ج.م')}`,
+      `📦 فاتورة طلب توريد خامات جديد — ${supBrand || 'سوق الموردين'}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `🔢 رقم الطلب: #${orderNumber}`,
+      `🏪 الورشة: ${buyerBrandStr} (${buyerNameStr})`,
+      body.buyerPhone ? `📞 هاتف المشتري: ${String(body.buyerPhone)}` : '',
+      body.governorate ? `📍 المحافظة: ${String(body.governorate)}` : '',
+      `━━━━━━━━━━━━━━━━━━`,
+      `📋 الأصناف المطلوبة:\n${itemsSummaryStr}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `💰 الإجمالي: ${totalStr}`,
+      body.notes ? `📝 ملاحظات: ${String(body.notes)}` : '',
     ]
       .filter(Boolean)
       .join('\n');
 
+    const buyerConfirmText = [
+      `✅ تم استلام طلبك بنجاح! ✓`,
+      ``,
+      `أهلاً بك يا ${buyerNameStr} (${buyerBrandStr}) 🌿`,
+      `نؤكد لك استلام طلب التوريد رقم #${orderNumber} بنجاح، وسيتم البدء في تجهيزه وشحنه في أقرب وقت ممكن.`,
+      ``,
+      `📦 ملخص الطلب:\n${itemsSummaryStr}`,
+      `💰 الإجمالي: ${totalStr}`,
+      ``,
+      `شكراً لثقتك بنا 🤍`,
+      `— ${supBrand || 'مورد منظومة الشمساوية'}`,
+    ].join('\n');
+
     let whatsappAutoSent = false;
     if (supTgToken && supTgChatId) {
+      if (supPhotos.length === 1) {
+        await fetch(`https://api.telegram.org/bot${encodeURIComponent(supTgToken)}/sendPhoto`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: supTgChatId, photo: supPhotos[0].url, caption: supPhotos[0].caption }),
+        }).catch(() => {});
+      } else if (supPhotos.length >= 2) {
+        await fetch(`https://api.telegram.org/bot${encodeURIComponent(supTgToken)}/sendMediaGroup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: supTgChatId,
+            media: supPhotos.map((p) => ({ type: 'photo', media: p.url, caption: p.caption })),
+          }),
+        }).catch(() => {});
+      }
       const payload: Record<string, any> = {
         chat_id: supTgChatId,
         text: msgText,
@@ -7988,7 +8186,14 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
       };
       if (cleanBuyerPhone) {
         payload.reply_markup = {
-          inline_keyboard: [[{ text: '💬 مراسلة المشتري على واتساب', url: `https://wa.me/${cleanBuyerPhone}` }]],
+          inline_keyboard: [
+            [
+              {
+                text: '✅ تأكيد طلب التوريد ومراسلة المشتري على واتساب',
+                url: `https://wa.me/${cleanBuyerPhone}?text=${encodeURIComponent(buyerConfirmText)}`,
+              },
+            ],
+          ],
         };
       }
       const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(supTgToken)}/sendMessage`, {

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   Loader2,
   Send,
@@ -25,9 +26,18 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
   onChangeTelegram,
   brandName,
   title = 'بوت إشعارات الطلبات الفوري (تيليجرام الرسمي — مجاني 100% للأبد)',
-  subtitle = 'استقبل إشعاراً فورياً بكل طلب جديد خلال ثانية واحدة وبشكل مجاني تماماً بدون حظر، ومعه زر مباشر لفتح محادثة العميل على واتساب بضغطة واحدة.',
+  subtitle = 'استقبل إشعاراً فورياً بكل طلب جديد بكامل الفاتورة وصور المنتجات، ومعه زر مباشر لإرسال تأكيد الطلب للعميل على واتساب.',
   compact = false,
 }) => {
+  const cleanToken = String(botToken || '').trim();
+  const cleanChatId = String(chatId || '').trim();
+  const isActivated = Boolean(cleanToken && cleanChatId);
+
+  // Open automatically when not activated yet; collapsed automatically once activated to save space
+  const [isExpanded, setIsExpanded] = useState<boolean>(() => !isActivated);
+  const userToggledRef = useRef(false);
+  const collapseTimerRef = useRef<number | null>(null);
+
   const [testing, setTesting] = useState(false);
   const [testFeedback, setTestFeedback] = useState<{
     ok: boolean;
@@ -35,8 +45,25 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
     botLink?: string;
   } | null>(null);
 
-  const cleanToken = String(botToken || '').trim();
-  const cleanChatId = String(chatId || '').trim();
+  // If credentials hydrate asynchronously from cloud and user hasn't manually toggled, auto-collapse cleanly
+  useEffect(() => {
+    if (isActivated && !userToggledRef.current && !testing) {
+      setIsExpanded(false);
+    }
+  }, [isActivated, testing]);
+
+  useEffect(() => {
+    return () => {
+      if (collapseTimerRef.current !== null) {
+        window.clearTimeout(collapseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleToggle = () => {
+    userToggledRef.current = true;
+    setIsExpanded((prev) => !prev);
+  };
 
   const handleDetectAndTest = async () => {
     setTestFeedback(null);
@@ -67,8 +94,16 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
         }
         setTestFeedback({
           ok: true,
-          msg: `تم الربط بنجاح وإرسال رسالة تجريبية على تيليجرام الآن! (رقم المحادثة: ${resolvedChatId}) — لا تنسَ الضغط على «حفظ» لحفظ الإعدادات.`,
+          msg: `تم التفعيل والربط بنجاح وإرسال رسالة تجريبية على تيليجرام الآن! (رقم المحادثة: ${resolvedChatId}) — لا تنسَ الضغط على «حفظ» لحفظ الإعدادات.`,
         });
+        // Auto-collapse smoothly once verified so the workspace stays calm and uncluttered
+        if (collapseTimerRef.current !== null) {
+          window.clearTimeout(collapseTimerRef.current);
+        }
+        collapseTimerRef.current = window.setTimeout(() => {
+          userToggledRef.current = false;
+          setIsExpanded(false);
+        }, 1800);
       } else {
         setTestFeedback({
           ok: false,
@@ -91,147 +126,194 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
   return (
     <div
       dir="rtl"
-      className={`rounded-2xl border border-sky-500/35 bg-sky-50/75 dark:bg-sky-950/25 ${
-        compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'
-      }`}
+      className={`rounded-2xl border transition-colors ${
+        isActivated
+          ? 'border-emerald-500/40 bg-emerald-50/55 dark:bg-emerald-950/20'
+          : 'border-sky-500/35 bg-sky-50/75 dark:bg-sky-950/25'
+      } ${compact ? 'p-3' : 'p-4'}`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
-            <BellRing className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <h4 className="text-xs sm:text-sm font-black text-sky-950 dark:text-sky-100 flex flex-wrap items-center gap-1.5">
-              <span>{title}</span>
-              {cleanToken && cleanChatId ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black">
-                  <CheckCircle2 className="w-3 h-3" />
-                  مُفعّل ويعمل
-                </span>
-              ) : null}
-            </h4>
-            <p className="text-[11px] font-medium text-sky-900/80 dark:text-sky-200/80 leading-relaxed mt-0.5">
-              {subtitle}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Step 1: Official @BotFather 20-second setup */}
-      <div className="rounded-xl bg-white/90 dark:bg-[#0D162E]/90 border border-sky-500/25 p-3 space-y-2 text-[11px]">
-        <p className="font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-sky-600" />
-          <span>طريقة التفعيل الرسمية المجانية (30 ثانية — مرة واحدة فقط):</span>
-        </p>
-        <ol className="list-decimal list-inside space-y-1 text-[#334155] dark:text-[#CBD5E1] leading-relaxed">
-          <li>
-            افتح بوت تيليجرام الرسمي{' '}
-            <a
-              href="https://t.me/BotFather"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-black text-sky-700 dark:text-sky-300 underline inline-flex items-center gap-0.5"
-            >
-              <span>@BotFather</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>{' '}
-            واكتب <code className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/50 font-mono font-bold">/newbot</code> واختر اسماً لبوت متجرك، ثم انسخ رمز <strong>Bot Token</strong>.
-          </li>
-          <li>
-            افتح رابط بوتك الجديد الذي أرسله لك BotFather واضغط زر <strong>Start / بدء</strong> (ليتمكن البوت من إرسال الرسائل إليك).
-          </li>
-          <li>
-            الصق <strong>Bot Token</strong> بالأسفل واضغط <strong>«ربط تلقائي واختبار الإرسال الآن»</strong> — سيكتشف النظام حسابك تلقائياً ويرسل لك رسالة اختبار فورية!
-          </li>
-        </ol>
-      </div>
-
-      {/* Step 2: Token + Auto-detected Chat ID + Test */}
-      <div className="space-y-2">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <div className="sm:col-span-2">
-            <label className="block text-[10px] font-black text-sky-950 dark:text-sky-200 mb-1">
-              رمز البوت (Bot Token من @BotFather)
-            </label>
-            <input
-              type="text"
-              dir="ltr"
-              value={botToken}
-              onChange={(e) => {
-                onChangeTelegram(e.target.value.trim(), chatId);
-                if (testFeedback) setTestFeedback(null);
-              }}
-              placeholder="1234567890:AAFxxxxxxxxxxxxxxxxxxxxxxxx"
-              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#0D162E] border border-sky-500/35 text-xs font-mono font-bold text-[#0C1427] dark:text-[#F7F3EA] text-left focus:outline-none focus:border-sky-600"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-black text-sky-950 dark:text-sky-200 mb-1">
-              رقم المحادثة (يُكتشف تلقائياً)
-            </label>
-            <input
-              type="text"
-              dir="ltr"
-              value={chatId}
-              onChange={(e) => {
-                onChangeTelegram(botToken, e.target.value.replace(/[^\d-]/g, ''));
-                if (testFeedback) setTestFeedback(null);
-              }}
-              placeholder="تلقائي عند الربط"
-              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#0D162E] border border-sky-500/35 text-xs font-mono font-bold text-[#0C1427] dark:text-[#F7F3EA] text-left focus:outline-none focus:border-sky-600"
-            />
-          </div>
-        </div>
-
-        <button
-          type="button"
-          disabled={testing}
-          onClick={handleDetectAndTest}
-          className="w-full sm:w-auto h-10 px-5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-sm transition-colors"
-        >
-          {testing ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>جاري الربط وإرسال رسالة تجريبية...</span>
-            </>
-          ) : (
-            <>
-              <Send className="w-3.5 h-3.5" />
-              <span>ربط تلقائي واختبار الإرسال الآن</span>
-            </>
-          )}
-        </button>
-
-        {testFeedback && (
+      {/* Collapsible Header Bar */}
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-expanded={isExpanded}
+        className="w-full flex items-center justify-between gap-2.5 text-right cursor-pointer group"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className={`p-2.5 rounded-xl text-[11px] font-bold flex flex-col gap-2 border ${
-              testFeedback.ok
-                ? 'bg-emerald-100/90 dark:bg-emerald-900/40 border-emerald-400 text-emerald-900 dark:text-emerald-200'
-                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200'
+            className={`w-8 h-8 rounded-xl text-white flex items-center justify-center shrink-0 shadow-sm ${
+              isActivated ? 'bg-emerald-600' : 'bg-sky-600'
             }`}
           >
-            <div className="flex items-start gap-2">
-              {testFeedback.ok ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+            {isActivated ? <CheckCircle2 className="w-4 h-4" /> : <BellRing className="w-4 h-4" />}
+          </div>
+          <div className="min-w-0">
+            <h4 className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex flex-wrap items-center gap-1.5">
+              <span>{title}</span>
+              {isActivated ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black">
+                  <CheckCircle2 className="w-3 h-3" />
+                  تم التفعيل بنجاح
+                </span>
               ) : (
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-600/15 text-sky-800 dark:text-sky-200 text-[10px] font-black">
+                  غير مُفعّل بعد
+                </span>
               )}
-              <span>{testFeedback.msg}</span>
-            </div>
-            {testFeedback.botLink && (
-              <a
-                href={testFeedback.botLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black"
-              >
-                <span>افتح البوت واضغط Start الآن</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+            </h4>
+            {!isExpanded && isActivated ? (
+              <p className="text-[11px] font-bold text-emerald-800/80 dark:text-emerald-300/85 mt-0.5">
+                البوت يعمل ويستقبل الطلبات تلقائياً — اضغط هنا للفتح أو إجراء تجربة إرسال.
+              </p>
+            ) : (
+              <p className="text-[11px] font-medium text-sky-900/80 dark:text-sky-200/80 leading-relaxed mt-0.5">
+                {subtitle}
+              </p>
             )}
           </div>
-        )}
-      </div>
+        </div>
+
+        <span
+          className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+            isActivated
+              ? 'border-emerald-500/35 bg-white/80 dark:bg-[#0D162E]/80 text-emerald-700 dark:text-emerald-300'
+              : 'border-sky-500/35 bg-white/80 dark:bg-[#0D162E]/80 text-sky-700 dark:text-sky-300'
+          }`}
+        >
+          <ChevronDown
+            className={`w-4 h-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+          />
+        </span>
+      </button>
+
+      {/* Compact inline success feedback if collapsed immediately after testing */}
+      {!isExpanded && testFeedback?.ok && (
+        <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-100/90 dark:bg-emerald-900/40 border border-emerald-400 text-emerald-900 dark:text-emerald-200 text-[11px] font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span>{testFeedback.msg}</span>
+        </div>
+      )}
+
+      {/* Collapsible Body */}
+      {isExpanded && (
+        <div className="mt-3 pt-3 border-t border-sky-500/20 dark:border-sky-400/15 space-y-3">
+          {/* Step 1: Official @BotFather 20-second setup */}
+          <div className="rounded-xl bg-white/90 dark:bg-[#0D162E]/90 border border-sky-500/25 p-3 space-y-2 text-[11px]">
+            <p className="font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-sky-600" />
+              <span>طريقة التفعيل الرسمية المجانية (30 ثانية — مرة واحدة فقط):</span>
+            </p>
+            <ol className="list-decimal list-inside space-y-1 text-[#334155] dark:text-[#CBD5E1] leading-relaxed">
+              <li>
+                افتح بوت تيليجرام الرسمي{' '}
+                <a
+                  href="https://t.me/BotFather"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-black text-sky-700 dark:text-sky-300 underline inline-flex items-center gap-0.5"
+                >
+                  <span>@BotFather</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>{' '}
+                واكتب <code className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/50 font-mono font-bold">/newbot</code> واختر اسماً لبوت متجرك، ثم انسخ رمز <strong>Bot Token</strong>.
+              </li>
+              <li>
+                افتح رابط بوتك الجديد الذي أرسله لك BotFather واضغط زر <strong>Start / بدء</strong> (ليتمكن البوت من إرسال الرسائل إليك).
+              </li>
+              <li>
+                الصق <strong>Bot Token</strong> بالأسفل واضغط <strong>«ربط تلقائي واختبار الإرسال الآن»</strong> — سيكتشف النظام حسابك تلقائياً ويرسل لك رسالة اختبار فورية!
+              </li>
+            </ol>
+          </div>
+
+          {/* Step 2: Token + Auto-detected Chat ID + Test */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] font-black text-sky-950 dark:text-sky-200 mb-1">
+                  رمز البوت (Bot Token من @BotFather)
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={botToken}
+                  onChange={(e) => {
+                    onChangeTelegram(e.target.value.trim(), chatId);
+                    if (testFeedback) setTestFeedback(null);
+                  }}
+                  placeholder="1234567890:AAFxxxxxxxxxxxxxxxxxxxxxxxx"
+                  className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#0D162E] border border-sky-500/35 text-xs font-mono font-bold text-[#0C1427] dark:text-[#F7F3EA] text-left focus:outline-none focus:border-sky-600"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-black text-sky-950 dark:text-sky-200 mb-1">
+                  رقم المحادثة (يُكتشف تلقائياً)
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={chatId}
+                  onChange={(e) => {
+                    onChangeTelegram(botToken, e.target.value.replace(/[^\d-]/g, ''));
+                    if (testFeedback) setTestFeedback(null);
+                  }}
+                  placeholder="تلقائي عند الربط"
+                  className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#0D162E] border border-sky-500/35 text-xs font-mono font-bold text-[#0C1427] dark:text-[#F7F3EA] text-left focus:outline-none focus:border-sky-600"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={testing}
+              onClick={handleDetectAndTest}
+              className="w-full sm:w-auto h-10 px-5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-sm transition-colors"
+            >
+              {testing ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>جاري الربط وإرسال رسالة تجريبية...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isActivated ? 'إعادة اختبار الإرسال على تيليجرام' : 'ربط تلقائي واختبار الإرسال الآن'}</span>
+                </>
+              )}
+            </button>
+
+            {testFeedback && (
+              <div
+                className={`p-2.5 rounded-xl text-[11px] font-bold flex flex-col gap-2 border ${
+                  testFeedback.ok
+                    ? 'bg-emerald-100/90 dark:bg-emerald-900/40 border-emerald-400 text-emerald-900 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {testFeedback.ok ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                  )}
+                  <span>{testFeedback.msg}</span>
+                </div>
+                {testFeedback.botLink && (
+                  <a
+                    href={testFeedback.botLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black"
+                  >
+                    <span>افتح البوت واضغط Start الآن</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

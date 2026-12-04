@@ -628,6 +628,7 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
           unitPrice: ci.price,
           totalPrice: ci.price * ci.quantity,
           unit: 'قطعة',
+          imageUrl: ci.imageUrl || (ci as any).image_url || undefined,
           color: ci.selectedColor,
           size: ci.selectedSize,
           notes: ci.customNotes,

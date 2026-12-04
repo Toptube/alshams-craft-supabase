@@ -344,6 +344,10 @@ export interface InvoiceLineItem {
   unitPrice: number;
   totalPrice: number;
   unitCostCalculated?: number;
+  imageUrl?: string;
+  color?: string;
+  size?: string;
+  notes?: string;
 }
 
 export interface InvoicePaymentRecord {
