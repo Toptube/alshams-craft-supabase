@@ -191,6 +191,7 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
     getLocalWorkshopStoreLayout(tenantId).productOrder
   );
   const [editingArtisanProduct, setEditingArtisanProduct] = useState<SavedProductRecord | null>(null);
+  const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
 
   // Supplier state
   const [supplierProfile, setSupplierProfile] = useState<SupplierProfile | null>(null);
@@ -537,15 +538,35 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
       markProductDirty(tenantId, stamped.id);
       flushProductSync(tenantId).catch(() => {});
     }
+    let cloudSyncOk = false;
+    let cloudSyncErr = '';
     if (options?.publishToMarket || stamped.inMarket || stamped.inStore !== false) {
-      await publishProductToMarketplace(stamped, profile, {
+      const pubRes = await publishProductToMarketplace(stamped, profile, {
         reSubmitForApproval: Boolean(options?.reSubmitForApproval) && !stamped.isMarketplaceApproved,
-      }).catch(() => {});
+      }).catch((e: any) => ({ success: false, cloudSynced: false, status: stamped.marketStatus || 'pending_approval', error: e?.message }));
+      cloudSyncOk = Boolean(pubRes?.cloudSynced);
+      cloudSyncErr = pubRes?.error || '';
+      if (pubRes?.status) {
+        const syncedRec: SavedProductRecord = {
+          ...stamped,
+          marketStatus: pubRes.status as any,
+          isMarketplaceApproved: pubRes.status === 'approved',
+        };
+        await tenantStorage.mutateProduct(syncedRec);
+        setArtisanProducts((prev) => prev.map((p) => (p.id === syncedRec.id ? syncedRec : p)));
+      }
     }
+    setPreviewRefreshKey((k) => k + 1);
     setEditingArtisanProduct(null);
     playSuccessSound();
     triggerHaptic(25);
-    showToast(`✓ تم حفظ ومزامنة تعديلات «${stamped.productName}» لحظياً في الكتالوج والمتجر والسوق!`);
+    if (cloudSyncOk) {
+      showToast(`✓ تم حفظ ومزامنة تعديلات «${stamped.productName}» سحابياً في الكتالوج والمتجر والسوق!`);
+    } else {
+      showToast(
+        `تم الحفظ على جهازك وجارٍ إعادة المزامنة السحابية لـ «${stamped.productName}»${cloudSyncErr ? ` (${cloudSyncErr})` : ''}.`
+      );
+    }
   };
 
   // Toggle Supplier Item active/hidden immediately
@@ -902,6 +923,7 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
             />
           ) : (
             <PublicStorefrontView
+              key={`${storeSlug}-${previewRefreshKey}`}
               slug={storeSlug}
               onNavigateToApp={onClose}
               onNavigateToMarket={onNavigateToMarket}

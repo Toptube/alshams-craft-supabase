@@ -2160,20 +2160,11 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                       telegramChatId: nextChatId.trim(),
                     },
                   };
-                  setBuilder(nextBuilder);
-                  saveStoredMarketBuilderConfig(nextBuilder);
                   try {
-                    await fetch('/api/platform-settings', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        key: 'marketplace_builder_config',
-                        value: nextBuilder,
-                      }),
-                    });
+                    await applyAndSaveBuilder(nextBuilder);
                     onNotifySuccess('تم ربط وحفظ بوت تيليجرام الرسمي للإدارة وسوق الشمساوية وسوق الموردين سحابياً!');
                   } catch {
-                    // ignore
+                    onNotifyError('تم ربط البوت محلياً — اضغط زر حفظ ونشر بالأعلى لتأكيد المزامنة السحابية.');
                   }
                 }}
                 brandName="إدارة منظومة الشمساوية"

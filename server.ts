@@ -7729,13 +7729,26 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
     let wsKey = '';
     let wsTgToken = '';
     let wsTgChatId = '';
-    if (resolvedWsRow) {
-      wsBrand = String(resolvedWsRow.brand_name || resolvedWsRow.artist_name || '').trim();
-      const sc = resolvedWsRow.store_config && typeof resolvedWsRow.store_config === 'object' ? resolvedWsRow.store_config : {};
-      wsPhone = String(sc?.socialLinks?.whatsapp || sc?.socialLinks?.phone || resolvedWsRow.phone_number || resolvedWsRow.phone || '').trim();
-      wsKey = String(sc?.whatsappAlertApiKey || '').trim();
-      wsTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || '').trim();
-      wsTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
+    let mergedCloudSc: Record<string, any> =
+      resolvedWsRow?.store_config && typeof resolvedWsRow.store_config === 'object'
+        ? { ...resolvedWsRow.store_config }
+        : {};
+    try {
+      const { data: scRow } = await supabaseAdminClient
+        .from('platform_settings')
+        .select('value')
+        .eq('key', `workshop_store_config:${wid}`)
+        .maybeSingle();
+      if (scRow?.value && typeof scRow.value === 'object') {
+        mergedCloudSc = { ...mergedCloudSc, ...(scRow.value as Record<string, any>) };
+      }
+    } catch {}
+    if (resolvedWsRow || Object.keys(mergedCloudSc).length > 0) {
+      wsBrand = String(resolvedWsRow?.brand_name || resolvedWsRow?.artist_name || '').trim();
+      wsPhone = String(mergedCloudSc?.socialLinks?.whatsapp || mergedCloudSc?.socialLinks?.phone || resolvedWsRow?.phone_number || resolvedWsRow?.phone || '').trim();
+      wsKey = String(mergedCloudSc?.whatsappAlertApiKey || '').trim();
+      wsTgToken = String(mergedCloudSc?.telegramBotToken || mergedCloudSc?.telegram_bot_token || '').trim();
+      wsTgChatId = String(mergedCloudSc?.telegramChatId || mergedCloudSc?.telegram_chat_id || '').trim();
     }
     let platformDefaultTgToken = String(process.env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim();
     let platformAdminTgChatId = String(process.env.TELEGRAM_ADMIN_CHAT_ID || '').trim();
@@ -8370,9 +8383,9 @@ app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
       const { data: cfgRow } = await supabaseAdminClient
         .from('platform_settings')
         .select('value')
-        .eq('key', 'marketplace_builder_config')
+        .eq('key', 'global_platform_config')
         .maybeSingle();
-      const ws = (cfgRow as any)?.value?.whatsappSupport || {};
+      const ws = (cfgRow as any)?.value?.marketBuilder?.whatsappSupport || {};
       adminTgToken = String(ws.telegramBotToken || '').trim();
       adminTgChatId = String(ws.telegramChatId || '').trim();
     } catch {}
@@ -9015,10 +9028,23 @@ app.post('/api/store/config', requireAuth, async (req: AuthenticatedRequest, res
     configs[targetWid] = { ...storeConfig, updatedAt: nowIso };
     savePersistentStoreConfigs(configs);
 
-    // Also sync store_config (including Telegram Bot credentials & real store logo) to Supabase workshops
+    // Persist store_config (including Telegram Bot credentials, themes & banners) in platform_settings (always works!)
+    try {
+      await supabaseAdminClient
+        .from('platform_settings')
+        .upsert(
+          {
+            key: `workshop_store_config:${targetWid}`,
+            value: configs[targetWid],
+            updated_at: nowIso,
+          },
+          { onConflict: 'key' }
+        );
+    } catch {}
+
+    // Best-effort logo sync onto Supabase workshops
     try {
       const patchObj: Record<string, any> = {
-        store_config: configs[targetWid],
         updated_at: nowIso,
       };
       const candidateLogo = String(

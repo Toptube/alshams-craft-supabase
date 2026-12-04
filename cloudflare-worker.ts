@@ -2101,20 +2101,22 @@ async function handleNativeEdgeApi(
     let wsCallMeBotKey = '';
     let wsTgToken = '';
     let wsTgChatId = '';
-    if (wsRow) {
-      wsEmail = String(wsRow.email || '').trim().toLowerCase();
-      wsBrand = String(wsRow.brand_name || wsRow.artist_name || '').trim();
-      const sc = wsRow.store_config && typeof wsRow.store_config === 'object' ? wsRow.store_config : {};
+    const mergedWsSc: Record<string, any> = await loadEdgeWorkshopStoreConfig(env, workshopId, wsRow).catch(
+      () => ({} as Record<string, any>)
+    );
+    if (wsRow || Object.keys(mergedWsSc).length > 0) {
+      wsEmail = String(wsRow?.email || '').trim().toLowerCase();
+      wsBrand = String(wsRow?.brand_name || wsRow?.artist_name || '').trim();
       wsPhone = String(
-        sc?.socialLinks?.whatsapp ||
-          sc?.socialLinks?.phone ||
-          wsRow.phone_number ||
-          wsRow.phone ||
+        mergedWsSc?.socialLinks?.whatsapp ||
+          mergedWsSc?.socialLinks?.phone ||
+          wsRow?.phone_number ||
+          wsRow?.phone ||
           ''
       ).trim();
-      wsCallMeBotKey = String(sc?.whatsappAlertApiKey || '').trim();
-      wsTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || '').trim();
-      wsTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
+      wsCallMeBotKey = String(mergedWsSc?.whatsappAlertApiKey || '').trim();
+      wsTgToken = String(mergedWsSc?.telegramBotToken || mergedWsSc?.telegram_bot_token || '').trim();
+      wsTgChatId = String(mergedWsSc?.telegramChatId || mergedWsSc?.telegram_chat_id || '').trim();
     }
     const adminTarget = await resolveAdminAlertTarget(env).catch(() => ({
       tgToken: String(env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim(),
@@ -2580,8 +2582,11 @@ async function handleNativeEdgeApi(
 
     // Notify Artisan via Telegram Bot + Web Push that deposit is officially verified!
     try {
-      const wsRow = await querySingleSupabaseRow(env, 'workshops', 'id', String(orderRow.workshop_id || ''), false);
-      const sc = wsRow?.store_config && typeof wsRow.store_config === 'object' ? wsRow.store_config : {};
+      const targetWid = String(orderRow.workshop_id || '');
+      const wsRow = await querySingleSupabaseRow(env, 'workshops', 'id', targetWid, false);
+      const sc: Record<string, any> = await loadEdgeWorkshopStoreConfig(env, targetWid, wsRow).catch(
+        () => ({} as Record<string, any>)
+      );
       const adminFallback = await resolveAdminAlertTarget(env).catch(() => ({ tgToken: String(env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim() }));
       const wsTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || adminFallback.tgToken || '').trim();
       const wsTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
@@ -4236,12 +4241,13 @@ async function handleEdgeGetPublicStore(env: CloudflareEnv, rawSlug: string): Pr
     });
   }
 
-  const [directProdsRes, mpRow] = await Promise.all([
+  const [directProdsRes, mpRow, cloudStoreConfig] = await Promise.all([
     supabaseRestFetch(
       env,
       `marketplace_products?select=*&workshop_id=eq.${encodeURIComponent(wid)}&order=updated_at.desc,created_at.desc&limit=250`
     ),
     fetchEdgeMemberProfileRow(env, [wid, String(ws.email || '')]),
+    loadEdgeWorkshopStoreConfig(env, wid, ws).catch(() => ({} as Record<string, any>)),
   ]);
 
   let rawProds: any = directProdsRes && directProdsRes.ok ? await directProdsRes.json().catch(() => []) : [];
@@ -4261,17 +4267,25 @@ async function handleEdgeGetPublicStore(env: CloudflareEnv, rawSlug: string): Pr
           if (ext && ext.hiddenInStore === true) return false;
           return true;
         })
-        .map((p: any) => ({
-          ...p,
-          store_price: Number(p.store_price ?? p.retail_price ?? 0) || 0,
-          retail_price: Number(p.retail_price ?? p.store_price ?? 0) || 0,
-          cost_price: 0,
-          brand_name: brandName,
-          artist_name: artistName,
-          phone_number: phone,
-          logo_url: logoUrl,
-          store_slug: storeSlug,
-        }))
+        .map((p: any) => {
+          const rawImg = String(p.image_url || '');
+          const slimImg =
+            rawImg.startsWith('data:image/') && rawImg.length > 80_000 && p.id
+              ? `/api/og-image/product/${encodeURIComponent(String(p.id))}`
+              : rawImg;
+          return {
+            ...p,
+            image_url: slimImg,
+            store_price: Number(p.store_price ?? p.retail_price ?? 0) || 0,
+            retail_price: Number(p.retail_price ?? p.store_price ?? 0) || 0,
+            cost_price: 0,
+            brand_name: brandName,
+            artist_name: artistName,
+            phone_number: phone,
+            logo_url: logoUrl && !String(logoUrl).startsWith('data:image/') ? logoUrl : `/api/og-image/store/${encodeURIComponent(storeSlug)}`,
+            store_slug: storeSlug,
+          };
+        })
     : [];
 
   let memberProfile: any = null;
@@ -4289,7 +4303,22 @@ async function handleEdgeGetPublicStore(env: CloudflareEnv, rawSlug: string): Pr
     };
   }
 
-  return jsonResponse({
+  // Strip sensitive bot token from public storefront payload while preserving theme, banners, coupons, contact links & telegram status
+  let publicStoreConfig: Record<string, any> | undefined;
+  if (cloudStoreConfig && Object.keys(cloudStoreConfig).length > 0) {
+    const {
+      telegramBotToken: _t1,
+      telegram_bot_token: _t2,
+      whatsappAlertApiKey: _t3,
+      ...safePublicCfg
+    } = cloudStoreConfig as Record<string, any>;
+    publicStoreConfig = {
+      ...safePublicCfg,
+      telegramConnected: Boolean(cloudStoreConfig.telegramChatId || cloudStoreConfig.telegram_chat_id),
+    };
+  }
+
+  const res = jsonResponse({
     success: true,
     workshop: {
       id: wid,
@@ -4303,13 +4332,15 @@ async function handleEdgeGetPublicStore(env: CloudflareEnv, rawSlug: string): Pr
       storeSlug,
       ratingStars: Number(ws.rating_stars ?? 5) || 5,
       medal: ws.medal || null,
-      storeConfig: ws.store_config || undefined,
+      storeConfig: publicStoreConfig,
       storeLayoutCols: ws.store_layout_cols || 2,
       storeProductOrder: Array.isArray(ws.store_product_order) ? ws.store_product_order : [],
       memberProfile,
     },
     products,
   });
+  res.headers.set('Cache-Control', 'no-store, must-revalidate');
+  return res;
 }
 
 async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Promise<Response> {
@@ -4347,8 +4378,15 @@ async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Pr
               : wsSlug
               ? `/api/og-image/store/${encodeURIComponent(wsSlug)}`
               : null;
+          const rawImg = String(row.image_url || '');
+          // Replace multi-megabyte legacy base64 images with lightweight cached edge binary endpoint (6MB -> ~12KB!)
+          const slimImg =
+            rawImg.startsWith('data:image/') && rawImg.length > 80_000 && row.id
+              ? `/api/og-image/product/${encodeURIComponent(String(row.id))}`
+              : rawImg;
           return {
             ...row,
+            image_url: slimImg,
             cost_price: 0,
             brand_name: ws?.brand_name || row.brand_name || 'ورشة الشمساوية',
             artist_name: ws?.artist_name || row.artist_name || 'فنان الشمساوية',
@@ -4361,7 +4399,7 @@ async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Pr
         })
     : [];
   const res = jsonResponse({ success: true, products: list });
-  res.headers.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=30');
+  res.headers.set('Cache-Control', 'no-cache, must-revalidate');
   return res;
 }
 
@@ -4378,6 +4416,50 @@ async function resolveCallerWorkshopId(
   return caller.id;
 }
 
+async function loadEdgeWorkshopStoreConfig(
+  env: CloudflareEnv,
+  workshopId: string,
+  wsRow?: any
+): Promise<Record<string, any>> {
+  const inlineSc =
+    wsRow?.store_config && typeof wsRow.store_config === 'object' ? wsRow.store_config : {};
+  if (!workshopId) return { ...inlineSc };
+  try {
+    const res = await supabaseRestFetch(
+      env,
+      `platform_settings?select=value&key=eq.${encodeURIComponent(`workshop_store_config:${workshopId}`)}&limit=1`
+    );
+    if (res && res.ok) {
+      const rows: any = await res.json().catch(() => []);
+      const stored = Array.isArray(rows) && rows[0]?.value && typeof rows[0].value === 'object' ? rows[0].value : {};
+      return { ...inlineSc, ...stored };
+    }
+  } catch {}
+  return { ...inlineSc };
+}
+
+async function saveEdgeWorkshopStoreConfig(
+  env: CloudflareEnv,
+  workshopId: string,
+  mergedStoreConfig: Record<string, any>
+): Promise<boolean> {
+  if (!workshopId) return false;
+  const nowIso = new Date().toISOString();
+  const upRes = await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal',
+    },
+    body: JSON.stringify({
+      key: `workshop_store_config:${workshopId}`,
+      value: mergedStoreConfig,
+      updated_at: nowIso,
+    }),
+  });
+  return Boolean(upRes && upRes.ok);
+}
+
 async function handleEdgePublishMarketplaceProduct(request: Request, env: CloudflareEnv): Promise<Response> {
   const caller = await verifySupabaseUser(request, env);
   if (!caller) {
@@ -4389,7 +4471,8 @@ async function handleEdgePublishMarketplaceProduct(request: Request, env: Cloudf
   }
 
   const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
-  const callerWid = await resolveCallerWorkshopId(env, caller);
+  const { ws: callerWs, ids: callerIds } = await resolveWorkshopCandidateIds(env, caller);
+  const callerWid = String(callerWs?.id || callerIds[0] || caller.id);
   const wid = isSuper
     ? String(product.workshop_id || product.workshopId || callerWid)
     : callerWid;
@@ -4398,10 +4481,17 @@ async function handleEdgePublishMarketplaceProduct(request: Request, env: Cloudf
   }
 
   const existing = await querySingleSupabaseRow(env, 'marketplace_products', 'id', String(product.id), false);
-  if (existing && !isSuper && existing.workshop_id && String(existing.workshop_id) !== wid) {
+  if (
+    existing &&
+    !isSuper &&
+    existing.workshop_id &&
+    String(existing.workshop_id) !== wid &&
+    !callerIds.includes(String(existing.workshop_id))
+  ) {
     return jsonResponse({ error: 'غير مصرح بتعديل منتج يتبع ورشة أخرى' }, 403);
   }
 
+  const finalWorkshopId = existing?.workshop_id ? String(existing.workshop_id) : wid;
   const forceReReview = Boolean(product.reSubmitForApproval || product.re_submit_for_approval);
   const alreadyApproved = existing?.status === 'approved';
   const wasRejected = existing?.status === 'rejected';
@@ -4415,23 +4505,41 @@ async function handleEdgePublishMarketplaceProduct(request: Request, env: Cloudf
     ? 'pending_approval'
     : String(existing?.status || 'pending_approval');
 
+  // Auto-migrate any inline base64 product image to Supabase Storage so writes NEVER time out on 3MB base64 strings!
+  let resolvedImageUrl = String(product.image_url || product.imageUrl || existing?.image_url || '/alshams_falcon_emblem.png');
+  if (resolvedImageUrl.startsWith('data:image/')) {
+    const uploadedUrl = await uploadDataUriToEdgeSupabaseStorage(
+      env,
+      resolvedImageUrl,
+      `migrated/marketplace/${String(product.id)}-main`
+    ).catch(() => null);
+    if (uploadedUrl) {
+      resolvedImageUrl = uploadedUrl;
+    } else if (existing?.image_url && /^https?:\/\//i.test(String(existing.image_url))) {
+      resolvedImageUrl = String(existing.image_url);
+    }
+  } else if (resolvedImageUrl.startsWith('/api/og-image/product/') && existing?.image_url) {
+    // Preserve original stored image if client echoed back the edge proxy URL
+    resolvedImageUrl = String(existing.image_url);
+  }
+
   const nowIso = new Date().toISOString();
   const supaRow = {
     id: String(product.id),
-    workshop_id: wid,
-    brand_name: String(product.brand_name || product.brandName || 'ورشة الشمساوية').slice(0, 140),
-    artist_name: String(product.artist_name || product.artistName || 'فنان الشمساوية').slice(0, 140),
-    phone_number: String(product.phone_number || product.phoneNumber || '').slice(0, 40),
+    workshop_id: finalWorkshopId,
+    brand_name: String(product.brand_name || product.brandName || existing?.brand_name || 'ورشة الشمساوية').slice(0, 140),
+    artist_name: String(product.artist_name || product.artistName || existing?.artist_name || 'فنان الشمساوية').slice(0, 140),
+    phone_number: String(product.phone_number || product.phoneNumber || existing?.phone_number || '').slice(0, 40),
     product_name: String(product.product_name || product.productName).slice(0, 200),
-    category: String(product.category || 'macrame').slice(0, 80),
-    craft_name: String(product.craft_name || product.craftName || 'المكرمية').slice(0, 100),
-    decor_category: String(product.decor_category || product.decorCategory || 'all').slice(0, 80),
+    category: String(product.category || existing?.category || 'macrame').slice(0, 80),
+    craft_name: String(product.craft_name || product.craftName || existing?.craft_name || 'المكرمية').slice(0, 100),
+    decor_category: String(product.decor_category || product.decorCategory || existing?.decor_category || 'all').slice(0, 80),
     store_price: Number(product.store_price ?? product.storePrice ?? product.retail_price ?? product.retailPrice ?? 0) || 0,
     retail_price: Number(product.retail_price ?? product.retailPrice ?? product.store_price ?? 0) || 0,
     wholesale_price: Number(product.wholesale_price ?? product.wholesalePrice ?? 0) || 0,
     cost_price: 0,
     current_stock: Number(product.current_stock ?? product.currentStock ?? 1) || 0,
-    image_url: String(product.image_url || product.imageUrl || '/alshams_falcon_emblem.png'),
+    image_url: resolvedImageUrl,
     store_description: String(product.store_description || product.storeDescription || '').slice(0, 4000),
     available_colors: Array.isArray(product.available_colors || product.availableColors)
       ? (product.available_colors || product.availableColors).slice(0, 30)
@@ -4447,8 +4555,14 @@ async function handleEdgePublishMarketplaceProduct(request: Request, env: Cloudf
     updated_at: nowIso,
   };
 
+  const writeSignal =
+    typeof AbortSignal !== 'undefined' && typeof (AbortSignal as any).timeout === 'function'
+      ? (AbortSignal as any).timeout(15000)
+      : undefined;
+
   const upRes = await supabaseRestFetch(env, 'marketplace_products?on_conflict=id', {
     method: 'POST',
+    ...(writeSignal ? { signal: writeSignal } : {}),
     headers: {
       'Content-Type': 'application/json',
       Prefer: 'resolution=merge-duplicates,return=representation',
@@ -4555,7 +4669,7 @@ async function handleEdgeSaveStoreConfig(
   }
 
   const incomingCfg = body?.storeConfig && typeof body.storeConfig === 'object' ? body.storeConfig : {};
-  const existingSc = existingWs?.store_config && typeof existingWs.store_config === 'object' ? existingWs.store_config : {};
+  const existingSc = await loadEdgeWorkshopStoreConfig(env, targetWid, existingWs).catch(() => ({}));
   const nowIso = new Date().toISOString();
   const mergedStoreConfig = {
     ...existingSc,
@@ -4563,12 +4677,11 @@ async function handleEdgeSaveStoreConfig(
     updatedAt: nowIso,
   };
 
-  const patchBody: Record<string, any> = {
-    store_config: mergedStoreConfig,
-    updated_at: nowIso,
-  };
+  // 1) GUARANTEED Cloud Persistence in platform_settings (works even when workshops table lacks store_config column!)
+  const settingsSaved = await saveEdgeWorkshopStoreConfig(env, targetWid, mergedStoreConfig).catch(() => false);
 
-  // Sync real non-generic custom store logo onto workshop columns so OG & directory cards ALWAYS show the store's own logo!
+  // 2) Best-effort sync of custom store logo onto workshops columns (NEVER fails store config save!)
+  const logoPatchBody: Record<string, any> = { updated_at: nowIso };
   const candidateLogo = String(
     mergedStoreConfig?.logoArUrl ||
       mergedStoreConfig?.logoUrl ||
@@ -4582,27 +4695,43 @@ async function handleEdgeSaveStoreConfig(
     candidateLogo.toLowerCase().includes('/og-image.');
   if (!isGenericLogo) {
     if (candidateLogo.startsWith('data:image/')) {
-      patchBody.logo_data = candidateLogo;
+      const uploadedLogoUrl = await uploadDataUriToEdgeSupabaseStorage(
+        env,
+        candidateLogo,
+        `migrated/workshops/${targetWid}-logo`
+      ).catch(() => null);
+      if (uploadedLogoUrl) {
+        logoPatchBody.logo_url = uploadedLogoUrl;
+      } else {
+        logoPatchBody.logo_data = candidateLogo;
+      }
     } else if (/^https?:\/\//i.test(candidateLogo) || candidateLogo.startsWith('/')) {
-      patchBody.logo_url = candidateLogo;
+      logoPatchBody.logo_url = candidateLogo;
     }
   }
 
-  const upRes = await supabaseRestFetch(
+  const wsPatchRes = await supabaseRestFetch(
     env,
     `workshops?id=eq.${encodeURIComponent(targetWid)}`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-      body: JSON.stringify(patchBody),
+      body: JSON.stringify(logoPatchBody),
     }
-  );
+  ).catch(() => null);
 
   // Non-blocking background catch-up via ctx.waitUntil so saving store config responds in <100ms!
   let telegramCatchUpSent = 0;
   try {
+    const adminFallback = await resolveAdminAlertTarget(env).catch(() => ({
+      tgToken: String(env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim(),
+    }));
     const nextToken = String(
-      mergedStoreConfig.telegramBotToken || mergedStoreConfig.telegram_bot_token || env.TELEGRAM_ADMIN_BOT_TOKEN || ''
+      mergedStoreConfig.telegramBotToken ||
+        mergedStoreConfig.telegram_bot_token ||
+        adminFallback.tgToken ||
+        env.TELEGRAM_ADMIN_BOT_TOKEN ||
+        ''
     ).trim();
     const nextChatId = String(
       mergedStoreConfig.telegramChatId || mergedStoreConfig.telegram_chat_id || ''
@@ -4627,7 +4756,7 @@ async function handleEdgeSaveStoreConfig(
 
   return jsonResponse({
     success: true,
-    cloudSynced: Boolean(upRes && upRes.ok),
+    cloudSynced: Boolean(settingsSaved || (wsPatchRes && wsPatchRes.ok)),
     workshopId: targetWid,
     storeConfig: mergedStoreConfig,
     telegramCatchUpSent,
@@ -4659,7 +4788,11 @@ async function dispatchOrderRowToWorkshopTelegram(
   row: any,
   ws: any
 ): Promise<{ ok: boolean; error?: string }> {
-  const sc = ws?.store_config && typeof ws.store_config === 'object' ? ws.store_config : {};
+  const sc: Record<string, any> = await loadEdgeWorkshopStoreConfig(
+    env,
+    String(ws?.id || row?.workshop_id || ''),
+    ws
+  ).catch(() => ({} as Record<string, any>));
   let wsTgToken = String(
     sc.telegramBotToken || sc.telegram_bot_token || env.TELEGRAM_ADMIN_BOT_TOKEN || ''
   ).trim();
@@ -4944,14 +5077,18 @@ async function handleEdgeGetWorkshopOrders(
   });
 
   // Non-blocking background catch-up via ctx.waitUntil so order polling responds in <80ms!
-  const sc = ws?.store_config && typeof ws.store_config === 'object' ? ws.store_config : {};
-  const hasTg = Boolean(
-    (sc.telegramBotToken || sc.telegram_bot_token || env.TELEGRAM_ADMIN_BOT_TOKEN) &&
-      (sc.telegramChatId || sc.telegram_chat_id) &&
-      sc.telegramEnabled !== false
-  );
-  if (ws && hasTg && Array.isArray(rows) && rows.some((r: any) => !String(r?.notes || '').includes('tgSent=1'))) {
-    const catchUpJob = dispatchUnsentOrdersForWorkshopToTelegram(env, ws, caller.id, 3).catch(() => {});
+  if (ws && Array.isArray(rows) && rows.some((r: any) => !String(r?.notes || '').includes('tgSent=1'))) {
+    const catchUpJob = (async () => {
+      const sc: Record<string, any> = await loadEdgeWorkshopStoreConfig(env, String(ws.id || ''), ws).catch(
+        () => ({} as Record<string, any>)
+      );
+      const hasTg = Boolean(
+        (sc.telegramChatId || sc.telegram_chat_id) && sc.telegramEnabled !== false
+      );
+      if (hasTg) {
+        await dispatchUnsentOrdersForWorkshopToTelegram(env, { ...ws, store_config: sc }, caller.id, 3);
+      }
+    })().catch(() => {});
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(catchUpJob);
     }
@@ -6269,7 +6406,7 @@ async function uploadDataUriToEdgeSupabaseStorage(
   if (!supaUrl || !serviceKey) return null;
 
   const decoded = decodeBase64DataImage(dataUri);
-  if (!decoded || decoded.bytes.byteLength === 0 || decoded.bytes.byteLength > 2 * 1024 * 1024) {
+  if (!decoded || decoded.bytes.byteLength === 0 || decoded.bytes.byteLength > 6 * 1024 * 1024) {
     return null;
   }
 

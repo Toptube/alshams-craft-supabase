@@ -757,15 +757,24 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
       }
 
       // Immediately sync updated price & specs to live Storefront & Market in cloud
+      let cloudSynced = false;
       if (updated.inStore !== false || updated.inMarket || marketStatusMap[updated.id]) {
-        await publishProductToMarketplace(updated, profile).catch(() => {});
+        const pubRes = await publishProductToMarketplace(updated, profile).catch(() => null);
+        cloudSynced = Boolean(pubRes?.cloudSynced);
+        if (pubRes?.status) {
+          setMarketStatusMap((prev) => ({ ...prev, [updated.id]: pubRes.status }));
+        }
       }
 
       // Update in memory state immediately
       setAllProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
 
       playSuccessSound();
-      setNotice('✓ تم حفظ ومزامنة تعديلات "' + updated.productName + '" فورياً في الكتالوج والمتجر والسوق!');
+      setNotice(
+        cloudSynced
+          ? '✓ تم حفظ ومزامنة تعديلات "' + updated.productName + '" سحابياً في الكتالوج والمتجر والسوق!'
+          : 'تم حفظ التعديل محلياً وجارٍ مزامنته سحابياً مع المتجر والسوق...'
+      );
       setTimeout(() => setNotice(''), 3500);
       setEditingRecord(null);
     } catch (err: any) {
@@ -1010,7 +1019,11 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
       }
       setAllProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       playSuccessSound();
-      setNotice(`✓ تم تحديث ومزامنة سعر وتفاصيل "${p.productName}" فورياً في الكتالوج والمتجر والسوق!`);
+      setNotice(
+        pubRes?.cloudSynced
+          ? `✓ تم تحديث ومزامنة سعر وتفاصيل "${p.productName}" سحابياً في الكتالوج والمتجر والسوق!`
+          : `تم تحديث السعر محلياً وجارٍ مزامنته سحابياً لـ "${p.productName}"...`
+      );
       setTimeout(() => setNotice(''), 4000);
     } catch (err: any) {
       console.error('Failed to update store details:', err);

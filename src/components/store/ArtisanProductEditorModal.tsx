@@ -270,37 +270,51 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
     if (!productName.trim()) return;
     setSaving(true);
     try {
+      const prevBasePrice = Number(product.storePrice ?? product.retailPrice ?? 0);
+      const nextBasePrice = Number(storePrice) || 0;
       const normalizedVariants = sizeVariants
         .filter((v) => v.label.trim())
-        .map((v) => ({
-          ...v,
-          label: v.label.trim(),
-          price: Number(v.price) || storePrice,
-          egpPrice: toEgpAmount(Number(v.price) || storePrice, activeCurrency.code),
-        }));
+        .map((v, idx, arr) => {
+          const rawVPrice = Number(v.price) || nextBasePrice;
+          // If only 1 variant exists and its price matched the old base price, follow the new storePrice automatically
+          const syncedVPrice =
+            arr.length === 1 && prevBasePrice > 0 && rawVPrice === prevBasePrice && nextBasePrice > 0
+              ? nextBasePrice
+              : rawVPrice;
+          return {
+            ...v,
+            label: v.label.trim(),
+            price: syncedVPrice,
+            egpPrice: toEgpAmount(syncedVPrice, activeCurrency.code),
+          };
+        });
 
       const wasInMarket = Boolean(product.inMarket);
+      const wasAlreadyApproved = Boolean(
+        product.isMarketplaceApproved || product.marketStatus === 'approved'
+      );
       const shouldSubmitToMarket = mode === 'market_submit';
-      // Any edit on an already-published or newly-submitted market product requires Super Admin re-approval
-      const needsReApproval = shouldSubmitToMarket || (wasInMarket && mode === 'store_only');
+      // Routine edits (price, stock, description, photos) on already-approved products stay LIVE immediately!
+      // Only brand-new submissions or previously rejected products need Super Admin approval.
+      const needsReApproval = !wasAlreadyApproved && shouldSubmitToMarket;
 
       const updated: SavedProductRecord = {
         ...product,
         productName: productName.trim(),
         storeDescription: storeDescription.trim(),
-        storePrice: Number(storePrice) || 0,
-        retailPrice: Number(storePrice) || product.retailPrice || 0,
+        storePrice: nextBasePrice,
+        retailPrice: nextBasePrice || product.retailPrice || 0,
         sourceCurrency: activeCurrency.code,
         isCatalogVisible: true,
         inStore: isVisibleInStore,
         isPublishedInStore: isVisibleInStore,
         inMarket: shouldSubmitToMarket ? true : wasInMarket,
-        marketStatus: shouldSubmitToMarket
-          ? 'pending_approval'
-          : wasInMarket
+        marketStatus: wasAlreadyApproved
+          ? 'approved'
+          : shouldSubmitToMarket
           ? 'pending_approval'
           : product.marketStatus || 'none',
-        isMarketplaceApproved: needsReApproval ? false : Boolean(product.isMarketplaceApproved),
+        isMarketplaceApproved: wasAlreadyApproved,
         isCustomOrderAvailable,
         imageUrl: primaryImage,
         galleryUrls: galleryUrls.slice(0, Math.max(0, maxAllowedImages - 1)),
@@ -316,7 +330,7 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
         updatedAt: Date.now(),
       };
       await onSave(updated, {
-        publishToMarket: Boolean(updated.inMarket),
+        publishToMarket: Boolean(updated.inMarket || wasAlreadyApproved),
         reSubmitForApproval: needsReApproval,
       });
       onClose();

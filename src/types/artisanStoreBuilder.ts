@@ -451,15 +451,22 @@ export async function saveArtisanStoreConfigCloud(
     if (userEmail) headers['x-user-email'] = userEmail;
     try {
       const { data } = await supabase.auth.getSession();
-      if (data?.session?.access_token) {
-        headers['Authorization'] = `Bearer ${data.session.access_token}`;
+      let session = data?.session;
+      if (session?.expires_at && session.expires_at * 1000 < Date.now() + 60_000) {
+        const refreshed = await supabase.auth.refreshSession().catch(() => null);
+        if (refreshed?.data?.session) session = refreshed.data.session;
+      }
+      if (session?.access_token) {
+        headers['Authorization'] = `Bearer ${session.access_token}`;
       }
     } catch {}
 
+    const payloadStr = JSON.stringify({ workshopId, storeConfig: saved });
     const res = await fetch('/api/store/config', {
       method: 'POST',
+      keepalive: payloadStr.length < 55_000,
       headers,
-      body: JSON.stringify({ workshopId, storeConfig: saved }),
+      body: payloadStr,
     });
     if (res.ok) {
       const json = await res.json().catch(() => ({}));

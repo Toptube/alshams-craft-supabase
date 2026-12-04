@@ -125,7 +125,12 @@ async function getOptionalAuthHeaders(
   if (userEmail) headers['x-user-email'] = userEmail;
   try {
     const { data } = await supabase.auth.getSession();
-    const token = data?.session?.access_token;
+    let session = data?.session;
+    if (session?.expires_at && session.expires_at * 1000 < Date.now() + 60_000) {
+      const refreshed = await supabase.auth.refreshSession().catch(() => null);
+      if (refreshed?.data?.session) session = refreshed.data.session;
+    }
+    const token = session?.access_token;
     if (token) headers['Authorization'] = `Bearer ${token}`;
   } catch {}
   return headers;
@@ -484,7 +489,7 @@ export async function fetchWorkshopMarketplaceProducts(workshopId: string): Prom
  */
 export async function fetchApprovedMarketplaceProducts(): Promise<CloudMarketplaceProduct[]> {
   try {
-    const res = await fetch('/api/marketplace/products');
+    const res = await fetch('/api/marketplace/products', { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.products)) {
@@ -638,7 +643,7 @@ export async function fetchPublicStorefrontBySlug(slug: string): Promise<PublicW
   const cleanSlug = decodeURIComponent(slug).toLowerCase().trim().replace(/^@/, '');
 
   try {
-    const res = await fetch(`/api/store/${encodeURIComponent(cleanSlug)}`);
+    const res = await fetch(`/api/store/${encodeURIComponent(cleanSlug)}`, { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       if (data && data.workshop) {
