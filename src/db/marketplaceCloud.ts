@@ -777,9 +777,13 @@ export async function fetchPublicStorefrontBySlug(slug: string): Promise<PublicW
   return null;
 }
 
-export async function fetchPlatformSettingsCloud(): Promise<any | null> {
+export async function fetchPlatformSettingsCloud(userEmail?: string): Promise<any | null> {
   try {
-    const res = await fetch('/api/platform-settings');
+    const headers = userEmail ? await getOptionalAuthHeaders(userEmail) : undefined;
+    const res = await fetch(
+      '/api/platform-settings',
+      userEmail ? { headers, cache: 'no-store' } : undefined
+    );
     if (res.ok) {
       const data = await res.json();
       return data.settings || null;

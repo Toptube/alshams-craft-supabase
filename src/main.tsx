@@ -101,11 +101,46 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// Parallel route-aware module warm-up: starts downloading the exact active view chunk
+// alongside App so first screen renders in ONE round trip instead of a 2-step waterfall.
+if (typeof window !== 'undefined') {
+  try {
+    const pathname = (window.location.pathname || '/').toLowerCase();
+    const rawProfile = localStorage.getItem('alshams_profile');
+    if (/^\/(?:store|s|w)\/[^/]+/.test(pathname)) {
+      void import('./components/store/PublicStorefrontView.tsx');
+    } else if (/^\/market(?:place)?(?:\/|$)/.test(pathname)) {
+      void import('./components/marketplace/MarketplaceView.tsx');
+    } else if (rawProfile) {
+      const lower = rawProfile.toLowerCase();
+      if (lower.includes('hmb.top.tube@gmail.com') || lower.includes('hmb.top.tupe@gmail.com')) {
+        void import('./components/admin/AdminDashboard.tsx');
+      } else {
+        void import('./components/home/WorkshopHomeScreen.tsx');
+      }
+    } else if (pathname === '/' || pathname === '') {
+      void import('./components/landing/LandingPage.tsx');
+    }
+  } catch {}
+}
+
+const isCachedSuperAdmin = (() => {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = (localStorage.getItem('alshams_profile') || '').toLowerCase();
+    return raw.includes('hmb.top.tube@gmail.com') || raw.includes('hmb.top.tupe@gmail.com');
+  } catch {
+    return false;
+  }
+})();
+
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
     <App />
-    <Suspense fallback={null}>
-      <SuperAdminUiCustomizer />
-    </Suspense>
+    {isCachedSuperAdmin && (
+      <Suspense fallback={null}>
+        <SuperAdminUiCustomizer />
+      </Suspense>
+    )}
   </ErrorBoundary>
 );

@@ -15825,10 +15825,17 @@ async function startServer() {
     console.log(`🌐 خادم الويب يستمع على المنفذ: http://${HOST}:${PORT}`);
     console.log('================================================================');
 
-    // Warm up Vite dev middleware right AFTER port 3000 is already bound and accepting health checks
+    // Warm up Vite dev middleware + core entry modules right AFTER port 3000 is bound
     if (!isProduction) {
       setImmediate(() => {
-        ensureViteDevServer().catch(() => {});
+        ensureViteDevServer()
+          .then((srv) => {
+            if (srv?.transformRequest) {
+              void srv.transformRequest('/src/main.tsx').catch(() => {});
+              void srv.transformRequest('/src/App.tsx').catch(() => {});
+            }
+          })
+          .catch(() => {});
       });
     }
 

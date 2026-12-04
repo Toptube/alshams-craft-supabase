@@ -140,8 +140,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     }
   };
 
-  const handleTriggerClick = () => {
+  const handleTriggerClick = async () => {
     if (isInstalled) return;
+    if (canNativeInstall && !installing) {
+      const outcome = await install();
+      if (outcome === 'accepted') {
+        setShowInstallModal(false);
+        return;
+      }
+    }
     setSelectedTab(browserEnv.platform);
     setCopiedLink(false);
     setShowInstallModal(true);

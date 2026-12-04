@@ -2478,18 +2478,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
     );
   }
 
-  // Initial Loading Screen
-  if (loading) {
-    return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center p-6 space-y-4" dir="rtl">
-        <div className="w-12 h-12 border-4 border-[#D4CCBC] dark:border-[#22355E] border-t-[#EA580C] rounded-full animate-spin" />
-        <p className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-          جاري تحميل لوحة التحكم التنفيذية...
-        </p>
-      </div>
-    );
-  }
-
+  // Render immediately without blocking full-screen spinner (workshops refresh silently in background)
   return (
     <div className="min-h-[80vh] text-[#0C1427] dark:text-[#F7F3EA]">
       {/* Global Compact Feedback Banners (Toast / Success / Error) */}

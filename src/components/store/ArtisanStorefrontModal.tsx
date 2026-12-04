@@ -263,14 +263,30 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
         );
         if (isMounted) setStoreConfig(workingCfg);
         try {
-          const [remoteStore, mpRes] = await Promise.all([
+          const authCfgHeaders: Record<string, string> = {};
+          if (profile.email) authCfgHeaders['x-user-email'] = profile.email;
+          try {
+            const { data } = await supabase.auth.getSession();
+            if (data?.session?.access_token) {
+              authCfgHeaders['Authorization'] = `Bearer ${data.session.access_token}`;
+            }
+          } catch {}
+          const [ownerCfgRes, remoteStore, mpRes] = await Promise.all([
+            fetch(`/api/store/config?workshopId=${encodeURIComponent(tenantId)}`, {
+              headers: authCfgHeaders,
+              cache: 'no-store',
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null),
             fetchPublicStorefrontBySlug(artisanSlug || tenantId).catch(() => null),
             fetchMemberPersonalProfile(tenantId, 'owner').catch(() => ({ success: false, profile: undefined })),
           ]);
           if (isMounted) {
-            if (remoteStore?.workshop?.storeConfig) {
+            const ownerSc = ownerCfgRes?.storeConfig && typeof ownerCfgRes.storeConfig === 'object' ? ownerCfgRes.storeConfig : null;
+            const publicSc = remoteStore?.workshop?.storeConfig && typeof remoteStore.workshop.storeConfig === 'object' ? remoteStore.workshop.storeConfig : null;
+            if (ownerSc || publicSc) {
               workingCfg = seedArtisanSocialDefaults(
-                remoteStore.workshop.storeConfig,
+                { ...(publicSc || {}), ...(ownerSc || {}) },
                 profile.phoneNumber
               );
             }

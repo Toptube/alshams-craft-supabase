@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { lazyWithRetry as lazy } from './lib/lazyWithRetry';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   UserProfile,
   SavedProductRecord,
@@ -653,18 +652,7 @@ export const App: React.FC = () => {
     const hasUrlAuth =
       /[?&](code=|token_hash=|type=recovery|error=|error_code=)/i.test(search) ||
       /(type=recovery|access_token=|error=)/i.test(hash);
-    if (hasUrlAuth) return true;
-    if (profile) return false;
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i) || '';
-        if (k.startsWith('sb-') && k.endsWith('-auth-token')) {
-          const val = localStorage.getItem(k);
-          if (val && val.includes('access_token')) return true;
-        }
-      }
-    } catch {}
-    return false;
+    return hasUrlAuth;
   });
   const [suspensionNotice, setSuspensionNotice] = useState<string | null>(null);
   const initialAuthRoute =
@@ -1034,7 +1022,7 @@ export const App: React.FC = () => {
       syncPlatformSettingsFromCloud()
         .then(() => applyBrandAssets())
         .catch(() => {});
-    }, 450);
+    }, 1400);
     window.addEventListener('alshams_landing_cms_updated', applyBrandAssets);
     return () => {
       window.clearTimeout(syncTimer);
@@ -1274,7 +1262,7 @@ export const App: React.FC = () => {
       if (mounted) {
         setAuthChecking(false);
       }
-    }, 2500);
+    }, 900);
 
     if (typeof window !== 'undefined') {
       const searchStr = window.location.search || '';
@@ -3613,6 +3601,7 @@ export const App: React.FC = () => {
           setIsMessagesHubOpen(true);
         }}
         onToggleSidebar={() => setIsSidebarOpen(true)}
+        onOpenSyncCenter={() => setIsSyncCenterOpen(true)}
         onOpenGlobalSearch={() => {
           loadSearchCacheAndNotifications();
           setIsSearchOpen(true);
@@ -3761,17 +3750,10 @@ export const App: React.FC = () => {
         </aside>
       )}
 
-      {/* Main Content View Switcher */}
+      {/* Main Content View Switcher (zero-stall direct render, no AnimatePresence blocking Suspense) */}
       <main className="flex-1 pb-16 w-full max-w-full overflow-x-clip">
-        <AnimatePresence mode={isPerformanceMode ? undefined : 'wait'}>
-          <motion.div
-            key={activeView}
-            initial={isPerformanceMode ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={isPerformanceMode ? undefined : { opacity: 0, y: -8 }}
-            transition={isPerformanceMode ? { duration: 0 } : { duration: 0.18, ease: 'easeOut' }}
-          >
-            <Suspense fallback={<ViewFallback />}>
+        <div key={activeView} className="w-full">
+          <Suspense fallback={<ViewFallback />}>
             {activeView === 'home' && (
           isUserAdmin(profile) && !switchedWorkshopContext ? (
             <AdminDashboard
@@ -4516,9 +4498,8 @@ export const App: React.FC = () => {
             onDeviceLocked={() => setLockedTerminal(getLockedTerminalConfig())}
           />
         )}
-            </Suspense>
-          </motion.div>
-        </AnimatePresence>
+          </Suspense>
+        </div>
 
         {/* Persistent Orange Suppliers Market Footer Strip on Supplier Sub-pages */}
         {profile &&

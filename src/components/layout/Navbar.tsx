@@ -18,6 +18,7 @@ import {
   Layers,
   Calculator,
   Sparkles,
+  Settings,
   X,
 } from 'lucide-react';
 import { AlShamsBrandIcon, AlShamsBrandLogo } from '../brand/BrandAssets';
@@ -65,6 +66,7 @@ export interface NavbarProps {
   onNavigateToFamily?: () => void;
   onNavigateToExecutiveBrief?: () => void;
   onOpenPersonalProfile?: () => void;
+  onOpenSyncCenter?: () => void;
   activeView?: string;
 }
 
@@ -90,6 +92,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigateToFamily,
   onNavigateToExecutiveBrief,
   onOpenPersonalProfile,
+  onOpenSyncCenter,
   activeView,
 }) => {
   const flags = useFeatureFlags();
@@ -629,6 +632,19 @@ export const Navbar: React.FC<NavbarProps> = ({
           }
           return null;
         })}
+
+        {/* زر الترس ⚙️: مركز الإعدادات والمزامنة السحابية */}
+        {onOpenSyncCenter && (
+          <button
+            onClick={onOpenSyncCenter}
+            type="button"
+            aria-label="مركز الإعدادات والمزامنة السحابية"
+            title="مركز الإعدادات والمزامنة السحابية (الصور · تيليجرام · الخصوصية · العربون)"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#0C1427] dark:text-[#FBBF24] hover:text-[#EA580C] flex items-center justify-center transition cursor-pointer shrink-0 group"
+          >
+            <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4 group-hover:rotate-45 transition-transform duration-200" />
+          </button>
+        )}
 
         {/* زر القائمة الجانبية ☰ المنسدلة */}
         <button

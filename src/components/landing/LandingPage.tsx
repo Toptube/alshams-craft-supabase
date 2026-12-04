@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
 import {
   AlShamsBrandIcon,
   AlShamsBrandLogo,
@@ -12,7 +11,6 @@ import {
   normalizeLandingMediaUrl,
 } from '../../types/landingCms';
 import { useFeatureFlags } from '../../types/featureFlags';
-import { syncPlatformSettingsFromCloud } from '../../services/marketplaceCartService';
 import { supabase } from '../../lib/supabase';
 import { AlShamsWelcomeGate } from './AlShamsWelcomeGate';
 import { AlShamsAudioPlayer, AlShamsAudioPlayerHandle } from './AlShamsAudioPlayer';
@@ -203,9 +201,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   useEffect(() => {
     if (previewCmsOverride) return;
-    syncPlatformSettingsFromCloud()
-      .then(() => setLiveCms(getStoredLandingCmsConfig()))
-      .catch(() => {});
+    const onCmsUpdated = () => setLiveCms(getStoredLandingCmsConfig());
+    window.addEventListener('alshams_landing_cms_updated', onCmsUpdated);
+    return () => window.removeEventListener('alshams_landing_cms_updated', onCmsUpdated);
   }, [previewCmsOverride]);
 
   useEffect(() => {
@@ -801,10 +799,7 @@ ${
           {/* Dominant 16:9 Architectural Studio Visual (Hidden when placement is 'behind' or 'hidden') */}
           {heroPlacement !== 'behind' && heroPlacement !== 'hidden' && (
             <div className={isCenteredHero ? 'w-full max-w-5xl' : 'lg:col-span-6 flex'}>
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35 }}
+              <div
                 style={{
                   backgroundColor: theme.surfaceBg,
                   borderColor: theme.borderColor,
@@ -850,7 +845,7 @@ ${
                     </p>
                   </div>
                 </div>
-              </motion.div>
+              </div>
             </div>
           )}
         </div>

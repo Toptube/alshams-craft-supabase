@@ -38,6 +38,7 @@ export default defineConfig(({ command }) => {
           lang: 'ar',
           start_url: '/',
           scope: '/',
+          prefer_related_applications: false,
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -80,7 +81,7 @@ export default defineConfig(({ command }) => {
           ],
         },
         workbox: {
-          cacheId: 'alshams-v2026-fast-v6',
+          cacheId: 'alshams-v2026-fast-v7',
           importScripts: ['/sw-push.js'],
           skipWaiting: true,
           clientsClaim: true,
@@ -107,14 +108,14 @@ export default defineConfig(({ command }) => {
             /^\/c\//,
             /^\/client/,
           ],
-          // Precache ONLY the lightweight shell (~60KB) so first mobile boot is instant (no 20MB background download!)
-          globPatterns: ['index.html', 'manifest.webmanifest', 'pwa-192x192.png', 'apple-touch-icon.png'],
+          // Precache ONLY index.html via globPatterns (includeAssets + manifest are added automatically without duplicates!)
+          globPatterns: ['index.html'],
           runtimeCaching: [
             {
               urlPattern: /\/assets\/.*\.(?:js|css)$/i,
               handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'alshams-code-chunks-v6',
+                cacheName: 'alshams-code-chunks-v7',
                 expiration: {
                   maxEntries: 80,
                   maxAgeSeconds: 60 * 60 * 24 * 14,
@@ -128,7 +129,7 @@ export default defineConfig(({ command }) => {
               urlPattern: /\.(?:png|jpg|jpeg|webp|svg|ico)$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'alshams-images-v6',
+                cacheName: 'alshams-images-v7',
                 expiration: {
                   maxEntries: 60,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
@@ -233,6 +234,16 @@ export default defineConfig(({ command }) => {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        '@supabase/supabase-js',
+        'dexie',
+      ],
     },
     server: {
       allowedHosts: true as const,

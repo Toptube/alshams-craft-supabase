@@ -1360,19 +1360,92 @@ async function handleNativeEdgeApi(
     return jsonResponse({ text });
   }
 
-  // 4. Platform settings (Public read + Super Admin write to Supabase)
+  // 4. Platform settings (Public read with secret masking + auto base64 offload to Storage + Super Admin write)
   if (path === '/api/platform-settings' && method === 'GET') {
+    const caller = request.headers.get('Authorization')
+      ? await verifySupabaseUser(request, env).catch(() => null)
+      : null;
+    const isSuperCaller = Boolean(caller && SUPER_ADMIN_EMAILS.has(caller.email));
     const res = await supabaseRestFetch(
       env,
       'platform_settings?select=value&key=eq.global_platform_config&limit=1',
       { method: 'GET' }
     );
+    let settings: any = null;
     if (res && res.ok) {
       const rows: any = await res.json().catch(() => []);
-      const settings = Array.isArray(rows) && rows[0]?.value ? rows[0].value : null;
-      return jsonResponse({ ok: true, settings });
+      settings = Array.isArray(rows) && rows[0]?.value ? rows[0].value : null;
     }
-    return jsonResponse({ ok: true, settings: null });
+
+    // Auto-offload any heavy base64 images (>8KB) inside platform_settings to alshams-media Storage in background
+    // so /api/platform-settings stays ~25KB instead of 380KB+!
+    if (settings && typeof settings === 'object' && JSON.stringify(settings).includes('data:image/')) {
+      const offloadJob = (async () => {
+        try {
+          const clone = JSON.parse(JSON.stringify(settings));
+          let changed = false;
+          const walk = async (node: any, keyPath: string) => {
+            if (!node || typeof node !== 'object') return;
+            for (const [k, v] of Object.entries(node)) {
+              if (typeof v === 'string' && v.startsWith('data:image/') && v.length > 8000) {
+                const safeSlug = `${keyPath}-${k}`.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 64);
+                const uploaded = await uploadDataUriToEdgeSupabaseStorage(
+                  env,
+                  v,
+                  `platform/${safeSlug}`
+                ).catch(() => null);
+                if (uploaded) {
+                  node[k] = uploaded;
+                  changed = true;
+                }
+              } else if (v && typeof v === 'object') {
+                await walk(v, `${keyPath}-${k}`);
+              }
+            }
+          };
+          await walk(clone, 'cfg');
+          if (changed) {
+            await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Prefer: 'resolution=merge-duplicates,return=minimal',
+              },
+              body: JSON.stringify({
+                key: 'global_platform_config',
+                value: clone,
+                updated_at: new Date().toISOString(),
+              }),
+            }).catch(() => {});
+          }
+        } catch {}
+      })();
+      if (ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(offloadJob);
+      }
+    }
+
+    if (settings && typeof settings === 'object' && !isSuperCaller) {
+      const cloned = JSON.parse(JSON.stringify(settings));
+      const wsSupp = cloned?.marketBuilder?.whatsappSupport;
+      if (wsSupp && typeof wsSupp === 'object') {
+        const hasTg = Boolean(
+          String(wsSupp.telegramBotToken || '').trim() && String(wsSupp.telegramChatId || '').trim()
+        );
+        delete wsSupp.telegramBotToken;
+        delete wsSupp.callMeBotApiKey;
+        wsSupp.telegramConnected = hasTg;
+      }
+      return new Response(JSON.stringify({ ok: true, settings: cloned }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+    return jsonResponse({ ok: true, settings }, 200);
   }
 
   if (path === '/api/platform-settings' && (method === 'PUT' || method === 'POST')) {
@@ -1385,6 +1458,29 @@ async function handleNativeEdgeApi(
     if (!settingsPayload || typeof settingsPayload !== 'object') {
       return jsonResponse({ ok: false, error: 'بيانات الإعدادات غير صالحة' }, 400);
     }
+    // Automatically offload any heavy base64 images (>8KB) before saving to DB
+    try {
+      const walk = async (node: any, keyPath: string) => {
+        if (!node || typeof node !== 'object') return;
+        for (const [k, v] of Object.entries(node)) {
+          if (typeof v === 'string' && v.startsWith('data:image/') && v.length > 8000) {
+            const safeSlug = `${keyPath}-${k}`.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 64);
+            const uploaded = await uploadDataUriToEdgeSupabaseStorage(
+              env,
+              v,
+              `platform/${safeSlug}`
+            ).catch(() => null);
+            if (uploaded) {
+              node[k] = uploaded;
+            }
+          } else if (v && typeof v === 'object') {
+            await walk(v, `${keyPath}-${k}`);
+          }
+        }
+      };
+      await walk(settingsPayload, 'cfg');
+    } catch {}
+
     const upRes = await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
       method: 'POST',
       headers: {
@@ -2408,21 +2504,31 @@ async function handleNativeEdgeApi(
       }
     } catch {}
 
-    // Also fire automatic free Telegram alert to Platform Admin if configured
+    // Also fire automatic free Telegram alert to Platform Admin if configured (ALWAYS includes Artisan phone + privacy mode + 6-digit Deposit Code!)
     let adminWhatsappAutoSent = false;
     try {
+      const sourceLabel = orderSource === 'direct_store' ? '🏪 متجر الفنان المباشر' : '🛒 سوق الشمساوية المركزي';
+      const privacyLabel = hideClient ? '🔒 بيانات العميل مخفية عن الفنان' : '👁️ بيانات العميل ظاهرة للفنان';
       const adminAlertText = [
         `🔔 فاتورة أوردر جديد — منظومة الشمساوية`,
         `━━━━━━━━━━━━━━━━━━`,
+        `📌 المصدر: ${sourceLabel}`,
         `🔢 رقم الطلب: #${orderNumber}`,
-        wsBrand ? `🏪 الورشة: ${wsBrand}` : '',
+        wsBrand ? `🏪 الورشة / الفنان: ${wsBrand}${wsPhone ? ` (${wsPhone})` : ''}` : wsPhone ? `📞 هاتف الفنان: ${wsPhone}` : '',
+        `🛡️ الخصوصية: ${privacyLabel}`,
+        `━━━━━━━━━━━━━━━━━━`,
         `👤 العميل: ${customerName} (${dbPayload.customer_phone || '—'})`,
         `📍 المحافظة: ${dbPayload.governorate}${dbPayload.customer_address ? ` — ${dbPayload.customer_address}` : ''}`,
+        `━━━━━━━━━━━━━━━━━━`,
         `📦 الأصناف:\n${itemsDetailed}`,
+        `━━━━━━━━━━━━━━━━━━`,
         `💰 الإجمالي: ${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
+        `💳 الدفع: ${paymentLabel}`,
         requiredDeposit > 0
-          ? `⏳ العربون المطلوب: ${Math.round(requiredDeposit).toLocaleString('en-US')} ج.م (بانتظار التأكيد — كود: ${depositCode})`
+          ? `⏳ العربون المطلوب: ${Math.round(requiredDeposit).toLocaleString('en-US')} ج.م (بانتظار السداد)`
           : '',
+        depositCode ? `🔑 كود تأكيد سداد العربون: ${depositCode}` : '',
+        strippedNotes ? `📝 ملاحظات: ${strippedNotes}` : '',
       ]
         .filter(Boolean)
         .join('\n');
@@ -2431,7 +2537,10 @@ async function handleNativeEdgeApi(
         ? `https://wa.me/${cleanCustomerPhone}?text=${encodeURIComponent(artisanToCustomerWaMessage)}`
         : '';
 
-      if (adminTarget.tgToken && adminTarget.tgChatId && adminTarget.tgChatId !== wsTgChatId) {
+      const sameChatAlreadyDelivered = Boolean(
+        telegramAutoSent && adminTarget.tgChatId && wsTgChatId && adminTarget.tgChatId === wsTgChatId
+      );
+      if (adminTarget.tgToken && adminTarget.tgChatId && !sameChatAlreadyDelivered) {
         const admTg = await sendTelegramOrderAlert(
           adminTarget.tgToken,
           adminTarget.tgChatId,
@@ -2580,44 +2689,14 @@ async function handleNativeEdgeApi(
       return jsonResponse({ ok: false, error: 'تعذر تحديث حالة تأكيد العربون حالياً.' }, 502);
     }
 
-    // Notify Artisan via Telegram Bot + Web Push that deposit is officially verified!
-    try {
-      const targetWid = String(orderRow.workshop_id || '');
-      const wsRow = await querySingleSupabaseRow(env, 'workshops', 'id', targetWid, false);
-      const sc: Record<string, any> = await loadEdgeWorkshopStoreConfig(env, targetWid, wsRow).catch(
-        () => ({} as Record<string, any>)
-      );
-      const adminFallback = await resolveAdminAlertTarget(env).catch(() => ({ tgToken: String(env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim() }));
-      const wsTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || adminFallback.tgToken || '').trim();
-      const wsTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
-      const wsEmail = String(wsRow?.email || '').trim().toLowerCase();
-      const confirmNotice = [
-        `✅ تم تأكيد سداد العربون واعتماد الطلب نهائياً!`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `🔢 رقم الطلب: #${orderRow.order_number}`,
-        `👤 العميل: ${orderRow.customer_name || 'عميل'}`,
-        `💚 العربون المؤكد: ${Math.round(verifiedDeposit).toLocaleString('en-US')} ج.م`,
-        `💵 المتبقي عند الاستلام: ${Math.round(newRemaining).toLocaleString('en-US')} ج.م`,
-        `🔨 يمكنك الآن بدء تجهيز الطلب بثقة كاملة!`,
-      ].join('\n');
-
-      if (wsTgToken && wsTgChatId) {
-        await sendTelegramOrderAlert(wsTgToken, wsTgChatId, confirmNotice).catch(() => {});
-      }
-      await sendWebPushToTargets(
-        env,
-        { workshopId: String(orderRow.workshop_id || ''), email: wsEmail || undefined, isSuperAdmin: true },
-        {
-          title: `✅ تم تأكيد عربون الطلب #${orderRow.order_number}`,
-          body: `تم خصم العربون (${Math.round(verifiedDeposit)} ج.م) — المتبقي عند الاستلام: ${Math.round(newRemaining)} ج.م.`,
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
-          url: '/#orders',
-          tag: `order-deposit-${orderRow.order_number}`,
-          kind: 'order',
-        }
-      ).catch(() => {});
-    } catch {}
+    // Notify BOTH Artisan (respecting privacy) AND Platform Admin via Telegram Bot + Web Push + In-App Bell!
+    await notifyDepositConfirmedEverywhere(
+      env,
+      orderRow,
+      verifiedDeposit,
+      newRemaining,
+      confirmByArtisan ? 'تأكيد يدوي من الإدارة / الورشة' : 'تأكيد فوري بكود العربون من العميل'
+    ).catch(() => {});
 
     return jsonResponse({
       ok: true,
@@ -3297,6 +3376,10 @@ async function handleNativeEdgeApi(
 
   if (path === '/api/store/layout' && method === 'POST') {
     return handleEdgeSaveStoreLayout(request, env);
+  }
+
+  if (path === '/api/store/config' && method === 'GET') {
+    return handleEdgeGetStoreConfig(request, url, env);
   }
 
   if (path === '/api/store/config' && method === 'POST') {
@@ -4663,6 +4746,157 @@ async function handleEdgeSaveStoreLayout(request: Request, env: CloudflareEnv): 
   });
 }
 
+async function notifyDepositConfirmedEverywhere(
+  env: CloudflareEnv,
+  orderRow: any,
+  verifiedDeposit: number,
+  newRemaining: number,
+  confirmedByLabel: string
+): Promise<{ artisanTelegramSent: boolean; adminTelegramSent: boolean }> {
+  let artisanTelegramSent = false;
+  let adminTelegramSent = false;
+  try {
+    const targetWid = String(orderRow?.workshop_id || '').trim();
+    const rawNotes = String(orderRow?.notes || '');
+    const hideClient = /\[META:[^\]]*hidden=1/i.test(rawNotes);
+    const wsRow =
+      (targetWid ? await querySingleSupabaseRow(env, 'workshops', 'id', targetWid, false) : null) ||
+      (targetWid ? await querySingleSupabaseRow(env, 'workshops', 'owner_uid', targetWid, false) : null);
+    const resolvedWid = String(wsRow?.id || targetWid);
+    const sc: Record<string, any> = await loadEdgeWorkshopStoreConfig(env, resolvedWid, wsRow).catch(
+      () => ({} as Record<string, any>)
+    );
+    const adminTarget = await resolveAdminAlertTarget(env).catch(() => ({
+      tgToken: String(env.TELEGRAM_ADMIN_BOT_TOKEN || '').trim(),
+      tgChatId: String(env.TELEGRAM_ADMIN_CHAT_ID || '').trim(),
+      phone: '',
+      apiKey: '',
+    }));
+
+    const wsBrand = String(wsRow?.brand_name || wsRow?.workshop_name || sc?.brandName || 'ورشة الشمساوية').trim();
+    const wsPhone = String(wsRow?.phone || sc?.whatsappPhone || '').trim();
+    const wsEmail = String(wsRow?.email || '').trim().toLowerCase();
+    const wsTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || adminTarget.tgToken || '').trim();
+    const wsTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
+    const orderNum = String(orderRow?.order_number || orderRow?.id || '').slice(0, 40);
+    const totalAmt = Math.max(0, Number(orderRow?.total_amount ?? 0));
+
+    // 1) Artisan Telegram notice (strictly respects client privacy!)
+    const artisanNotice = [
+      `✅ تم تأكيد سداد العربون واعتماد الطلب نهائياً!`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `🔢 رقم الطلب: #${orderNum}`,
+      `👤 العميل: ${hideClient ? 'عميل منظومة الشمساوية (محمي بالخصوصية)' : String(orderRow?.customer_name || 'عميل')}`,
+      !hideClient && orderRow?.customer_phone ? `📞 هاتف العميل: ${orderRow.customer_phone}` : '',
+      `💚 العربون المؤكد: ${Math.round(verifiedDeposit).toLocaleString('en-US')} ج.م`,
+      `💵 المتبقي عند الاستلام: ${Math.round(newRemaining).toLocaleString('en-US')} ج.م`,
+      `📌 طريقة التأكيد: ${confirmedByLabel}`,
+      `🔨 يمكنك الآن بدء تجهيز الطلب بثقة كاملة!`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    if (wsTgToken && wsTgChatId && sc?.telegramEnabled !== false) {
+      const r = await sendTelegramOrderAlert(wsTgToken, wsTgChatId, artisanNotice).catch(() => ({ ok: false }));
+      artisanTelegramSent = Boolean(r.ok);
+    }
+
+    // 2) Platform Admin Telegram notice (full client + artisan details!)
+    const adminNotice = [
+      `💚 تأكيد استلام عربون أوردر — منظومة الشمساوية`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `🔢 رقم الطلب: #${orderNum}`,
+      `🏪 الورشة / الفنان: ${wsBrand}${wsPhone ? ` (${wsPhone})` : ''}`,
+      `👤 العميل: ${String(orderRow?.customer_name || 'عميل')}${orderRow?.customer_phone ? ` (${orderRow.customer_phone})` : ''}`,
+      `💰 إجمالي الطلب: ${Math.round(totalAmt).toLocaleString('en-US')} ج.م`,
+      `✅ العربون المسدد: ${Math.round(verifiedDeposit).toLocaleString('en-US')} ج.م`,
+      `💵 المتبقي عند الاستلام: ${Math.round(newRemaining).toLocaleString('en-US')} ج.م`,
+      `📌 طريقة التأكيد: ${confirmedByLabel}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const sameChatAlreadyDelivered = Boolean(
+      artisanTelegramSent && adminTarget.tgChatId && wsTgChatId && adminTarget.tgChatId === wsTgChatId
+    );
+    if (adminTarget.tgToken && adminTarget.tgChatId && !sameChatAlreadyDelivered) {
+      const admRes = await sendTelegramOrderAlert(adminTarget.tgToken, adminTarget.tgChatId, adminNotice).catch(() => ({
+        ok: false,
+      }));
+      adminTelegramSent = Boolean(admRes.ok);
+    }
+
+    // 3) Background Web Push to both Artisan & Super Admin
+    await sendWebPushToTargets(
+      env,
+      { workshopId: resolvedWid, email: wsEmail || undefined, isSuperAdmin: true },
+      {
+        title: `✅ تم تأكيد عربون الطلب #${orderNum}`,
+        body: `تم تأكيد عربون (${Math.round(verifiedDeposit)} ج.م) — المتبقي عند الاستلام: ${Math.round(newRemaining)} ج.م.`,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        url: '/#orders',
+        tag: `order-deposit-${orderNum}`,
+        kind: 'order',
+      }
+    ).catch(() => {});
+
+    // 4) In-app notification bell entry for Artisan
+    if (resolvedWid && /^[0-9a-f-]{36}$/i.test(resolvedWid)) {
+      await supabaseRestFetch(env, 'admin_announcements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          id: crypto.randomUUID(),
+          sender_id: null,
+          sender_name: 'تأكيد عربون فوري',
+          recipient_type: 'specific',
+          recipient_workshop_id: resolvedWid,
+          recipient_workshop_name: wsBrand,
+          title: `✅ تم تأكيد عربون الطلب #${orderNum}`,
+          content: `تم اعتماد سداد عربون بقيمة ${Math.round(verifiedDeposit).toLocaleString('en-US')} ج.م للطلب #${orderNum} (${confirmedByLabel}). المتبقي عند الاستلام: ${Math.round(newRemaining).toLocaleString('en-US')} ج.م — يمكنك البدء في التجهيز فوراً.`,
+          created_at: new Date().toISOString(),
+        }),
+      }).catch(() => {});
+    }
+  } catch {}
+  return { artisanTelegramSent, adminTelegramSent };
+}
+
+async function handleEdgeGetStoreConfig(
+  request: Request,
+  url: URL,
+  env: CloudflareEnv
+): Promise<Response> {
+  const caller = await verifySupabaseUser(request, env);
+  if (!caller) {
+    return jsonResponse({ error: 'يجب تسجيل الدخول لجلب إعدادات المتجر' }, 401);
+  }
+  const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
+  const callerWid = await resolveCallerWorkshopId(env, caller);
+  const requestedWid = (url.searchParams.get('workshopId') || '').trim();
+  const targetWid = isSuper && requestedWid ? requestedWid : callerWid || requestedWid;
+  if (!targetWid) {
+    return jsonResponse({ success: true, storeConfig: null }, 200);
+  }
+  const existingWs =
+    (await querySingleSupabaseRow(env, 'workshops', 'id', targetWid, false)) ||
+    (await querySingleSupabaseRow(env, 'workshops', 'owner_uid', caller.id, false)) ||
+    (caller.email ? await querySingleSupabaseRow(env, 'workshops', 'email', caller.email, true) : null);
+
+  if (!isSuper && existingWs) {
+    const ownsById = existingWs.id === callerWid || existingWs.owner_uid === caller.id;
+    const ownsByEmail =
+      Boolean(caller.email) && String(existingWs.email || '').trim().toLowerCase() === caller.email.toLowerCase();
+    if (!ownsById && !ownsByEmail) {
+      return jsonResponse({ error: 'صلاحيات غير كافية لقراءة إعدادات هذا المتجر' }, 403);
+    }
+  }
+  const resolvedWid = String(existingWs?.id || targetWid);
+  const storeConfig = await loadEdgeWorkshopStoreConfig(env, resolvedWid, existingWs).catch(() => ({}));
+  return jsonResponse({ success: true, workshopId: resolvedWid, storeConfig }, 200);
+}
+
 async function handleEdgeSaveStoreConfig(
   request: Request,
   env: CloudflareEnv,
@@ -5153,6 +5387,41 @@ async function handleEdgeUpdateWorkshopOrder(
   if (typeof body?.status === 'string' && body.status.trim()) {
     patchPayload.status = body.status.trim().slice(0, 60);
   }
+  const totalAmount = Math.max(0, Number(existing.total_amount ?? 0));
+  const wasDepositUnpaid = Number(existing.deposit_paid || 0) <= 0 && !String(existing.notes || '').includes('depVerified=1');
+  const markDepositConfirmed =
+    body?.advancePaymentConfirmed === true ||
+    body?.depositVerified === true ||
+    (typeof body?.deposit_paid === 'number' && body.deposit_paid > 0) ||
+    (patchPayload.status === 'confirmed' && existing.status === 'pending_deposit');
+
+  let nextDepositPaid = Number(existing.deposit_paid || 0);
+  let nextRemaining = Number(existing.remaining_amount ?? totalAmount);
+  if (markDepositConfirmed && wasDepositUnpaid) {
+    const rawNotes = String(existing.notes || '');
+    const depReqMatch = rawNotes.match(/depReq=(\d+)/);
+    const fallbackDep = depReqMatch ? Number(depReqMatch[1]) : Math.round(totalAmount * 0.33);
+    nextDepositPaid =
+      typeof body?.deposit_paid === 'number' && body.deposit_paid > 0
+        ? Math.min(totalAmount, Math.round(body.deposit_paid))
+        : Math.min(totalAmount, Math.max(0, fallbackDep));
+    nextRemaining = Math.max(0, totalAmount - nextDepositPaid);
+    patchPayload.deposit_paid = nextDepositPaid;
+    patchPayload.remaining_amount = nextRemaining;
+    if (!patchPayload.status || patchPayload.status === 'pending_deposit') {
+      patchPayload.status = 'confirmed';
+    }
+    const metaMatch = rawNotes.match(/\[META:([^\]]+)\]/);
+    if (metaMatch) {
+      let updatedMeta = metaMatch[1]
+        .replace(/confirmed=[01]/g, 'confirmed=1')
+        .replace(/depVerified=[01]/g, 'depVerified=1');
+      if (!updatedMeta.includes('confirmed=')) updatedMeta += ';confirmed=1';
+      if (!updatedMeta.includes('depVerified=')) updatedMeta += ';depVerified=1';
+      patchPayload.notes = rawNotes.replace(/\[META:[^\]]+\]/, `[META:${updatedMeta}]`);
+    }
+  }
+
   const upRes = await supabaseRestFetch(
     env,
     `marketplace_orders?id=eq.${encodeURIComponent(orderId)}`,
@@ -5162,6 +5431,16 @@ async function handleEdgeUpdateWorkshopOrder(
       body: JSON.stringify(patchPayload),
     }
   );
+
+  if (upRes && upRes.ok && markDepositConfirmed && wasDepositUnpaid) {
+    await notifyDepositConfirmedEverywhere(
+      env,
+      existing,
+      nextDepositPaid,
+      nextRemaining,
+      isSuper ? 'تأكيد استلام العربون من الإدارة' : 'تأكيد استلام العربون من صاحب المتجر'
+    ).catch(() => {});
+  }
 
   return jsonResponse({ success: Boolean(upRes && upRes.ok), cloudSynced: Boolean(upRes && upRes.ok) });
 }
@@ -6126,6 +6405,7 @@ async function handleEdgeAdminUpdateMarketplaceOrder(
   if (!caller || !SUPER_ADMIN_EMAILS.has(caller.email)) {
     return jsonResponse({ error: 'صلاحيات السوبر أدمن مطلوبة' }, 403);
   }
+  const existing = await querySingleSupabaseRow(env, 'marketplace_orders', 'id', orderId, false);
   const body: any = await request.json().catch(() => null);
   const patchPayload: Record<string, any> = { updated_at: new Date().toISOString() };
   if (typeof body?.status === 'string' && body.status.trim()) {
@@ -6134,6 +6414,43 @@ async function handleEdgeAdminUpdateMarketplaceOrder(
   if (typeof body?.admin_notes === 'string') {
     patchPayload.admin_notes = body.admin_notes.slice(0, 1000);
   }
+  const totalAmount = Math.max(0, Number(existing?.total_amount ?? 0));
+  const wasDepositUnpaid = Boolean(
+    existing && Number(existing.deposit_paid || 0) <= 0 && !String(existing.notes || '').includes('depVerified=1')
+  );
+  const markDepositConfirmed =
+    body?.advancePaymentConfirmed === true ||
+    body?.depositVerified === true ||
+    (typeof body?.deposit_paid === 'number' && body.deposit_paid > 0) ||
+    (patchPayload.status === 'confirmed' && existing?.status === 'pending_deposit');
+
+  let nextDepositPaid = Number(existing?.deposit_paid || 0);
+  let nextRemaining = Number(existing?.remaining_amount ?? totalAmount);
+  if (existing && markDepositConfirmed && wasDepositUnpaid) {
+    const rawNotes = String(existing.notes || '');
+    const depReqMatch = rawNotes.match(/depReq=(\d+)/);
+    const fallbackDep = depReqMatch ? Number(depReqMatch[1]) : Math.round(totalAmount * 0.33);
+    nextDepositPaid =
+      typeof body?.deposit_paid === 'number' && body.deposit_paid > 0
+        ? Math.min(totalAmount, Math.round(body.deposit_paid))
+        : Math.min(totalAmount, Math.max(0, fallbackDep));
+    nextRemaining = Math.max(0, totalAmount - nextDepositPaid);
+    patchPayload.deposit_paid = nextDepositPaid;
+    patchPayload.remaining_amount = nextRemaining;
+    if (!patchPayload.status || patchPayload.status === 'pending_deposit') {
+      patchPayload.status = 'confirmed';
+    }
+    const metaMatch = rawNotes.match(/\[META:([^\]]+)\]/);
+    if (metaMatch) {
+      let updatedMeta = metaMatch[1]
+        .replace(/confirmed=[01]/g, 'confirmed=1')
+        .replace(/depVerified=[01]/g, 'depVerified=1');
+      if (!updatedMeta.includes('confirmed=')) updatedMeta += ';confirmed=1';
+      if (!updatedMeta.includes('depVerified=')) updatedMeta += ';depVerified=1';
+      patchPayload.notes = rawNotes.replace(/\[META:[^\]]+\]/, `[META:${updatedMeta}]`);
+    }
+  }
+
   const upRes = await supabaseRestFetch(
     env,
     `marketplace_orders?id=eq.${encodeURIComponent(orderId)}`,
@@ -6145,6 +6462,15 @@ async function handleEdgeAdminUpdateMarketplaceOrder(
   );
   if (!upRes || !upRes.ok) {
     return jsonResponse({ success: false, error: 'تعذر تحديث الطلب' }, 502);
+  }
+  if (existing && markDepositConfirmed && wasDepositUnpaid) {
+    await notifyDepositConfirmedEverywhere(
+      env,
+      existing,
+      nextDepositPaid,
+      nextRemaining,
+      'تأكيد استلام العربون من إدارة منظومة الشمساوية'
+    ).catch(() => {});
   }
   return jsonResponse({ success: true, cloudSynced: true });
 }
