@@ -80,10 +80,12 @@ interface CloudflareEnv {
   VAPID_SUBJECT?: string;
   ANDROID_TWA_PACKAGE_NAME?: string;
   ANDROID_TWA_SHA256?: string;
-  // Optional WhatsApp Order Alert integration (Meta Cloud API or custom webhook — 100% optional)
+  // Optional WhatsApp Order Alert integration (Free CallMeBot / Meta Cloud API / custom webhook)
   WHATSAPP_CLOUD_TOKEN?: string;
   WHATSAPP_PHONE_NUMBER_ID?: string;
   WHATSAPP_ORDER_WEBHOOK_URL?: string;
+  CALLMEBOT_ADMIN_APIKEY?: string;
+  ADMIN_WHATSAPP_PHONE?: string;
 }
 
 const DEFAULT_TAYGOS_V1 = 'https://taygos-apis-768687356856.europe-west2.run.app/api/v1';
@@ -1946,16 +1948,25 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
 
     const dbSaved = Boolean(insertRes && (insertRes.ok || insertRes.status === 409));
 
-    // Resolve workshop email + brand + phone so Web Push reaches ALL owner devices (by workshopId OR email) + WhatsApp alert link
+    // Resolve workshop email + brand + store WhatsApp phone + free CallMeBot API key
     let wsEmail = '';
     let wsBrand = '';
     let wsPhone = '';
+    let wsCallMeBotKey = '';
     try {
       const wsRow = await querySingleSupabaseRow(env, 'workshops', 'id', workshopId, false);
       if (wsRow) {
         wsEmail = String(wsRow.email || '').trim().toLowerCase();
         wsBrand = String(wsRow.brand_name || '').trim();
-        wsPhone = String(wsRow.phone_number || wsRow.phone || '').trim();
+        const sc = wsRow.store_config && typeof wsRow.store_config === 'object' ? wsRow.store_config : {};
+        wsPhone = String(
+          sc?.socialLinks?.whatsapp ||
+            sc?.socialLinks?.phone ||
+            wsRow.phone_number ||
+            wsRow.phone ||
+            ''
+        ).trim();
+        wsCallMeBotKey = String(sc?.whatsappAlertApiKey || '').trim();
       }
     } catch {}
 
@@ -2003,7 +2014,7 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       }
     ).catch(() => ({ sent: 0, failed: 0, matched: 0 }));
 
-    // Optional server-side background WhatsApp dispatch if Meta Cloud API or Webhook is configured
+    // Automatic background WhatsApp alert to Workshop Owner (Free CallMeBot OR Meta Cloud API OR Webhook)
     let whatsappAutoSent = false;
     if (cleanIntlPhone) {
       whatsappAutoSent = await dispatchOptionalBackgroundWhatsappAlert(env, {
@@ -2013,8 +2024,30 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
         workshopId,
         brandName: wsBrand,
         totalAmount,
+        callmebotApiKey: wsCallMeBotKey || undefined,
       }).catch(() => false);
     }
+
+    // Also fire automatic free CallMeBot WhatsApp alert to Platform Admin if configured in Admin Marketplace Builder or Env
+    let adminWhatsappAutoSent = false;
+    try {
+      const adminTarget = await resolveAdminWhatsappAlertTarget(env);
+      if (adminTarget.phone && adminTarget.apiKey && adminTarget.phone !== cleanIntlPhone) {
+        const adminWaText = [
+          `🔔 *أوردر جديد على منظومة الشمساوية*`,
+          `رقم الطلب: #${orderNumber}`,
+          wsBrand ? `الورشة: ${wsBrand}` : '',
+          `العميل: ${customerName} (${dbPayload.customer_phone || '—'})`,
+          `المحافظة: ${dbPayload.governorate}`,
+          `القطع:\n${itemsSummary}`,
+          `الإجمالي: ${Math.round(totalAmount).toLocaleString('en-US')} ج.م`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+        const admRes = await sendCallMeBotWhatsapp(adminTarget.phone, adminTarget.apiKey, adminWaText);
+        adminWhatsappAutoSent = admRes.ok;
+      }
+    } catch {}
 
     if (!dbSaved) {
       return jsonResponse(
@@ -2031,6 +2064,99 @@ async function handleNativeEdgeApi(request: Request, url: URL, env: CloudflareEn
       workshopWhatsappUrl,
       workshopBrandName: wsBrand,
       whatsappAutoSent,
+      adminWhatsappAutoSent,
+    });
+  }
+
+  // 5b. Free CallMeBot WhatsApp Test Endpoint (Artisan, Supplier, or Super Admin live verification)
+  if (path === '/api/whatsapp/test' && method === 'POST') {
+    const body: any = await request.json().catch(() => null);
+    const phone = formatEgyptWhatsappPhone(String(body?.phone || ''));
+    const apiKey = String(body?.apiKey || '').trim();
+    const brand = String(body?.brandName || 'منظومة الشمساوية').trim().slice(0, 80);
+
+    if (!phone) {
+      return jsonResponse({ ok: false, error: 'رقم الواتساب غير صالح. تأكد من كتابته بصيغة دولية أو مصرية صحيحة (مثل 010xxxxxxxx).' }, 400);
+    }
+    if (!apiKey || apiKey.length < 4) {
+      return jsonResponse({ ok: false, error: 'كود التفعيل (API Key) غير صالح.' }, 400);
+    }
+
+    const testText = [
+      `✅ *تم تفعيل إشعارات الطلبات المجانية بنجاح!*`,
+      `الحساب: ${brand}`,
+      `من الآن سيصلك أي طلب جديد تلقائياً على هذا الواتساب فور تأكيده من العملاء.`,
+      `— منظومة الشمساوية ☀️`,
+    ].join('\n');
+
+    const result = await sendCallMeBotWhatsapp(phone, apiKey, testText);
+    if (!result.ok) {
+      return jsonResponse({ ok: false, error: result.error || 'تعذر الإرسال عبر CallMeBot.' }, 400);
+    }
+    return jsonResponse({ ok: true, phone });
+  }
+
+  // 5c. Free B2B Supplier Order Automatic WhatsApp Notification
+  if (path === '/api/supplier/orders/notify' && method === 'POST') {
+    const body: any = await request.json().catch(() => null);
+    const supplierId = String(body?.supplierId || '').trim();
+    if (!supplierId) {
+      return jsonResponse({ ok: false, error: 'معرف المورد مطلوب' }, 400);
+    }
+
+    const orderNumber = String(body?.orderNumber || `SUP-${Date.now().toString().slice(-5)}`).trim();
+    const buyerBrand = String(body?.buyerBrand || 'ورشة بالشمساوية').trim();
+    const buyerName = String(body?.buyerName || 'فنان').trim();
+    const buyerPhone = String(body?.buyerPhone || '').trim();
+    const totalAmount = Number(body?.totalAmount ?? 0);
+    const currencySymbol = String(body?.currencySymbol || 'ج.م').trim();
+    const itemsSummary = String(body?.itemsSummary || '• خامات ومستلزمات').trim().slice(0, 800);
+
+    let supPhone = '';
+    let supKey = '';
+    let supBrand = '';
+    try {
+      const supRow = await querySingleSupabaseRow(env, 'platform_suppliers', 'id', supplierId, false);
+      if (supRow) {
+        supBrand = String(supRow.brand_name || '').trim();
+        const sc = supRow.store_config && typeof supRow.store_config === 'object' ? supRow.store_config : {};
+        supPhone = String(sc?.whatsappNumber || supRow.phone || supRow.phone_number || '').trim();
+        supKey = String(sc?.whatsappAlertApiKey || '').trim();
+      }
+    } catch {}
+
+    const cleanSupPhone = formatEgyptWhatsappPhone(supPhone);
+    const msgText = [
+      `📦 *طلب توريد خامات جديد من منظومة الشمساوية*`,
+      `رقم الطلب: #${orderNumber}`,
+      supBrand ? `المورد: ${supBrand}` : '',
+      `الورشة: ${buyerBrand} (${buyerName})`,
+      buyerPhone ? `هاتف المشتري: ${buyerPhone}` : '',
+      `الأصناف:\n${itemsSummary}`,
+      `الإجمالي: ${Math.round(totalAmount).toLocaleString('en-US')} ${currencySymbol}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    let whatsappAutoSent = false;
+    if (cleanSupPhone && supKey) {
+      const r = await sendCallMeBotWhatsapp(cleanSupPhone, supKey, msgText);
+      whatsappAutoSent = r.ok;
+    }
+
+    try {
+      const adminTarget = await resolveAdminWhatsappAlertTarget(env);
+      if (adminTarget.phone && adminTarget.apiKey && adminTarget.phone !== cleanSupPhone) {
+        await sendCallMeBotWhatsapp(adminTarget.phone, adminTarget.apiKey, msgText);
+      }
+    } catch {}
+
+    return jsonResponse({
+      ok: true,
+      whatsappAutoSent,
+      supplierWhatsappUrl: cleanSupPhone
+        ? `https://wa.me/${cleanSupPhone}?text=${encodeURIComponent(msgText)}`
+        : '',
     });
   }
 
@@ -3900,6 +4026,72 @@ function formatEgyptWhatsappPhone(raw: string): string {
   return digits.length >= 10 ? digits : '';
 }
 
+async function sendCallMeBotWhatsapp(
+  intlPhoneDigits: string,
+  apiKey: string,
+  text: string
+): Promise<{ ok: boolean; error?: string }> {
+  const cleanDigits = formatEgyptWhatsappPhone(intlPhoneDigits);
+  const cleanKey = String(apiKey || '').trim();
+  if (!cleanDigits || !cleanKey) {
+    return { ok: false, error: 'رقم الواتساب أو كود التفعيل غير مكتمل' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8500);
+  try {
+    const endpoint = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
+      `+${cleanDigits}`
+    )}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(cleanKey)}`;
+    const res = await fetch(endpoint, { method: 'GET', signal: controller.signal });
+    const bodyText = await res.text().catch(() => '');
+    const lower = bodyText.toLowerCase();
+    if (res.ok && (lower.includes('message queued') || lower.includes('message sent') || !lower.includes('error'))) {
+      if (lower.includes('apikey is invalid') || lower.includes('invalid apikey')) {
+        return { ok: false, error: 'كود التفعيل (API Key) غير صحيح أو لا يطابق هذا الرقم.' };
+      }
+      if (lower.includes('not activated') || lower.includes('please send')) {
+        return { ok: false, error: 'الرقم غير مُفعّل بعد لدى CallMeBot. أرسل رسالة التفعيل من نفس الرقم أولاً.' };
+      }
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      error: lower.includes('apikey')
+        ? 'كود التفعيل (API Key) غير صحيح أو لا يطابق الرقم.'
+        : 'تعذر إرسال رسالة واتساب عبر CallMeBot حالياً. تأكد من الرقم وكود التفعيل.',
+    };
+  } catch {
+    return { ok: false, error: 'انتهت مهلة الاتصال بخادم CallMeBot، حاول مجدداً.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveAdminWhatsappAlertTarget(
+  env: CloudflareEnv
+): Promise<{ phone: string; apiKey: string }> {
+  try {
+    const res = await supabaseRestFetch(
+      env,
+      'platform_settings?select=value&key=eq.global_platform_config&limit=1',
+      { method: 'GET' }
+    );
+    if (res && res.ok) {
+      const rows: any = await res.json().catch(() => []);
+      const wsSupport = rows?.[0]?.value?.marketBuilder?.whatsappSupport;
+      const cfgPhone = formatEgyptWhatsappPhone(String(wsSupport?.phone || ''));
+      const cfgKey = String(wsSupport?.callmebotApiKey || '').trim();
+      if (cfgPhone && cfgKey) {
+        return { phone: cfgPhone, apiKey: cfgKey };
+      }
+    }
+  } catch {}
+
+  const envPhone = formatEgyptWhatsappPhone(String(env.ADMIN_WHATSAPP_PHONE || '201000996059'));
+  const envKey = String(env.CALLMEBOT_ADMIN_APIKEY || '').trim();
+  return { phone: envPhone, apiKey: envKey };
+}
+
 async function dispatchOptionalBackgroundWhatsappAlert(
   env: CloudflareEnv,
   payload: {
@@ -3909,8 +4101,15 @@ async function dispatchOptionalBackgroundWhatsappAlert(
     workshopId: string;
     brandName: string;
     totalAmount: number;
+    callmebotApiKey?: string;
   }
 ): Promise<boolean> {
+  // Option 0 (100% FREE): CallMeBot Free Personal WhatsApp API
+  if (payload.callmebotApiKey && payload.toPhone) {
+    const cmb = await sendCallMeBotWhatsapp(payload.toPhone, payload.callmebotApiKey, payload.text);
+    if (cmb.ok) return true;
+  }
+
   // Option A: Official Meta WhatsApp Cloud API (if configured in Cloudflare Secrets)
   if (env.WHATSAPP_CLOUD_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) {
     try {
@@ -5895,70 +6094,80 @@ async function serveEdgeAssetWithFreshnessAndOg(
     );
   }
 
-  // For HTML responses: enforce instant zero-stale caching + inject dynamic absolute OpenGraph URLs
+  // For HTML responses: enforce instant zero-stale caching + inject dynamic OG for social/SEO crawlers only.
+  // Real human browsers get immediate edge HTML (<20ms) without blocking on Supabase OG queries.
   if (contentType.includes('text/html')) {
     const html = await assetRes.text();
-    const og = await resolveDynamicOgForPath(url, env);
-    const defaultImage = `${url.origin}/og-image.jpg`;
-    const isCustomOgImage = og.image !== defaultImage;
-    const safeTitle = escapeHtmlAttr(og.title);
-    const safeDesc = escapeHtmlAttr(og.description);
-    const safeImg = escapeHtmlAttr(og.image);
-    const safeUrl = escapeHtmlAttr(og.pageUrl);
-    const safeType = escapeHtmlAttr(og.ogType || 'website');
-    const inferredMime = /\.png(?:\?|$)/i.test(og.image)
-      ? 'image/png'
-      : /\.webp(?:\?|$)/i.test(og.image)
-      ? 'image/webp'
-      : 'image/jpeg';
+    const ua = request.headers.get('User-Agent') || '';
+    const isSocialOrSeoBot =
+      /whatsapp|facebookexternalhit|facebot|meta-externalagent|twitterbot|telegrambot|linkedinbot|discordbot|slackbot|pinterest|googlebot|bingbot|applebot|yandex|duckduckbot|embedly|vkshare|skypeuripreview|crawler|spider|preview|lighthouse/i.test(
+        ua
+      );
 
-    let updatedHtml = html
-      .replace(/https:\/\/alshamsawya\.egcraft\.workers\.dev/gi, url.origin)
-      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
-      .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`)
-      .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${safeUrl}" />`)
-      .replace(/<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:type" content="${safeType}" />`)
-      .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${safeUrl}" />`)
-      .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`)
-      .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`)
-      .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${safeImg}" />`)
-      .replace(/<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image:secure_url" content="${safeImg}" />`)
-      .replace(/<meta\s+itemprop="image"\s+content="[^"]*"\s*\/?>/i, `<meta itemprop="image" content="${safeImg}" />`)
-      .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${safeTitle}" />`)
-      .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`)
-      .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImg}" />`);
+    let updatedHtml = html.replace(/https:\/\/alshamsawya\.egcraft\.workers\.dev/gi, url.origin);
 
-    if (isCustomOgImage || og.ogType === 'product') {
-      // Strip ALL secondary default og:image tags (og-image-square.jpg & og-image-vertical.jpg)
-      // so WhatsApp, Facebook, Telegram, and X ALWAYS display ONLY this page's dedicated OG photo!
-      let emittedPrimary = false;
-      updatedHtml = updatedHtml.replace(
-        /<meta\s+property="og:image(?::(?:secure_url|width|height|type|alt))?"[^>]*>\s*/gi,
-        (tag) => {
-          if (/property="og:image"/i.test(tag) && !emittedPrimary) {
-            emittedPrimary = true;
-            return (
-              `<meta property="og:image" content="${safeImg}" />\n` +
-              `    <meta property="og:image:secure_url" content="${safeImg}" />\n` +
-              `    <meta property="og:image:type" content="${inferredMime}" />\n` +
-              `    <meta property="og:image:width" content="1200" />\n` +
-              `    <meta property="og:image:height" content="630" />\n` +
-              `    <meta property="og:image:alt" content="${safeTitle}" />\n    `
-            );
+    if (isSocialOrSeoBot) {
+      const og = await resolveDynamicOgForPath(url, env);
+      const defaultImage = `${url.origin}/og-image.jpg`;
+      const isCustomOgImage = og.image !== defaultImage;
+      const safeTitle = escapeHtmlAttr(og.title);
+      const safeDesc = escapeHtmlAttr(og.description);
+      const safeImg = escapeHtmlAttr(og.image);
+      const safeUrl = escapeHtmlAttr(og.pageUrl);
+      const safeType = escapeHtmlAttr(og.ogType || 'website');
+      const inferredMime = /\.png(?:\?|$)/i.test(og.image)
+        ? 'image/png'
+        : /\.webp(?:\?|$)/i.test(og.image)
+        ? 'image/webp'
+        : 'image/jpeg';
+
+      updatedHtml = updatedHtml
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+        .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`)
+        .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${safeUrl}" />`)
+        .replace(/<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:type" content="${safeType}" />`)
+        .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${safeUrl}" />`)
+        .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`)
+        .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`)
+        .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${safeImg}" />`)
+        .replace(/<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image:secure_url" content="${safeImg}" />`)
+        .replace(/<meta\s+itemprop="image"\s+content="[^"]*"\s*\/?>/i, `<meta itemprop="image" content="${safeImg}" />`)
+        .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${safeTitle}" />`)
+        .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`)
+        .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImg}" />`);
+
+      if (isCustomOgImage || og.ogType === 'product') {
+        // Strip ALL secondary default og:image tags (og-image-square.jpg & og-image-vertical.jpg)
+        // so WhatsApp, Facebook, Telegram, and X ALWAYS display ONLY this page's dedicated OG photo!
+        let emittedPrimary = false;
+        updatedHtml = updatedHtml.replace(
+          /<meta\s+property="og:image(?::(?:secure_url|width|height|type|alt))?"[^>]*>\s*/gi,
+          (tag) => {
+            if (/property="og:image"/i.test(tag) && !emittedPrimary) {
+              emittedPrimary = true;
+              return (
+                `<meta property="og:image" content="${safeImg}" />\n` +
+                `    <meta property="og:image:secure_url" content="${safeImg}" />\n` +
+                `    <meta property="og:image:type" content="${inferredMime}" />\n` +
+                `    <meta property="og:image:width" content="1200" />\n` +
+                `    <meta property="og:image:height" content="630" />\n` +
+                `    <meta property="og:image:alt" content="${safeTitle}" />\n    `
+              );
+            }
+            return '';
           }
-          return '';
-        }
-      );
+        );
 
-      // Keep JSON-LD WebApplication image aligned with this route's dedicated OG photo too
-      updatedHtml = updatedHtml.replace(
-        /"image"\s*:\s*"[^"]*\/og-image\.jpg"/i,
-        `"image": "${og.image.replace(/"/g, '\\"')}"`
-      );
-    }
+        // Keep JSON-LD WebApplication image aligned with this route's dedicated OG photo too
+        updatedHtml = updatedHtml.replace(
+          /"image"\s*:\s*"[^"]*\/og-image\.jpg"/i,
+          `"image": "${og.image.replace(/"/g, '\\"')}"`
+        );
+      }
 
-    if (og.extraHeadHtml) {
-      updatedHtml = updatedHtml.replace('</head>', `    ${og.extraHeadHtml}\n  </head>`);
+      if (og.extraHeadHtml) {
+        updatedHtml = updatedHtml.replace('</head>', `    ${og.extraHeadHtml}\n  </head>`);
+      }
     }
 
     const headers = new Headers(assetRes.headers);
@@ -5972,6 +6181,19 @@ async function serveEdgeAssetWithFreshnessAndOg(
       new Response(updatedHtml, {
         status: 200,
         statusText: 'OK',
+        headers,
+      })
+    );
+  }
+
+  // Immutable long-term caching for Vite content-hashed static bundles (/assets/*)
+  if (pathname.startsWith('/assets/') && assetRes.ok) {
+    const headers = new Headers(assetRes.headers);
+    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    return applySecurityHeaders(
+      new Response(assetRes.body, {
+        status: assetRes.status,
+        statusText: assetRes.statusText,
         headers,
       })
     );

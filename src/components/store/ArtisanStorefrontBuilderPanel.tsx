@@ -41,6 +41,7 @@ import {
 } from '../../lib/storefrontThemes';
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 import { StorePromoBannerDisplay } from './StorePromoBannerDisplay';
+import { WhatsAppFreeAlertConfigCard } from '../common/WhatsAppFreeAlertConfigCard';
 
 interface ArtisanStorefrontBuilderPanelProps {
   mode: 'appearance' | 'promotions';
@@ -605,6 +606,19 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
               );
             })}
           </div>
+
+          <WhatsAppFreeAlertConfigCard
+            phone={config.socialLinks?.whatsapp || config.socialLinks?.phone || ''}
+            apiKey={config.whatsappAlertApiKey || ''}
+            onChangeApiKey={(nextKey) =>
+              onChange({
+                ...config,
+                whatsappAlertApiKey: nextKey,
+              })
+            }
+            brandName={brandName}
+            compact
+          />
         </div>
 
         {/* 4. Before / After Portfolio Gallery */}

@@ -417,6 +417,7 @@ export interface MarketplaceBuilderConfig {
     enabled: boolean;
     phone: string;
     label: string;
+    callmebotApiKey?: string;
   };
   heroEnabled: boolean;
   heroEyebrow: string;

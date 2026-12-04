@@ -587,6 +587,24 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
       });
       if (res.success) {
         playSuccessSound();
+        const itemsSummary = cart
+          .slice(0, 6)
+          .map((c) => `• ${c.item.name} × ${c.quantity} ${c.item.unit}`)
+          .join('\n');
+        fetch('/api/supplier/orders/notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            supplierId: supplier.id,
+            orderNumber: res.order?.orderNumber || `SUP-${Date.now().toString().slice(-5)}`,
+            buyerBrand: profile?.brandName || 'ورشة بالمنظومة',
+            buyerName: buyerName.trim() || profile?.artistName || 'فنان',
+            buyerPhone: buyerPhone.trim() || profile?.phoneNumber || '',
+            totalAmount: cartTotal,
+            currencySymbol: supplier.currencySymbol || 'ج.م',
+            itemsSummary,
+          }),
+        }).catch(() => {});
         if (!isOwnerPreview && (supplier.storeSlug || slug)) {
           trackAnalyticsEvent({
             targetType: 'supplier_store',

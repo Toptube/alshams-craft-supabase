@@ -3243,9 +3243,10 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
           customerUser={customerUser}
           onOpenCustomerAuth={() => setIsCustomerAuthOpen(true)}
           checkoutSource="direct_store"
-          onOrderSuccess={() => {
-            setIsCartOpen(false);
-            setAddedToast('تم تسجيل طلبك بنجاح! سيتواصل معك فريق العمل لتأكيد الشحن.');
+          workshopWhatsappPhone={whatsappNumber || phone || ''}
+          workshopBrandName={brandName}
+          onOrderSuccess={(order) => {
+            setAddedToast(`تم تسجيل طلبك بنجاح برقم #${order.invoiceNumber}!`);
             setTimeout(() => setAddedToast(null), 5000);
           }}
         />

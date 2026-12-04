@@ -579,6 +579,24 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
 
       if (res.success && res.order) {
         playSuccessSound();
+        const itemsSummary = cart
+          .slice(0, 6)
+          .map((c) => `• ${c.item.name} × ${c.quantity} ${c.item.unit}`)
+          .join('\n');
+        fetch('/api/supplier/orders/notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            supplierId: cartSummary.supplier.id,
+            orderNumber: res.order.orderNumber,
+            buyerBrand: buyerWorkshopBrand.trim() || profile?.brandName || 'ورشة بالشمساوية',
+            buyerName: buyerName.trim() || profile?.artistName || 'فنان',
+            buyerPhone: buyerPhone.trim() || profile?.phoneNumber || '',
+            totalAmount: cartSummary.subtotal,
+            currencySymbol: cartSummary.supplier.currencySymbol || 'ج.م',
+            itemsSummary,
+          }),
+        }).catch(() => {});
         setCart([]);
         setOrderNotes('');
         setIsCartOpen(false);

@@ -170,6 +170,7 @@ export interface ArtisanStoreConfig {
   sectionOrder?: StorefrontSectionId[];
   hiddenSections?: StorefrontSectionId[];
   layoutCols?: 1 | 2 | 3;
+  whatsappAlertApiKey?: string;
   updatedAt?: string;
 }
 

@@ -7635,6 +7635,121 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
       if (!error) cloudSynced = true;
     } catch {}
 
+    // Resolve workshop WhatsApp phone + free CallMeBot API key & Admin CallMeBot key
+    const formatWaPhone = (raw: string): string => {
+      const d = String(raw || '').replace(/\D+/g, '');
+      if (!d) return '';
+      if (d.startsWith('00')) return d.slice(2);
+      if (d.startsWith('20') && d.length >= 11) return d;
+      if (d.startsWith('01') && d.length === 11) return `2${d}`;
+      if (d.length === 10 && d.startsWith('1')) return `20${d}`;
+      return d.length >= 10 ? d : '';
+    };
+
+    const sendCallMeBot = async (phone: string, apiKey: string, text: string): Promise<{ ok: boolean; error?: string }> => {
+      const cleanPhone = formatWaPhone(phone);
+      const cleanKey = String(apiKey || '').trim();
+      if (!cleanPhone || !cleanKey) return { ok: false, error: 'رقم الواتساب أو كود التفعيل غير مكتمل' };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8500);
+      try {
+        const endpoint = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
+          `+${cleanPhone}`
+        )}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(cleanKey)}`;
+        const r = await fetch(endpoint, { method: 'GET', signal: controller.signal });
+        const bodyText = await r.text().catch(() => '');
+        const lower = bodyText.toLowerCase();
+        if (r.ok && (lower.includes('message queued') || lower.includes('message sent') || !lower.includes('error'))) {
+          if (lower.includes('apikey is invalid') || lower.includes('invalid apikey')) {
+            return { ok: false, error: 'كود التفعيل (API Key) غير صحيح أو لا يطابق هذا الرقم.' };
+          }
+          if (lower.includes('not activated') || lower.includes('please send')) {
+            return { ok: false, error: 'الرقم غير مُفعّل بعد لدى CallMeBot. أرسل رسالة التفعيل من نفس الرقم أولاً.' };
+          }
+          return { ok: true };
+        }
+        return { ok: false, error: 'تعذر الإرسال عبر CallMeBot حالياً. تأكد من الرقم وكود التفعيل.' };
+      } catch {
+        return { ok: false, error: 'انتهت مهلة الاتصال بخادم CallMeBot.' };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let wsBrand = '';
+    let wsPhone = '';
+    let wsKey = '';
+    if (isValidUuid(wid)) {
+      try {
+        const { data: wsRow } = await supabaseAdminClient
+          .from('workshops')
+          .select('brand_name, phone_number, store_config')
+          .eq('id', wid)
+          .maybeSingle();
+        if (wsRow) {
+          wsBrand = String((wsRow as any).brand_name || '').trim();
+          const sc = (wsRow as any).store_config || {};
+          wsPhone = String(sc?.socialLinks?.whatsapp || sc?.socialLinks?.phone || (wsRow as any).phone_number || '').trim();
+          wsKey = String(sc?.whatsappAlertApiKey || '').trim();
+        }
+      } catch {}
+    }
+
+    const itemsSummary = Array.isArray(supaRow.items) && supaRow.items.length > 0
+      ? supaRow.items.slice(0, 6).map((it: any) => `• ${it?.productName || it?.product_name || 'منتج'} ×${it?.quantity || 1}`).join('\n')
+      : '• مشغولات يدوية مختارة';
+    const cleanWsPhone = formatWaPhone(wsPhone);
+    const waText = [
+      `🛍️ *أوردر جديد من منظومة الشمساوية*`,
+      `رقم الطلب: #${orderNumber}`,
+      wsBrand ? `المتجر: ${wsBrand}` : '',
+      !isClientHidden ? `العميل: ${supaRow.customer_name}` : '',
+      !isClientHidden && supaRow.customer_phone ? `هاتف العميل: ${supaRow.customer_phone}` : '',
+      `المحافظة: ${supaRow.governorate}`,
+      `القطع:\n${itemsSummary}`,
+      `الإجمالي: ${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
+      supaRow.deposit_paid > 0 ? `دفعة الجدية: ${Math.round(supaRow.deposit_paid).toLocaleString('en-US')} ج.م` : '',
+      `المتبقي عند الاستلام: ${Math.round(supaRow.remaining_amount).toLocaleString('en-US')} ج.م`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const workshopWhatsappUrl =
+      !isClientHidden && cleanWsPhone ? `https://wa.me/${cleanWsPhone}?text=${encodeURIComponent(waText)}` : '';
+
+    let whatsappAutoSent = false;
+    if (cleanWsPhone && wsKey) {
+      const r = await sendCallMeBot(cleanWsPhone, wsKey, waText);
+      whatsappAutoSent = r.ok;
+    }
+
+    let adminWhatsappAutoSent = false;
+    try {
+      const { data: settingsRow } = await supabaseAdminClient
+        .from('platform_settings')
+        .select('value')
+        .eq('key', 'global_platform_config')
+        .maybeSingle();
+      const wsSupport = (settingsRow as any)?.value?.marketBuilder?.whatsappSupport;
+      const adminPhone = formatWaPhone(String(wsSupport?.phone || process.env.ADMIN_WHATSAPP_PHONE || ''));
+      const adminKey = String(wsSupport?.callmebotApiKey || process.env.CALLMEBOT_ADMIN_APIKEY || '').trim();
+      if (adminPhone && adminKey && adminPhone !== cleanWsPhone) {
+        const admText = [
+          `🔔 *أوردر جديد على منظومة الشمساوية*`,
+          `رقم الطلب: #${orderNumber}`,
+          wsBrand ? `الورشة: ${wsBrand}` : '',
+          `العميل: ${supaRow.customer_name} (${supaRow.customer_phone || '—'})`,
+          `المحافظة: ${supaRow.governorate}`,
+          `القطع:\n${itemsSummary}`,
+          `الإجمالي: ${Math.round(supaRow.total_amount).toLocaleString('en-US')} ج.م`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+        const admRes = await sendCallMeBot(adminPhone, adminKey, admText);
+        adminWhatsappAutoSent = admRes.ok;
+      }
+    } catch {}
+
     // Notify target workshop in-app
     if (isValidUuid(wid)) {
       const orderAnn = {
@@ -7652,9 +7767,142 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
       localAnnouncements.unshift(orderAnn);
     }
 
-    res.json({ success: true, cloudSynced, order: storedRecord });
+    res.json({
+      ok: true,
+      success: true,
+      cloudSynced,
+      order: storedRecord,
+      workshopWhatsappUrl,
+      workshopBrandName: wsBrand,
+      whatsappAutoSent,
+      adminWhatsappAutoSent,
+    });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'تعذر تسجيل طلبية السوق' });
+  }
+});
+
+app.post('/api/whatsapp/test', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const d = String(body.phone || '').replace(/\D+/g, '');
+    const phone = d.startsWith('00')
+      ? d.slice(2)
+      : d.startsWith('20') && d.length >= 11
+      ? d
+      : d.startsWith('01') && d.length === 11
+      ? `2${d}`
+      : d.length === 10 && d.startsWith('1')
+      ? `20${d}`
+      : d.length >= 10
+      ? d
+      : '';
+    const apiKey = String(body.apiKey || '').trim();
+    const brand = String(body.brandName || 'منظومة الشمساوية').trim().slice(0, 80);
+
+    if (!phone) {
+      return res.status(400).json({ ok: false, error: 'رقم الواتساب غير صالح. اكتبه بصيغة 010xxxxxxxx أو الصيغة الدولية.' });
+    }
+    if (!apiKey || apiKey.length < 4) {
+      return res.status(400).json({ ok: false, error: 'كود التفعيل (API Key) غير صالح.' });
+    }
+
+    const testText = [
+      `✅ *تم تفعيل إشعارات الطلبات المجانية بنجاح!*`,
+      `الحساب: ${brand}`,
+      `من الآن سيصلك أي طلب جديد تلقائياً على هذا الواتساب فور تأكيده من العملاء.`,
+      `— منظومة الشمساوية ☀️`,
+    ].join('\n');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8500);
+    try {
+      const endpoint = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
+        `+${phone}`
+      )}&text=${encodeURIComponent(testText)}&apikey=${encodeURIComponent(apiKey)}`;
+      const r = await fetch(endpoint, { method: 'GET', signal: controller.signal });
+      const bodyText = await r.text().catch(() => '');
+      const lower = bodyText.toLowerCase();
+      if (r.ok && (lower.includes('message queued') || lower.includes('message sent') || !lower.includes('error'))) {
+        if (lower.includes('apikey is invalid') || lower.includes('invalid apikey')) {
+          return res.status(400).json({ ok: false, error: 'كود التفعيل (API Key) غير صحيح أو لا يطابق هذا الرقم.' });
+        }
+        if (lower.includes('not activated') || lower.includes('please send')) {
+          return res.status(400).json({ ok: false, error: 'الرقم غير مُفعّل بعد لدى CallMeBot. أرسل رسالة التفعيل من نفس الرقم أولاً.' });
+        }
+        return res.json({ ok: true, phone });
+      }
+      return res.status(400).json({ ok: false, error: 'تعذر الإرسال عبر CallMeBot حالياً. تأكد من الرقم وكود التفعيل.' });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'تعذر الاتصال بخادم الإرسال' });
+  }
+});
+
+app.post('/api/supplier/orders/notify', async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const supplierId = String(body.supplierId || '').trim();
+    if (!supplierId) return res.status(400).json({ ok: false, error: 'معرف المورد مطلوب' });
+
+    const formatWa = (raw: string): string => {
+      const d = String(raw || '').replace(/\D+/g, '');
+      if (!d) return '';
+      if (d.startsWith('00')) return d.slice(2);
+      if (d.startsWith('20') && d.length >= 11) return d;
+      if (d.startsWith('01') && d.length === 11) return `2${d}`;
+      if (d.length === 10 && d.startsWith('1')) return `20${d}`;
+      return d.length >= 10 ? d : '';
+    };
+
+    let supPhone = '';
+    let supKey = '';
+    let supBrand = '';
+    try {
+      const { data: supRow } = await supabaseAdminClient
+        .from('platform_suppliers')
+        .select('brand_name, phone, store_config')
+        .eq('id', supplierId)
+        .maybeSingle();
+      if (supRow) {
+        supBrand = String((supRow as any).brand_name || '').trim();
+        const sc = (supRow as any).store_config || {};
+        supPhone = String(sc?.whatsappNumber || (supRow as any).phone || '').trim();
+        supKey = String(sc?.whatsappAlertApiKey || '').trim();
+      }
+    } catch {}
+
+    const orderNumber = String(body.orderNumber || `SUP-${Date.now().toString().slice(-5)}`).trim();
+    const cleanPhone = formatWa(supPhone);
+    const msgText = [
+      `📦 *طلب توريد خامات جديد من منظومة الشمساوية*`,
+      `رقم الطلب: #${orderNumber}`,
+      supBrand ? `المورد: ${supBrand}` : '',
+      `الورشة: ${String(body.buyerBrand || 'ورشة بالشمساوية')} (${String(body.buyerName || 'فنان')})`,
+      body.buyerPhone ? `هاتف المشتري: ${String(body.buyerPhone)}` : '',
+      `الأصناف:\n${String(body.itemsSummary || '• خامات ومستلزمات').slice(0, 800)}`,
+      `الإجمالي: ${Math.round(Number(body.totalAmount ?? 0)).toLocaleString('en-US')} ${String(body.currencySymbol || 'ج.م')}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    let whatsappAutoSent = false;
+    if (cleanPhone && supKey) {
+      const r = await fetch(
+        `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(`+${cleanPhone}`)}&text=${encodeURIComponent(msgText)}&apikey=${encodeURIComponent(supKey)}`
+      ).catch(() => null);
+      if (r && r.ok) whatsappAutoSent = true;
+    }
+
+    res.json({
+      ok: true,
+      whatsappAutoSent,
+      supplierWhatsappUrl: cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msgText)}` : '',
+    });
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: err?.message || 'تعذر إرسال التنبيه' });
   }
 });
 

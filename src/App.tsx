@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
+import { lazyWithRetry as lazy } from './lib/lazyWithRetry';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   UserProfile,
@@ -415,11 +416,49 @@ const PermissionsOnboardingModal = lazy(() =>
   }))
 );
 
+const SlowLoadRecoveryControls: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+  const [showEscape, setShowEscape] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShowEscape(true), 7000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  if (!showEscape) return null;
+
+  return (
+    <div className={`flex flex-col items-center gap-2.5 text-center animate-fade-in ${compact ? 'mt-2' : 'mt-4'}`}>
+      <p className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] max-w-xs">
+        يبدو أن الاتصال بطيء أو يحتاج لتحديث سريع لفتح الشاشة.
+      </p>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+        >
+          تحديث وإعادة المحاولة
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            window.location.href = '/';
+          }}
+          className="px-4 py-2 rounded-xl bg-[#E2DDD2] dark:bg-[#1E293B] hover:bg-[#D4CCBC] dark:hover:bg-[#334155] text-[#0C1427] dark:text-[#F7F3EA] text-xs font-bold transition-colors cursor-pointer"
+        >
+          العودة للرئيسية
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const AppScreenFallback: React.FC = () => (
-  <div className="min-h-screen flex items-center justify-center bg-[#F2ECE1] dark:bg-[#060B18] text-[#0C1427] dark:text-[#F7F3EA] font-sans" dir="rtl">
+  <div className="min-h-screen flex items-center justify-center bg-[#F2ECE1] dark:bg-[#060B18] text-[#0C1427] dark:text-[#F7F3EA] font-sans px-4" dir="rtl">
     <div className="flex flex-col items-center gap-3">
       <div className="w-10 h-10 border-4 border-[#EA580C] border-t-transparent rounded-full animate-spin" />
       <p className="text-sm font-bold text-[#334155] dark:text-[#CBD5E1]">جاري التحميل...</p>
+      <SlowLoadRecoveryControls />
     </div>
   </div>
 );
@@ -428,6 +467,7 @@ const ViewFallback: React.FC = () => (
   <div className="min-h-[60vh] flex flex-col items-center justify-center p-6 space-y-3" dir="rtl">
     <div className="w-10 h-10 border-4 border-[#D4CCBC] dark:border-[#22355E] border-t-[#EA580C] rounded-full animate-spin" />
     <p className="text-xs font-bold text-[#475569] dark:text-[#CBD5E1]">جاري فتح الشاشة...</p>
+    <SlowLoadRecoveryControls compact />
   </div>
 );
 
@@ -1128,6 +1168,8 @@ export const App: React.FC = () => {
     let productSyncTimer: ReturnType<typeof setTimeout> | null = null;
     let cleanupProducts: () => void = () => {};
 
+    let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
+
     if (
       tid &&
       tid !== 'workshop_demo' &&
@@ -1139,16 +1181,38 @@ export const App: React.FC = () => {
           asSuperAdmin: isUserAdmin(profile) && !switchedWorkshopContext,
           userEmail: profile.email,
         }).catch(() => {});
-      }, 4500);
+      }, 9000);
 
       productSyncTimer = setTimeout(() => {
         cleanupProducts = startProductSync(tid);
-      }, 3500);
+      }, 6000);
     }
+
+    // تسخين صامت لأكثر صفحتين استخداماً وقت خمول المتصفح لفتح فوري عند التنقل
+    prefetchTimer = setTimeout(() => {
+      const runPrefetch = () => {
+        if (isUserAdmin(profile) && !switchedWorkshopContext) {
+          import('./components/admin/AdminDashboard').catch(() => {});
+        } else if (profile.accountRole === 'supplier') {
+          import('./components/supplier/SupplierCatalogView').catch(() => {});
+        } else {
+          import('./components/catalog/WorkshopCatalog').catch(() => {});
+          import('./components/store/LiveStorefrontStudioPage').catch(() => {});
+        }
+      };
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+      if (typeof ric === 'function') {
+        ric(runPrefetch, { timeout: 2500 });
+      } else {
+        runPrefetch();
+      }
+    }, 3000);
+
     const cleanupQuiet = startQuietBackgroundSync(profile);
     return () => {
       if (hydrateTimer) clearTimeout(hydrateTimer);
       if (productSyncTimer) clearTimeout(productSyncTimer);
+      if (prefetchTimer) clearTimeout(prefetchTimer);
       cleanupQuiet();
       cleanupProducts();
     };

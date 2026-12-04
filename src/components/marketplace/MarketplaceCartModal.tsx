@@ -70,6 +70,8 @@ interface MarketplaceCartModalProps {
   onOpenCustomerAuth: () => void;
   onOrderSuccess: (order: InvoiceRecord) => void;
   checkoutSource?: 'direct_store' | 'marketplace';
+  workshopWhatsappPhone?: string;
+  workshopBrandName?: string;
 }
 
 export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
@@ -79,6 +81,8 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
   onOpenCustomerAuth,
   onOrderSuccess,
   checkoutSource = 'marketplace',
+  workshopWhatsappPhone = '',
+  workshopBrandName = '',
 }) => {
   const [cartItems, setCartItems] = useState<MarketplaceCartItem[]>(() => {
     try {
@@ -171,6 +175,7 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setSubmittedOrder(null);
+      setWorkshopOrderWa(null);
       setFormError('');
       setCouponError('');
       setCustomerCurrency(getStoredCustomerDisplayCurrency());
@@ -656,6 +661,47 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
       };
 
       saveCentralMarketplaceOrder(newOrder);
+
+      // Build instant 1-click WhatsApp order link immediately (no waiting on cloud response)
+      const rawWsDigits = String(workshopWhatsappPhone || '').replace(/\D+/g, '');
+      const cleanWsIntl = rawWsDigits.startsWith('00')
+        ? rawWsDigits.slice(2)
+        : rawWsDigits.startsWith('20') && rawWsDigits.length >= 11
+        ? rawWsDigits
+        : rawWsDigits.startsWith('01') && rawWsDigits.length === 11
+        ? `2${rawWsDigits}`
+        : rawWsDigits.length === 10 && rawWsDigits.startsWith('1')
+        ? `20${rawWsDigits}`
+        : rawWsDigits.length >= 10
+        ? rawWsDigits
+        : '';
+
+      if (cleanWsIntl && !isOrderClientHidden) {
+        const itemsText = (newOrder.items || [])
+          .slice(0, 6)
+          .map((it) => `• ${it.productName} ×${it.quantity} (${it.totalPrice} ج.م)`)
+          .join('\n');
+        const instantMsg = [
+          `🛍️ *طلب جديد من متجر ${workshopBrandName || 'منظومة الشمساوية'}*`,
+          `رقم الطلب: #${orderNum}`,
+          `العميل: ${clientName}`,
+          `الهاتف: ${clientPhone}`,
+          `المحافظة: ${governorate}`,
+          `العنوان: ${clientAddress}`,
+          `القطع:\n${itemsText}`,
+          `الإجمالي: ${Math.round(finalTotal).toLocaleString('en-US')} ج.م`,
+          advancePaymentAmount > 0 ? `دفعة الجدية: ${Math.round(advancePaymentAmount).toLocaleString('en-US')} ج.م` : '',
+          `المتبقي عند الاستلام: ${Math.round(remainingAtDelivery).toLocaleString('en-US')} ج.م`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+        setWorkshopOrderWa({
+          url: `https://wa.me/${cleanWsIntl}?text=${encodeURIComponent(instantMsg)}`,
+          brandName: workshopBrandName || '',
+          autoSent: false,
+        });
+      }
+
       if (customerUser && appliedShoppingPointsUsed > 0) {
         const acctKey = customerUser.phone || customerUser.email || customerUser.id || 'customer';
         mutateAccountWalletLocal({
@@ -808,16 +854,22 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
             <div className="p-3.5 rounded-2xl bg-[#E9E2D4] dark:bg-amber-500/10 border border-[#D4CCBC] dark:border-amber-500/30 text-xs text-[#0C1427] dark:text-[#CBD5E1] space-y-2.5">
               {workshopOrderWa?.url && !submittedOrder.isClientDataHiddenFromArtisan && (
                 <div className="pb-2.5 border-b border-[#D4CCBC] dark:border-amber-500/20 space-y-2">
-                  <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-                    تم إرسال إشعار فوري لهاتف صاحب الورشة{workshopOrderWa.brandName ? ` (${workshopOrderWa.brandName})` : ''} — ويمكنك أيضاً إرسال تفاصيل طلبك مباشرة على واتساب الورشة بضغطة واحدة:
-                  </p>
+                  {workshopOrderWa.autoSent ? (
+                    <p className="text-[11px] font-black text-emerald-800 dark:text-emerald-300">
+                      ✓ تم إرسال إشعار الأوردر تلقائياً إلى واتساب {workshopOrderWa.brandName || 'صاحب المتجر'} — ويمكنك أيضاً التواصل مباشرة بضغطة واحدة:
+                    </p>
+                  ) : (
+                    <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                      تم إرسال إشعار فوري لصاحب المتجر{workshopOrderWa.brandName ? ` (${workshopOrderWa.brandName})` : ''} — اضغط الزر التالي لإرسال تفاصيل طلبك مباشرة على واتساب المتجر:
+                    </p>
+                  )}
                   <a
                     href={workshopOrderWa.url}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md transition w-full sm:w-auto"
                   >
-                    <span>إرسال تفاصيل الأوردر فوراً لواتساب الورشة 📲</span>
+                    <span>إرسال تفاصيل الأوردر فوراً لواتساب المتجر 📲</span>
                   </a>
                 </div>
               )}
@@ -826,17 +878,23 @@ export const MarketplaceCartModal: React.FC<MarketplaceCartModalProps> = ({
                 <span>واتساب خدمة العملاء والمتابعة: {OFFICIAL_SUPPORT_PHONE}</span>
               </div>
               <p className="text-[11px] text-[#334155] dark:text-[#CBD5E1]">
-                إذا قمت بالتحويل، يمكنك إرسال صورة الإيصال عبر الواتساب لتأكيد بدء التنفيذ الفوري.
+                يمكنك إرسال تفاصيل الطلب أو صورة إيصال التحويل عبر الواتساب لتأكيد بدء التنفيذ الفوري.
               </p>
               <a
                 href={`https://wa.me/20${OFFICIAL_SUPPORT_PHONE}?text=${encodeURIComponent(
-                  `السلام عليكم.. قمت بعمل طلبية رقم #${submittedOrder.invoiceNumber} في سوق الشمساوية بقيمة ${submittedOrder.finalTotal} ج.م، وأرغب في تأكيد دفعة الجدية والمتابعة.`
+                  [
+                    `السلام عليكم.. تم تسجيل طلبية رقم #${submittedOrder.invoiceNumber} في منظومة الشمساوية`,
+                    `العميل: ${submittedOrder.customerName} (${submittedOrder.customerPhone})`,
+                    `المحافظة: ${submittedOrder.governorate || 'القاهرة'}`,
+                    `الإجمالي: ${submittedOrder.finalTotal} ج.م (دفعة الجدية: ${submittedOrder.advancePaymentAmount} ج.م)`,
+                    `أرغب في تأكيد الطلب والمتابعة.`,
+                  ].join('\n')
                 )}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0C1427] hover:bg-[#1A2B54] text-white font-black text-xs shadow-md transition"
               >
-                <span>مراسلة خدمة العملاء عبر واتساب 📲</span>
+                <span>إرسال تفاصيل الطلب لواتساب خدمة العملاء 📲</span>
               </a>
             </div>
 

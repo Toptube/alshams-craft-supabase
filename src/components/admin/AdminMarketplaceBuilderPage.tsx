@@ -38,6 +38,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
+import { WhatsAppFreeAlertConfigCard } from '../common/WhatsAppFreeAlertConfigCard';
 import {
   MarketplaceBuilderConfig,
   DEFAULT_MARKET_BUILDER_CONFIG,
@@ -2136,6 +2137,21 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   />
                 </div>
               </div>
+
+              <WhatsAppFreeAlertConfigCard
+                phone={builder.whatsappSupport.phone}
+                apiKey={builder.whatsappSupport.callmebotApiKey || ''}
+                onChangeApiKey={(nextKey) =>
+                  setBuilder((prev) => ({
+                    ...prev,
+                    whatsappSupport: { ...prev.whatsappSupport, callmebotApiKey: nextKey },
+                  }))
+                }
+                brandName="إدارة منظومة الشمساوية"
+                title="إشعارات طلبات المنظومة التلقائية لواتساب الإدارة (مجاناً 100%)"
+                subtitle="فعّل الكود المجاني مرة واحدة ليصلك إشعار واتساب تلقائي فوري بكل طلب جديد يتم تسجيله على السوق أو المتاجر."
+                compact
+              />
             </div>
           </div>
         </div>

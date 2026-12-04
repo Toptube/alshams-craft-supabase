@@ -13,6 +13,7 @@ import { MarketCouponConfig, MarketCouponType } from '../../types/marketplaceBui
 import { fetchSupplierCatalog, updateSupplierStoreConfig } from '../../db/supplierService';
 import { fetchMemberPersonalProfile } from '../../db/memberProfileService';
 import { QRCodeCanvas } from 'qrcode.react';
+import { WhatsAppFreeAlertConfigCard } from '../common/WhatsAppFreeAlertConfigCard';
 import {
   X,
   ArrowRight,
@@ -149,6 +150,9 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
   const [whatsappNumber, setWhatsappNumber] = useState(
     initialCfg.whatsappNumber || profile.phoneNumber || ''
   );
+  const [whatsappAlertApiKey, setWhatsappAlertApiKey] = useState(
+    initialCfg.whatsappAlertApiKey || ''
+  );
   const [instagramUrl, setInstagramUrl] = useState(initialCfg.instagramUrl || '');
   const [facebookUrl, setFacebookUrl] = useState(initialCfg.facebookUrl || '');
   const [shippingNote, setShippingNote] = useState(initialCfg.shippingNote || '');
@@ -219,6 +223,7 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     setLayoutCols(cfg.layoutCols || 2);
     setCoverImageUrl(cfg.coverImageUrl || '');
     setWhatsappNumber(cfg.whatsappNumber || profile.phoneNumber || '');
+    setWhatsappAlertApiKey(cfg.whatsappAlertApiKey || '');
     setInstagramUrl(cfg.instagramUrl || '');
     setFacebookUrl(cfg.facebookUrl || '');
     setShippingNote(cfg.shippingNote || '');
@@ -311,6 +316,7 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     layoutCols,
     coverImageUrl,
     whatsappNumber: whatsappNumber.trim(),
+    whatsappAlertApiKey: whatsappAlertApiKey.trim(),
     instagramUrl: instagramUrl.trim(),
     facebookUrl: facebookUrl.trim(),
     shippingNote: shippingNote.trim(),
@@ -868,6 +874,16 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
                   />
                 </div>
               </div>
+
+              <WhatsAppFreeAlertConfigCard
+                phone={whatsappNumber || phone}
+                apiKey={whatsappAlertApiKey}
+                onChangeApiKey={setWhatsappAlertApiKey}
+                brandName={brandName || profile.brandName}
+                title="إشعارات طلبات التوريد التلقائية على واتساب (مجاناً 100%)"
+                subtitle="استقبل رسالة واتساب فورية فور إرسال أي فنان أو ورشة لطلب توريد خامات جديد."
+                compact
+              />
 
               <label className="flex items-center gap-2 font-bold cursor-pointer">
                 <input

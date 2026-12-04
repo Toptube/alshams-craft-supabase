@@ -1,9 +1,8 @@
 /**
- * Runtime Origin & Cloudflare / External Hosting Configuration
+ * Runtime Origin & Cloudflare / External Hosting Configuration + Anti-Hang API Timeout Guard
  *
- * - Default (AI Studio & Same-Origin Reverse Proxy):
- *   VITE_API_BASE_URL is empty -> all /api/* calls go to same origin.
- *   VITE_PUBLIC_APP_URL is empty -> shareable links use window.location.origin.
+ * - Default (AI Studio & Same-Origin Cloudflare Workers):
+ *   VITE_API_BASE_URL is empty -> all /api/* calls go to same origin with a safe timeout guard.
  *
  * - External Split Hosting (e.g., Cloudflare Pages frontend + Cloud Run/VPS Node API):
  *   Set VITE_API_BASE_URL=https://api.yourdomain.com
@@ -71,41 +70,104 @@ export function resolveWsUrl(wsPath: string): string {
   return normalizedPath;
 }
 
+function resolveApiTimeoutMs(pathname: string): number {
+  if (
+    pathname.startsWith('/api/ai/') ||
+    pathname.startsWith('/api/tts/') ||
+    pathname.startsWith('/api/admin/migrate-media')
+  ) {
+    return 65_000;
+  }
+  return 18_000;
+}
+
 let interceptorInstalled = false;
 
 /**
- * Installs a lightweight fetch interceptor ONLY when VITE_API_BASE_URL is configured.
- * Routes every relative `/api/*` request seamlessly to the configured external backend
- * while remaining a zero-overhead no-op in AI Studio and same-origin deployments.
+ * Installs a lightweight global fetch interceptor:
+ * 1) Rewrites relative `/api/*` requests to VITE_API_BASE_URL if configured.
+ * 2) Applies a safe AbortController timeout to every `/api/*` request that lacks its own signal,
+ *    so slow or stalled mobile connections never leave any page spinning indefinitely.
  */
 export function installRuntimeApiInterceptor(): void {
   if (interceptorInstalled || typeof window === 'undefined' || typeof window.fetch !== 'function') {
     return;
   }
-  const apiBase = getApiBaseUrl();
-  if (!apiBase) return;
 
   interceptorInstalled = true;
+  const apiBase = getApiBaseUrl();
   const nativeFetch = window.fetch.bind(window);
 
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const wrappedFetch: typeof window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    let targetInput: RequestInfo | URL = input;
+    let matchedApiPath = '';
+
     try {
       if (typeof input === 'string' && (input.startsWith('/api/') || input === '/api')) {
-        return nativeFetch(`${apiBase}${input}`, init);
-      }
-      if (input instanceof URL && input.origin === window.location.origin && input.pathname.startsWith('/api/')) {
-        return nativeFetch(`${apiBase}${input.pathname}${input.search}`, init);
-      }
-      if (typeof Request !== 'undefined' && input instanceof Request) {
+        matchedApiPath = input.split('?')[0];
+        if (apiBase) targetInput = `${apiBase}${input}`;
+      } else if (
+        input instanceof URL &&
+        input.origin === window.location.origin &&
+        input.pathname.startsWith('/api/')
+      ) {
+        matchedApiPath = input.pathname;
+        if (apiBase) targetInput = `${apiBase}${input.pathname}${input.search}`;
+      } else if (typeof Request !== 'undefined' && input instanceof Request) {
         const reqUrl = new URL(input.url);
         if (reqUrl.origin === window.location.origin && reqUrl.pathname.startsWith('/api/')) {
-          const rewritten = new Request(`${apiBase}${reqUrl.pathname}${reqUrl.search}`, input);
-          return nativeFetch(rewritten, init);
+          matchedApiPath = reqUrl.pathname;
+          if (apiBase) {
+            targetInput = new Request(`${apiBase}${reqUrl.pathname}${reqUrl.search}`, input);
+          }
         }
       }
     } catch {
-      // Fallback safely to nativeFetch
+      // Fallback safely to original input
     }
-    return nativeFetch(input, init);
+
+    // Apply anti-hang timeout guard on `/api/*` calls that do not already supply an AbortSignal
+    if (
+      matchedApiPath &&
+      !init?.signal &&
+      !(typeof Request !== 'undefined' && targetInput instanceof Request && targetInput.signal)
+    ) {
+      const controller = new AbortController();
+      const timeoutMs = resolveApiTimeoutMs(matchedApiPath);
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+      return nativeFetch(targetInput, {
+        ...init,
+        signal: controller.signal,
+      }).finally(() => {
+        window.clearTimeout(timer);
+      });
+    }
+
+    return nativeFetch(targetInput, init);
   };
+
+  try {
+    const desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+    if (desc && !desc.writable && !desc.set) {
+      if (desc.configurable) {
+        Object.defineProperty(window, 'fetch', {
+          value: wrappedFetch,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return;
+    }
+    window.fetch = wrappedFetch;
+  } catch {
+    try {
+      Object.defineProperty(window, 'fetch', {
+        value: wrappedFetch,
+        writable: true,
+        configurable: true,
+      });
+    } catch {
+      // Sandboxed host defines a non-configurable getter-only window.fetch; skip gracefully.
+    }
+  }
 }
