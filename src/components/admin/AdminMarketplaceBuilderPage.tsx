@@ -2145,57 +2145,29 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
               </div>
             </div>
 
-            {/* Extra 2: Marketplace Floating WhatsApp Support Button */}
+            {/* Extra 2: Footer Technical Support WhatsApp Phone & Admin Telegram Alerts */}
             <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-2">
                   <MessageCircle className="w-4 h-4 text-emerald-600" />
-                  <span>زر واتساب الدعم العائم بالسوق</span>
+                  <span>رقم واتساب الدعم الفني (بأسفل السوق) وإشعارات تيليجرام</span>
                 </h2>
-                <button
-                  type="button"
-                  onClick={() =>
+              </div>
+              <div className="text-xs">
+                <label className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8] block mb-1">
+                  رقم واتساب الدعم الفني (يظهر في زر «الدعم الفني» أسفل صفحة السوق)
+                </label>
+                <input
+                  type="text"
+                  value={builder.whatsappSupport.phone}
+                  onChange={(e) =>
                     setBuilder((prev) => ({
                       ...prev,
-                      whatsappSupport: { ...prev.whatsappSupport, enabled: !prev.whatsappSupport.enabled },
+                      whatsappSupport: { ...prev.whatsappSupport, enabled: false, phone: e.target.value },
                     }))
                   }
-                  className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                    builder.whatsappSupport.enabled ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                  }`}
-                >
-                  {builder.whatsappSupport.enabled ? 'ظاهر' : 'مخفي'}
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <label className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8] block mb-1">رقم الواتساب (دولي)</label>
-                  <input
-                    type="text"
-                    value={builder.whatsappSupport.phone}
-                    onChange={(e) =>
-                      setBuilder((prev) => ({
-                        ...prev,
-                        whatsappSupport: { ...prev.whatsappSupport, phone: e.target.value },
-                      }))
-                    }
-                    className="w-full h-9 px-2.5 rounded-lg bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8] block mb-1">نص الزر</label>
-                  <input
-                    type="text"
-                    value={builder.whatsappSupport.label}
-                    onChange={(e) =>
-                      setBuilder((prev) => ({
-                        ...prev,
-                        whatsappSupport: { ...prev.whatsappSupport, label: e.target.value },
-                      }))
-                    }
-                    className="w-full h-9 px-2.5 rounded-lg bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] font-bold"
-                  />
-                </div>
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] font-mono font-bold"
+                />
               </div>
 
               <WhatsAppFreeAlertConfigCard

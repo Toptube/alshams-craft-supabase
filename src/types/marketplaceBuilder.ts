@@ -518,7 +518,7 @@ export const DEFAULT_MARKET_BUILDER_CONFIG: MarketplaceBuilderConfig = {
   freeShippingThresholdEnabled: false,
   freeShippingThresholdAmount: 1500,
   whatsappSupport: {
-    enabled: true,
+    enabled: false,
     phone: '201000996059',
     label: 'تواصل معنا',
   },

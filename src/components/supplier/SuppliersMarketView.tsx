@@ -781,16 +781,6 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
               onChangeCurrency={(c) => setDisplayCurrency(saveStoredCustomerDisplayCurrency(c))}
               compact
             />
-            {marketCfg.b2bPolicy?.whatsappSupportEnabled && marketCfg.b2bPolicy?.whatsappSupportPhone && (
-              <a
-                href={`https://wa.me/${marketCfg.b2bPolicy.whatsappSupportPhone.replace(/\D/g, '')}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black hidden sm:flex items-center gap-1.5"
-              >
-                <span>{marketCfg.b2bPolicy.whatsappSupportLabel || t('contact_us')}</span>
-              </a>
-            )}
             {hasAuthSession && onNavigateToMyOrders && (
               <button
                 type="button"

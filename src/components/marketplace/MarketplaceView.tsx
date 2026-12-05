@@ -3116,20 +3116,6 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         onOpenRegister={() => setIsCustomerAuthOpen(true)}
         externalOpenSignal={shamousaOpenSignal}
       />
-
-      {/* Optional Floating WhatsApp Support Button (positioned above Shamousa button to avoid overlap) */}
-      {builderConfig.whatsappSupport?.enabled && (
-        <a
-          href={`https://wa.me/${(builderConfig.whatsappSupport.phone || '201000996059').replace(/\D/g, '')}`}
-          target="_blank"
-          rel="noreferrer"
-          title="تواصل معنا عبر واتساب"
-          className="fixed bottom-16 left-4 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-lg border border-emerald-400/40 transition cursor-pointer"
-        >
-          <MessageCircle className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">{builderConfig.whatsappSupport.label || 'تواصل معنا'}</span>
-        </a>
-      )}
     </div>
   );
 };
