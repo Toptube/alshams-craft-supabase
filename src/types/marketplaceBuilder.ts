@@ -529,7 +529,7 @@ export const DEFAULT_MARKET_BUILDER_CONFIG: MarketplaceBuilderConfig = {
   heroCtaText: 'تصفح المعروضات',
   heroDesktopBg: '/images/landing/landing_hero_artisan_studio_1795374648503.jpg',
   heroMobileBg: '/images/landing/landing_craft_gallery_1795374648333.jpg',
-  heroImageOpacity: 0.18,
+  heroImageOpacity: 0.9,
   heroOverlayColor: '',
   marketBgColor: '',
   heroAccentColor: '#EA580C',

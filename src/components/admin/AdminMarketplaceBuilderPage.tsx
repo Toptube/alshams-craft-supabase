@@ -36,6 +36,8 @@ import {
   Clock,
   Calendar,
   Sliders,
+  Monitor,
+  Smartphone,
 } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { WhatsAppFreeAlertConfigCard } from '../common/WhatsAppFreeAlertConfigCard';
@@ -309,16 +311,20 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
     return copy;
   };
 
+  const [heroPreviewDevice, setHeroPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
+
   const handleUploadHeroImage = async (target: 'desktop' | 'mobile', e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const maxDim = target === 'desktop' ? 1440 : 1200;
-      const compressed = await compressImageFileToDataUrl(file, maxDim, maxDim, 0.82);
+      const maxW = target === 'desktop' ? 1600 : 1080;
+      const maxH = target === 'desktop' ? 1080 : 1920;
+      const compressed = await compressImageFileToDataUrl(file, maxW, maxH, 0.84);
       setBuilder((prev) => ({
         ...prev,
         [target === 'desktop' ? 'heroDesktopBg' : 'heroMobileBg']: compressed,
       }));
+      setHeroPreviewDevice(target);
       onNotifySuccess(
         target === 'desktop'
           ? 'تم رفع ومعالجة خلفية الديسكتوب (16:9) بنجاح — اضغط "حفظ ونشر على السوق" لتطبيقها.'
@@ -1412,11 +1418,14 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                 <span>صور الخلفية (ديسكتوب 16:9 وموبايل 9:16) ونظام المصفوفة الرئيسي</span>
               </h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Desktop Image */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                {/* Desktop Image (16:9 Widescreen) */}
                 <div className="p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black">خلفية الكمبيوتر (16:9)</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black flex items-center gap-1.5">
+                      <Monitor className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24]" />
+                      <span>خلفية الكمبيوتر بالعرض (16:9)</span>
+                    </span>
                     <button
                       type="button"
                       onClick={() =>
@@ -1427,16 +1436,19 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                       افتراضي
                     </button>
                   </div>
-                  <div className="w-full aspect-video rounded-lg overflow-hidden bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E]">
+                  <div className="w-full aspect-video rounded-lg overflow-hidden bg-[#0C1427] border border-[#D4CCBC] dark:border-[#22355E]">
                     <img
                       src={builder.heroDesktopBg}
-                      alt="خلفية الديسكتوب"
+                      alt="خلفية الديسكتوب 16:9"
                       className="w-full h-full object-cover"
                     />
                   </div>
+                  <p className="text-[10px] text-[#475569] dark:text-[#94A3B8] font-bold">
+                    تظهر بملء شاشة الكمبيوتر والتابلت (العرض 16:9)
+                  </p>
                   <label className="w-full py-2 px-3 rounded-xl bg-[#0C1427] text-[#FBBF24] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#1E293B]">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>رفع صورة ديسكتوب</span>
+                    <span>رفع صورة ديسكتوب (16:9)</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -1446,10 +1458,13 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   </label>
                 </div>
 
-                {/* Mobile Image */}
+                {/* Mobile Image (9:16 Portrait Full-Screen) */}
                 <div className="p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black">خلفية الموبايل (9:16)</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black flex items-center gap-1.5">
+                      <Smartphone className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24]" />
+                      <span>خلفية الموبايل بالطول (9:16)</span>
+                    </span>
                     <button
                       type="button"
                       onClick={() =>
@@ -1460,16 +1475,19 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                       افتراضي
                     </button>
                   </div>
-                  <div className="w-full aspect-video rounded-lg overflow-hidden bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E]">
+                  <div className="w-[126px] aspect-[9/16] mx-auto rounded-2xl overflow-hidden bg-[#0C1427] border-2 border-[#0C1427] dark:border-[#FBBF24]/40 shadow-md">
                     <img
                       src={builder.heroMobileBg}
-                      alt="خلفية الموبايل"
+                      alt="خلفية الموبايل 9:16"
                       className="w-full h-full object-cover"
                     />
                   </div>
+                  <p className="text-[10px] text-[#475569] dark:text-[#94A3B8] font-bold text-center">
+                    تظهر بملء شاشة الموبايل كصفحة هبوط كاملة (9:16)
+                  </p>
                   <label className="w-full py-2 px-3 rounded-xl bg-[#0C1427] text-[#FBBF24] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#1E293B]">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>رفع صورة موبايل</span>
+                    <span>رفع صورة موبايل (9:16)</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -1485,13 +1503,22 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8]">وضوح صورة الخلفية</label>
                   <select
-                    value={String(builder.heroImageOpacity)}
+                    value={String(
+                      builder.heroImageOpacity <= 0.35
+                        ? 0.75
+                        : builder.heroImageOpacity <= 0.48
+                        ? 0.9
+                        : [0.55, 0.75, 0.9, 1].includes(builder.heroImageOpacity)
+                        ? builder.heroImageOpacity
+                        : 0.9
+                    )}
                     onChange={(e) => setBuilder((prev) => ({ ...prev, heroImageOpacity: parseFloat(e.target.value) }))}
                     className="w-full h-9 px-2.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
                   >
-                    <option value="0.18">هادئ (18% - متوازن)</option>
-                    <option value="0.3">متوسط (30%)</option>
-                    <option value="0.45">واضح (45%)</option>
+                    <option value="0.55">ناعم (55%)</option>
+                    <option value="0.75">متوازن (75%)</option>
+                    <option value="0.9">واضح جداً (90% - موصى به)</option>
+                    <option value="1">كامل الوضوح (100%)</option>
                   </select>
                 </div>
 
@@ -1537,11 +1564,34 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                 color: activeThemeMeta.inkColor,
               }}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-xs font-black">معاينة حية: {activeThemeMeta.nameAr}</span>
-                <span className="text-[10px] font-bold" style={{ color: activeThemeMeta.accentText }}>
-                  تحديث فوري
-                </span>
+                <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-black/10 dark:bg-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setHeroPreviewDevice('desktop')}
+                    className={`px-2 py-1 rounded-md text-[10px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
+                      heroPreviewDevice === 'desktop'
+                        ? 'bg-[#0C1427] text-[#FBBF24] shadow-xs'
+                        : 'opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <Monitor className="w-3 h-3" />
+                    <span>كمبيوتر 16:9</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHeroPreviewDevice('mobile')}
+                    className={`px-2 py-1 rounded-md text-[10px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
+                      heroPreviewDevice === 'mobile'
+                        ? 'bg-[#0C1427] text-[#FBBF24] shadow-xs'
+                        : 'opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <Smartphone className="w-3 h-3" />
+                    <span>موبايل 9:16</span>
+                  </button>
+                </div>
               </div>
 
               {builder.tickerBanner.enabled && builder.tickerBanner.position === 'above_hero' && (
@@ -1570,39 +1620,72 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
               )}
 
               {builder.heroEnabled && (
-                <div
-                  className={`relative ${activeThemeMeta.cardRadiusClass} overflow-hidden border min-h-[180px] flex items-center`}
-                  style={{ backgroundColor: activeThemeMeta.heroBg, borderColor: activeThemeMeta.heroBorder }}
-                >
-                  <img
-                    src={builder.heroDesktopBg}
-                    alt=""
-                    className={`absolute inset-0 w-full h-full object-cover ${
-                      builder.heroImageOpacity >= 0.45
-                        ? 'opacity-45'
-                        : builder.heroImageOpacity >= 0.3
-                        ? 'opacity-30'
-                        : 'opacity-20'
-                    }`}
-                  />
-                  <div className="relative z-10 p-4 space-y-2 max-w-sm">
-                    <p className="text-[10px] font-black" style={{ color: activeThemeMeta.accentText }}>
-                      {builder.heroEyebrow}
-                    </p>
-                    <h3 className="text-base font-black" style={{ color: activeThemeMeta.inkColor }}>
-                      {builder.heroTitle}
-                    </h3>
-                    <p className="text-[11px] line-clamp-2" style={{ color: activeThemeMeta.mutedColor }}>
-                      {builder.heroSubtitle}
-                    </p>
-                    <span
-                      className={`inline-block px-3 py-1.5 ${activeThemeMeta.buttonRadiusClass} text-[10px] font-black`}
-                      style={{ backgroundColor: activeThemeMeta.accentBg, color: activeThemeMeta.accentInk }}
-                    >
-                      {builder.heroCtaText}
-                    </span>
+                heroPreviewDevice === 'mobile' ? (
+                  <div className="w-[215px] aspect-[9/16] mx-auto rounded-[28px] border-[4px] border-[#0C1427] dark:border-slate-700 overflow-hidden relative flex flex-col justify-end shadow-xl bg-[#0C1427]">
+                    <img
+                      src={builder.heroMobileBg}
+                      alt="معاينة موبايل 9:16"
+                      style={{
+                        opacity:
+                          builder.heroImageOpacity <= 0.2
+                            ? 0.82
+                            : builder.heroImageOpacity <= 0.48
+                            ? 0.9
+                            : builder.heroImageOpacity,
+                      }}
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/15" />
+                    <div className="relative z-10 p-3.5 pb-5 space-y-1.5 text-right text-white">
+                      <p className="text-[9px] font-black text-[#FDE68A]">{builder.heroEyebrow}</p>
+                      <h3 className="text-sm font-black leading-snug">{builder.heroTitle}</h3>
+                      <p className="text-[10px] text-white/85 line-clamp-2">{builder.heroSubtitle}</p>
+                      <span
+                        className={`inline-block mt-1 px-3 py-1.5 ${activeThemeMeta.buttonRadiusClass} text-[10px] font-black`}
+                        style={{ backgroundColor: activeThemeMeta.accentBg, color: activeThemeMeta.accentInk }}
+                      >
+                        {builder.heroCtaText}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div
+                    className={`relative w-full aspect-video ${activeThemeMeta.cardRadiusClass} overflow-hidden border flex items-center bg-[#0C1427]`}
+                    style={{ borderColor: activeThemeMeta.heroBorder }}
+                  >
+                    <img
+                      src={builder.heroDesktopBg}
+                      alt="معاينة كمبيوتر 16:9"
+                      style={{
+                        opacity:
+                          builder.heroImageOpacity <= 0.2
+                            ? 0.82
+                            : builder.heroImageOpacity <= 0.48
+                            ? 0.9
+                            : builder.heroImageOpacity,
+                      }}
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-l from-black/80 via-black/40 to-black/10" />
+                    <div className="relative z-10 p-4 space-y-2 max-w-sm text-white">
+                      <p className="text-[10px] font-black text-[#FDE68A]">
+                        {builder.heroEyebrow}
+                      </p>
+                      <h3 className="text-base font-black leading-snug">
+                        {builder.heroTitle}
+                      </h3>
+                      <p className="text-[11px] line-clamp-2 text-white/85">
+                        {builder.heroSubtitle}
+                      </p>
+                      <span
+                        className={`inline-block px-3 py-1.5 ${activeThemeMeta.buttonRadiusClass} text-[10px] font-black`}
+                        style={{ backgroundColor: activeThemeMeta.accentBg, color: activeThemeMeta.accentInk }}
+                      >
+                        {builder.heroCtaText}
+                      </span>
+                    </div>
+                  </div>
+                )
               )}
 
               {builder.tickerBanner.enabled && builder.tickerBanner.position === 'below_hero' && (
