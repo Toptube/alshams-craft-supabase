@@ -1443,8 +1443,6 @@ export const AdminAboutCmsEditor: React.FC<AdminAboutCmsEditorProps> = ({
 
           <a
             href={aboutUrl}
-            target="_blank"
-            rel="noreferrer"
             className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black inline-flex items-center gap-1.5 whitespace-nowrap"
           >
             <ExternalLink className="w-3.5 h-3.5" />

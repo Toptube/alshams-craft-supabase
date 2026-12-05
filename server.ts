@@ -6942,6 +6942,7 @@ app.get('/api/media/marketplace-product/:id', async (req: Request, res: Response
 // 1. Get Marketplace Products for Public Shoppers (Strictly APPROVED & from ACTIVE workshops via Safe Public Views)
 app.get('/api/marketplace/products', async (_req: Request, res: Response) => {
   try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const client = supabaseAdminClient;
     const persistent = loadPersistentMarketplaceProducts();
     const productsMap = new Map<string, any>();
@@ -6956,8 +6957,9 @@ app.get('/api/marketplace/products', async (_req: Request, res: Response) => {
 
     try {
       const { data: wsRows } = await client
-        .from('public_workshops_directory')
-        .select('id, workshop_id, brand_name, artist_name, logo_url, store_slug, rating_stars, medal, status, hide_from_market');
+        .from('workshops')
+        .select('id, brand_name, artist_name, phone_number, phone, logo_url, logo_data, store_slug, rating_stars, medal, status, hide_from_market, is_frozen')
+        .limit(400);
       if (Array.isArray(wsRows)) {
         wsRows.forEach((w: any) => {
           const wid = w.id || w.workshop_id;
@@ -6973,10 +6975,23 @@ app.get('/api/marketplace/products', async (_req: Request, res: Response) => {
     });
 
     try {
-      const { data, error } = await client
-        .from('public_marketplace_products')
+      let { data, error } = await client
+        .from('marketplace_products')
         .select('*')
-        .order('created_at', { ascending: false });
+        .eq('status', 'approved')
+        .order('updated_at', { ascending: false })
+        .limit(300);
+
+      if (error || !Array.isArray(data) || data.length === 0) {
+        const fb = await client
+          .from('public_marketplace_products')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (!fb.error && Array.isArray(fb.data)) {
+          data = fb.data;
+          error = null;
+        }
+      }
 
       if (!error && Array.isArray(data)) {
         data.forEach((p: any) => {
@@ -7041,33 +7056,34 @@ app.post('/api/marketplace/publish', requireAuth, async (req: AuthenticatedReque
       return res.status(400).json({ error: 'تعذر تحديد معرف الورشة المصرح به' });
     }
 
-    // Check remote DB status too so already-approved products owned by this workshop preserve 'approved'
+    // Check remote DB status via admin client so already-approved products owned by this workshop stay LIVE on price/detail edits
     let remoteExisting: any = null;
     try {
-      const { data } = await dbClient
+      const { data } = await supabaseAdminClient
         .from('marketplace_products')
         .select('id, workshop_id, status, created_at')
         .eq('id', product.id)
         .maybeSingle();
       if (data) {
-        if (!superAdmin && data.workshop_id && String(data.workshop_id) !== wid) {
+        if (!superAdmin && data.workshop_id && String(data.workshop_id) !== wid && String(data.workshop_id) !== String(req.user?.id || '')) {
           return res.status(403).json({ error: 'غير مصرح بتعديل منتج يتبع ورشة أخرى' });
         }
         remoteExisting = data;
       }
     } catch {}
 
+    const finalWid = remoteExisting?.workshop_id ? String(remoteExisting.workshop_id) : wid;
     const alreadyApprovedRemotely =
-      (existingIndex >= 0 && persistent[existingIndex].workshop_id === wid && persistent[existingIndex].status === 'approved') ||
+      (existingIndex >= 0 && persistent[existingIndex].workshop_id === finalWid && persistent[existingIndex].status === 'approved') ||
       remoteExisting?.status === 'approved';
 
     const forceReReview = Boolean(product.reSubmitForApproval || product.re_submit_for_approval);
     const initialStatus = superAdmin
       ? (product.status || (alreadyApprovedRemotely ? 'approved' : 'pending_approval'))
-      : forceReReview
-      ? 'pending_approval'
       : alreadyApprovedRemotely && product.status !== 'rejected'
       ? 'approved'
+      : forceReReview
+      ? 'pending_approval'
       : 'pending_approval';
 
     const nowIso = new Date().toISOString();
@@ -7075,7 +7091,7 @@ app.post('/api/marketplace/publish', requireAuth, async (req: AuthenticatedReque
     // Only include real Supabase marketplace_products columns (never expose cost_price in public marketplace table)
     const supaRow: any = {
       id: product.id,
-      workshop_id: wid,
+      workshop_id: finalWid,
       brand_name: product.brand_name || product.brandName || 'ورشة الشمساوية',
       artist_name: product.artist_name || product.artistName || 'فنان الشمساوية',
       phone_number: product.phone_number || product.phoneNumber || '',
@@ -7110,21 +7126,35 @@ app.post('/api/marketplace/publish', requireAuth, async (req: AuthenticatedReque
     let cloudSynced = false;
     let cloudError: string | undefined;
     try {
-      const { error } = await dbClient.from('marketplace_products').upsert(supaRow, { onConflict: 'id' });
+      const { error } = await supabaseAdminClient.from('marketplace_products').upsert(supaRow, { onConflict: 'id' });
       if (!error) {
         cloudSynced = true;
       } else {
         cloudError = error.message;
-        if (dbClient !== supabaseAdminClient) {
-          const fallbackRes = await supabaseAdminClient.from('marketplace_products').upsert(supaRow, { onConflict: 'id' });
-          if (!fallbackRes.error) {
-            cloudSynced = true;
-            cloudError = undefined;
-          }
+        const fallbackRes = await dbClient.from('marketplace_products').upsert(supaRow, { onConflict: 'id' });
+        if (!fallbackRes.error) {
+          cloudSynced = true;
+          cloudError = undefined;
         }
       }
     } catch (e: any) {
       cloudError = e?.message;
+    }
+
+    if (cloudSynced) {
+      try {
+        await supabaseAdminClient
+          .from('products')
+          .update({
+            product_name: supaRow.product_name,
+            retail_price: supaRow.retail_price,
+            store_price: supaRow.store_price,
+            wholesale_price: supaRow.wholesale_price,
+            image_url: supaRow.image_url,
+            updated_at: nowIso,
+          })
+          .eq('id', supaRow.id);
+      } catch {}
     }
 
     // Create Super Admin notification alert when a product is submitted for review
@@ -7140,21 +7170,19 @@ app.post('/api/marketplace/publish', requireAuth, async (req: AuthenticatedReque
           sender_id: null,
           sender_name: supaRow.brand_name,
           recipient_type: 'super_admin_alert',
-          recipient_workshop_id: isValidUuid(wid) ? wid : null,
+          recipient_workshop_id: isValidUuid(finalWid) ? finalWid : null,
           recipient_workshop_name: supaRow.brand_name,
           title: alertTitle,
           content: alertContent,
           created_at: nowIso,
         };
         localAnnouncements.unshift(alertRow);
-        dbClient.from('admin_announcements').insert(alertRow).then(() => {}, () => {
-          supabaseAdminClient.from('admin_announcements').insert(alertRow).then(() => {}, () => {});
-        });
+        supabaseAdminClient.from('admin_announcements').insert(alertRow).then(() => {}, () => {});
       }
     }
 
-    res.json({
-      success: true,
+    res.status(cloudSynced ? 200 : 502).json({
+      success: cloudSynced,
       cloudSynced,
       cloudError,
       product: supaRow,
@@ -7428,10 +7456,7 @@ app.post('/api/admin/marketplace/review', requireAuth, async (req: Authenticated
 // Platform Config & Central Marketplace Orders Sync Endpoints
 // -------------------------------------------------------------
 app.get('/api/platform-settings', async (_req: Request, res: Response) => {
-  res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
-  if (platformSettingsCache && Date.now() - platformSettingsCache.ts < PLATFORM_SETTINGS_TTL_MS) {
-    return res.json({ success: true, settings: platformSettingsCache.data });
-  }
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
 
   const localCfg = loadPersistentPlatformSettings();
   let psCfg: any = null;
@@ -7470,13 +7495,13 @@ app.get('/api/platform-settings', async (_req: Request, res: Response) => {
   const freshest = candidates[0] || localCfg;
   const merged = {
     ...localCfg,
-    ...(psCfg || {}),
     ...(wsCfg || {}),
+    ...(psCfg || {}),
     ...freshest,
     governorateRates: {
       ...localCfg.governorateRates,
-      ...(psCfg?.governorateRates || {}),
       ...(wsCfg?.governorateRates || {}),
+      ...(psCfg?.governorateRates || {}),
       ...(freshest?.governorateRates || {}),
     },
     marketBuilder: freshest?.marketBuilder || psCfg?.marketBuilder || wsCfg?.marketBuilder || localCfg.marketBuilder || null,
@@ -7495,7 +7520,17 @@ app.put('/api/platform-settings', requireAuth, async (req: AuthenticatedRequest,
     return res.status(403).json({ error: 'صلاحيات غير كافية' });
   }
   const body = req.body || {};
-  const existing = loadPersistentPlatformSettings();
+  let existing = loadPersistentPlatformSettings();
+  try {
+    const { data: liveRow } = await supabaseAdminClient
+      .from('platform_settings')
+      .select('value')
+      .eq('key', 'global_platform_config')
+      .maybeSingle();
+    if (liveRow?.value && typeof liveRow.value === 'object') {
+      existing = { ...existing, ...liveRow.value };
+    }
+  } catch {}
   const nextSettings = {
     ...existing,
     ...body,
@@ -7526,9 +7561,9 @@ app.put('/api/platform-settings', requireAuth, async (req: AuthenticatedRequest,
     updatedAt: new Date().toISOString(),
   };
   savePersistentPlatformSettings(nextSettings);
-  platformSettingsCache = { data: nextSettings, ts: Date.now() };
+  platformSettingsCache = null;
 
-  const client = getDbClient(req);
+  const client = supabaseAdminClient;
   let cloudSynced = false;
   let cloudError: string | undefined;
 
@@ -7755,16 +7790,27 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
     let platformAdminPhone = formatWaPhone(String(process.env.ADMIN_WHATSAPP_PHONE || ''));
     let platformAdminKey = String(process.env.CALLMEBOT_ADMIN_APIKEY || '').trim();
     try {
-      const { data: settingsRow } = await supabaseAdminClient
-        .from('platform_settings')
-        .select('value')
-        .eq('key', 'global_platform_config')
-        .maybeSingle();
+      const [{ data: settingsRow }, { data: adminSecretRow }] = await Promise.all([
+        supabaseAdminClient
+          .from('platform_settings')
+          .select('value')
+          .eq('key', 'global_platform_config')
+          .maybeSingle(),
+        supabaseAdminClient
+          .from('platform_settings')
+          .select('value')
+          .eq('key', 'secret_admin_alerts')
+          .maybeSingle(),
+      ]);
       const wsSupport = (settingsRow as any)?.value?.marketBuilder?.whatsappSupport;
+      const adminSec = (adminSecretRow as any)?.value || {};
       if (wsSupport?.telegramBotToken) platformDefaultTgToken = String(wsSupport.telegramBotToken).trim();
       if (wsSupport?.telegramChatId) platformAdminTgChatId = String(wsSupport.telegramChatId).trim();
       if (wsSupport?.phone) platformAdminPhone = formatWaPhone(String(wsSupport.phone));
       if (wsSupport?.callmebotApiKey) platformAdminKey = String(wsSupport.callmebotApiKey).trim();
+      if (adminSec?.telegramBotToken) platformDefaultTgToken = String(adminSec.telegramBotToken).trim();
+      if (adminSec?.telegramChatId) platformAdminTgChatId = String(adminSec.telegramChatId).trim();
+      if (adminSec?.callmebotApiKey) platformAdminKey = String(adminSec.callmebotApiKey).trim();
     } catch {}
     if (!wsTgToken && wsTgChatId && platformDefaultTgToken) {
       wsTgToken = platformDefaultTgToken;
@@ -7832,17 +7878,18 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
         } catch {}
       }
 
+      const safeText = String(text || '').trim().slice(0, 3900);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8500);
       try {
         const payload: Record<string, any> = {
           chat_id: chatId,
-          text,
+          text: safeText,
           disable_web_page_preview: true,
         };
-        if (whatsappReplyUrl && /^https:\/\/wa\.me\//i.test(whatsappReplyUrl)) {
+        if (whatsappReplyUrl && /^https:\/\/wa\.me\//i.test(whatsappReplyUrl) && whatsappReplyUrl.length <= 1800) {
           payload.reply_markup = {
-            inline_keyboard: [[{ text: buttonLabel, url: whatsappReplyUrl }]],
+            inline_keyboard: [[{ text: String(buttonLabel || 'مراسلة العميل').slice(0, 60), url: whatsappReplyUrl }]],
           };
         }
         const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
@@ -7853,6 +7900,17 @@ app.post('/api/marketplace/orders', async (req: Request, res: Response) => {
         });
         const j: any = await r.json().catch(() => null);
         if (r.ok && j?.ok) return { ok: true };
+        // Fallback: if Telegram rejected reply_markup (e.g. button URL too long), retry plain text
+        if (payload.reply_markup) {
+          delete payload.reply_markup;
+          const retryRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          }).catch(() => null);
+          const retryJson: any = retryRes ? await retryRes.json().catch(() => null) : null;
+          if (retryRes?.ok && retryJson?.ok) return { ok: true };
+        }
         return { ok: false, error: j?.description || 'تعذر الإرسال عبر تيليجرام' };
       } catch {
         return { ok: false, error: 'انتهت مهلة الاتصال بخادم تيليجرام' };
@@ -9004,6 +9062,88 @@ app.post('/api/store/layout', requireAuth, async (req: AuthenticatedRequest, res
   }
 });
 
+// Helper: Load live workshop store_config from Supabase (workshops.store_config + platform_settings, newest wins)
+async function loadLiveWorkshopStoreConfigFromCloud(wid: string, wsRow?: any): Promise<Record<string, any> | null> {
+  if (!wid) return null;
+  let inlineSc: Record<string, any> =
+    wsRow?.store_config && typeof wsRow.store_config === 'object' ? { ...wsRow.store_config } : {};
+  let wsUpdatedAt = wsRow?.updated_at || '';
+
+  if (Object.keys(inlineSc).length === 0) {
+    try {
+      const { data: wsDb } = await supabaseAdminClient
+        .from('workshops')
+        .select('store_config, telegram_chat_id, telegram_enabled, updated_at')
+        .eq('id', wid)
+        .maybeSingle();
+      if (wsDb?.store_config && typeof wsDb.store_config === 'object') {
+        inlineSc = { ...wsDb.store_config };
+        wsUpdatedAt = wsDb.updated_at || wsUpdatedAt;
+      }
+      if (wsDb?.telegram_chat_id && !inlineSc.telegramChatId) {
+        inlineSc.telegramChatId = String(wsDb.telegram_chat_id).trim();
+      }
+      if (typeof wsDb?.telegram_enabled === 'boolean' && typeof inlineSc.telegramEnabled !== 'boolean') {
+        inlineSc.telegramEnabled = wsDb.telegram_enabled;
+      }
+    } catch {}
+  }
+
+  let psSc: Record<string, any> = {};
+  let psUpdatedAt = '';
+  try {
+    const { data: psRow } = await supabaseAdminClient
+      .from('platform_settings')
+      .select('value, updated_at')
+      .eq('key', `workshop_store_config:${wid}`)
+      .maybeSingle();
+    if (psRow?.value && typeof psRow.value === 'object') {
+      psSc = { ...psRow.value };
+      psUpdatedAt = psRow.updated_at || '';
+    }
+  } catch {}
+
+  const localSc = loadPersistentStoreConfigs()[wid] || {};
+  const inlineTs = Date.parse(String(inlineSc?.updatedAt || wsUpdatedAt || '')) || 0;
+  const psTs = Date.parse(String(psSc?.updatedAt || psUpdatedAt || '')) || 0;
+
+  let merged: Record<string, any> = { ...localSc };
+  if (inlineTs > psTs && Object.keys(inlineSc).length > 0) {
+    merged = { ...localSc, ...psSc, ...inlineSc };
+  } else if (Object.keys(psSc).length > 0 || Object.keys(inlineSc).length > 0) {
+    merged = { ...localSc, ...inlineSc, ...psSc };
+  }
+  return Object.keys(merged).length > 0 ? merged : null;
+}
+
+// Get Full Artisan Storefront Builder Config from Supabase
+app.get('/api/store/config', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const requestedWid = typeof req.query.workshopId === 'string' ? req.query.workshopId.trim() : '';
+    const targetWid = requestedWid || (req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' ? req.workshopId : req.user?.id || '');
+    if (!targetWid) return res.status(400).json({ error: 'تعذر تحديد الورشة المطلوبة' });
+
+    const fullConfig = (await loadLiveWorkshopStoreConfigFromCloud(targetWid)) || {};
+    const isSuper = Boolean(req.isSuperAdmin || isSuperAdmin(req.userEmail));
+    let storeConfig: Record<string, any> = fullConfig;
+    if (!isSuper) {
+      const { telegramBotToken: _t1, telegram_bot_token: _t2, whatsappAlertApiKey: _t3, whatsappApiKey: _t4, ...safe } = fullConfig;
+      storeConfig = {
+        ...safe,
+        hasPersonalTelegramBot: Boolean(fullConfig?.telegramBotToken || fullConfig?.telegram_bot_token),
+        telegramConnected: Boolean(
+          (fullConfig?.telegramChatId || fullConfig?.telegram_chat_id) &&
+            (fullConfig?.telegramConnected === true || fullConfig?.telegramBotToken || fullConfig?.telegram_bot_token)
+        ),
+      };
+    }
+    res.json({ success: true, workshopId: targetWid, storeConfig });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'تعذر قراءة إعدادات المتجر' });
+  }
+});
+
 // Save Full Artisan Storefront Builder Config (themes, currency, story, banner, coupons, gallery)
 app.post('/api/store/config', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -9022,36 +9162,82 @@ app.post('/api/store/config', requireAuth, async (req: AuthenticatedRequest, res
       }
     }
 
-    const storeConfig = body.storeConfig && typeof body.storeConfig === 'object' ? body.storeConfig : {};
+    const existingCloud = (await loadLiveWorkshopStoreConfigFromCloud(targetWid)) || {};
+    const incomingCfg = body.storeConfig && typeof body.storeConfig === 'object' ? { ...body.storeConfig } : {};
+    if (!incomingCfg.telegramBotToken && !incomingCfg.clearTelegramBotToken && existingCloud?.telegramBotToken) {
+      incomingCfg.telegramBotToken = existingCloud.telegramBotToken;
+    }
+    if (!incomingCfg.whatsappAlertApiKey && !incomingCfg.clearWhatsappAlertApiKey && existingCloud?.whatsappAlertApiKey) {
+      incomingCfg.whatsappAlertApiKey = existingCloud.whatsappAlertApiKey;
+    }
+
     const nowIso = new Date().toISOString();
+    const mergedStoreConfig: Record<string, any> = { ...existingCloud, ...incomingCfg, updatedAt: nowIso };
     const configs = loadPersistentStoreConfigs();
-    configs[targetWid] = { ...storeConfig, updatedAt: nowIso };
+    configs[targetWid] = mergedStoreConfig;
     savePersistentStoreConfigs(configs);
 
-    // Persist store_config (including Telegram Bot credentials, themes & banners) in platform_settings (always works!)
+    const { telegramBotToken: _t1, telegram_bot_token: _t2, whatsappAlertApiKey: _t3, whatsappApiKey: _t4, ...publicSafeConfig } = mergedStoreConfig;
+    const tgChatId = String(mergedStoreConfig?.telegramChatId || mergedStoreConfig?.telegram_chat_id || '').trim();
+    const tgToken = String(mergedStoreConfig?.telegramBotToken || mergedStoreConfig?.telegram_bot_token || '').trim();
+    publicSafeConfig.telegramConnected = Boolean(tgChatId && (mergedStoreConfig.telegramConnected === true || tgToken));
+
+    let psSaved = false;
+    let wsSaved = false;
+    let cloudError: string | undefined;
+
+    // 1) Persist in platform_settings
     try {
-      await supabaseAdminClient
+      const { error: psErr } = await supabaseAdminClient
         .from('platform_settings')
         .upsert(
           {
             key: `workshop_store_config:${targetWid}`,
-            value: configs[targetWid],
+            value: publicSafeConfig,
             updated_at: nowIso,
           },
           { onConflict: 'key' }
         );
-    } catch {}
+      if (!psErr) psSaved = true;
+      else cloudError = psErr.message;
+    } catch (e: any) {
+      cloudError = e?.message;
+    }
 
-    // Best-effort logo sync onto Supabase workshops
+    // 2) Persist secret alert credentials separately if present
+    if (tgToken || tgChatId || mergedStoreConfig?.whatsappAlertApiKey) {
+      try {
+        await supabaseAdminClient
+          .from('platform_settings')
+          .upsert(
+            {
+              key: `secret_workshop_alerts:${targetWid}`,
+              value: {
+                telegramBotToken: tgToken,
+                telegramChatId: tgChatId,
+                whatsappAlertApiKey: String(mergedStoreConfig?.whatsappAlertApiKey || '').trim(),
+                updatedAt: nowIso,
+              },
+              updated_at: nowIso,
+            },
+            { onConflict: 'key' }
+          );
+      } catch {}
+    }
+
+    // 3) Persist store_config + custom logo directly onto Supabase workshops row!
     try {
       const patchObj: Record<string, any> = {
+        store_config: publicSafeConfig,
+        telegram_enabled: publicSafeConfig?.telegramEnabled !== false,
         updated_at: nowIso,
       };
+      if (tgChatId) patchObj.telegram_chat_id = tgChatId;
       const candidateLogo = String(
-        storeConfig?.logoArUrl ||
-          storeConfig?.logoUrl ||
-          storeConfig?.brandLogoUrl ||
-          storeConfig?.logoEnUrl ||
+        mergedStoreConfig?.logoArUrl ||
+          mergedStoreConfig?.logoUrl ||
+          mergedStoreConfig?.brandLogoUrl ||
+          mergedStoreConfig?.logoEnUrl ||
           ''
       ).trim();
       const isGeneric =
@@ -9062,14 +9248,18 @@ app.post('/api/store/config', requireAuth, async (req: AuthenticatedRequest, res
         if (candidateLogo.startsWith('data:image/')) patchObj.logo_data = candidateLogo;
         else if (/^https?:\/\//i.test(candidateLogo) || candidateLogo.startsWith('/')) patchObj.logo_url = candidateLogo;
       }
-      await supabaseAdminClient.from('workshops').update(patchObj).eq('id', targetWid);
-    } catch {}
+      const { error: wsErr } = await supabaseAdminClient.from('workshops').update(patchObj).eq('id', targetWid);
+      if (!wsErr) wsSaved = true;
+      else if (!cloudError) cloudError = wsErr.message;
+    } catch (e: any) {
+      if (!cloudError) cloudError = e?.message;
+    }
 
     // Sync artisan story into member_profiles if provided (ignore generic default placeholder)
     const DEFAULT_PLACEHOLDER_STORY =
       'نصنع كل قطعة يدوياً بخامات مختارة بعناية ولمسات فنية فريدة تعكس روح الحرفة المصرية الأصيلة.';
-    if (typeof storeConfig.artistStory === 'string') {
-      const incomingStory = storeConfig.artistStory.trim().slice(0, 1800);
+    if (typeof mergedStoreConfig.artistStory === 'string') {
+      const incomingStory = mergedStoreConfig.artistStory.trim().slice(0, 1800);
       try {
         const existingMp = await buildResolvedMemberProfileForViewer(targetWid, 'owner', true);
         if (existingMp) {
@@ -9105,10 +9295,17 @@ app.post('/api/store/config', requireAuth, async (req: AuthenticatedRequest, res
       } catch {}
     }
 
-    res.json({ success: true, cloudSynced: true, workshopId: targetWid, storeConfig: configs[targetWid] });
+    const cloudSynced = Boolean(psSaved || wsSaved);
+    res.status(cloudSynced ? 200 : 502).json({
+      success: cloudSynced,
+      cloudSynced,
+      error: cloudSynced ? undefined : cloudError || 'تعذر حفظ إعدادات المتجر سحابياً',
+      workshopId: targetWid,
+      storeConfig: publicSafeConfig,
+    });
   } catch (err: any) {
     console.error('[POST /api/store/config] error:', err);
-    res.status(500).json({ error: 'تعذر حفظ إعدادات متجر الفنان' });
+    res.status(500).json({ success: false, cloudSynced: false, error: 'تعذر حفظ إعدادات متجر الفنان' });
   }
 });
 
@@ -9457,8 +9654,21 @@ app.get('/api/store/:slug', async (req: Request, res: Response) => {
         return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
       });
 
-    const savedConfigs = loadPersistentStoreConfigs();
-    const storeConfig = savedConfigs[wid] || null;
+    const rawCloudStoreConfig = await loadLiveWorkshopStoreConfigFromCloud(wid, ws);
+    let storeConfig: Record<string, any> | null = null;
+    if (rawCloudStoreConfig && Object.keys(rawCloudStoreConfig).length > 0) {
+      const {
+        telegramBotToken: _t1,
+        telegram_bot_token: _t2,
+        whatsappAlertApiKey: _t3,
+        whatsappApiKey: _t4,
+        ...safePublicCfg
+      } = rawCloudStoreConfig;
+      storeConfig = {
+        ...safePublicCfg,
+        telegramConnected: Boolean(rawCloudStoreConfig.telegramChatId || rawCloudStoreConfig.telegram_chat_id),
+      };
+    }
     const customerMemberProfile = await buildResolvedMemberProfileForViewer(wid, 'customers', false);
 
     res.json({
@@ -10675,9 +10885,9 @@ app.put('/api/suppliers/store-config', requireAuth, async (req: AuthenticatedReq
   else list.unshift(updated);
   writeJsonData(PLATFORM_SUPPLIERS_FILE, list);
 
+  let cloudSynced = false;
   try {
-    const client = getDbClient(req);
-    await client
+    const { error } = await supabaseAdminClient
       .from('platform_suppliers')
       .update({
         brand_name: updated.brand_name,
@@ -10688,6 +10898,7 @@ app.put('/api/suppliers/store-config', requireAuth, async (req: AuthenticatedReq
         updated_at: nowIso,
       })
       .eq('id', supplier.id);
+    if (!error) cloudSynced = true;
   } catch {}
 
   // Sync supplier story/tagline/contact into member_profiles (Single Source of Truth)
@@ -10722,7 +10933,12 @@ app.put('/api/suppliers/store-config', requireAuth, async (req: AuthenticatedReq
     }
   } catch {}
 
-  return res.json({ success: true, supplier: updated });
+  return res.status(cloudSynced ? 200 : 502).json({
+    success: cloudSynced,
+    cloudSynced,
+    supplier: updated,
+    error: cloudSynced ? undefined : 'تعذر حفظ إعدادات متجر المورد سحابياً، حاول مرة أخرى',
+  });
 });
 
 app.put('/api/suppliers/profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -10993,7 +11209,20 @@ app.put('/api/suppliers/catalog/:id', requireAuth, async (req: AuthenticatedRequ
   const nowIso = new Date().toISOString();
   const all = readJsonArray(SUPPLIER_CATALOG_FILE);
   const idx = all.findIndex((x: any) => x.id === id && x.supplier_id === supplier.id);
-  const prev = idx >= 0 ? all[idx] : {};
+  let prev: Record<string, any> = idx >= 0 ? { ...all[idx] } : {};
+  try {
+    const { data: remotePrev } = await supabaseAdminClient
+      .from('supplier_catalog_items')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (remotePrev) {
+      if (String(remotePrev.supplier_id || '') !== String(supplier.id)) {
+        return res.status(403).json({ error: 'غير مصرح بتعديل خامة لمورد آخر' });
+      }
+      prev = { ...prev, ...remotePrev };
+    }
+  } catch {}
 
   const normalizedTiers =
     Array.isArray(b.tierPricing ?? b.tier_pricing)
@@ -11014,17 +11243,20 @@ app.put('/api/suppliers/catalog/:id', requireAuth, async (req: AuthenticatedRequ
       : b.in_market !== undefined
       ? Boolean(b.in_market)
       : Boolean(prev.in_market);
-  const reSubmitForApproval = Boolean(b.reSubmitForApproval || b.re_submit_for_approval);
+  const prevApproved = Boolean(prev.is_approved || prev.market_status === 'approved');
 
-  // If moving into market for the first time, or editing a market item with reSubmitForApproval, reset approval for admin review
-  let nextIsApproved = Boolean(prev.is_approved);
+  // Keep already-approved supplier items LIVE instantaneously on price/stock/details updates!
+  let nextIsApproved = prevApproved;
   let nextMarketStatus: 'none' | 'pending_approval' | 'approved' | 'rejected' =
-    prev.market_status || (prev.in_market ? (prev.is_approved ? 'approved' : 'pending_approval') : 'none');
+    prev.market_status || (prev.in_market ? (prevApproved ? 'approved' : 'pending_approval') : 'none');
 
   if (!nextInMarket) {
     nextIsApproved = false;
     nextMarketStatus = 'none';
-  } else if (!prev.in_market || reSubmitForApproval) {
+  } else if (prevApproved) {
+    nextIsApproved = true;
+    nextMarketStatus = 'approved';
+  } else if (!prev.in_market || prev.market_status === 'rejected') {
     nextIsApproved = false;
     nextMarketStatus = 'pending_approval';
   }
@@ -11071,8 +11303,7 @@ app.put('/api/suppliers/catalog/:id', requireAuth, async (req: AuthenticatedRequ
   writeJsonData(SUPPLIER_CATALOG_FILE, all);
 
   try {
-    const client = getDbClient(req);
-    const { error } = await client.from('supplier_catalog_items').upsert(updated, { onConflict: 'id' });
+    const { error } = await supabaseAdminClient.from('supplier_catalog_items').upsert(updated, { onConflict: 'id' });
     if (error) {
       const {
         market_status: _ms,
@@ -11084,7 +11315,7 @@ app.put('/api/suppliers/catalog/:id', requireAuth, async (req: AuthenticatedRequ
         bridge_values: _bv,
         ...legacyUpdated
       } = updated;
-      await client.from('supplier_catalog_items').upsert(legacyUpdated, { onConflict: 'id' });
+      await supabaseAdminClient.from('supplier_catalog_items').upsert(legacyUpdated, { onConflict: 'id' });
     }
   } catch {}
 
@@ -11695,46 +11926,78 @@ registerSupplierErpRoutes(app, {
   isSuperAdmin,
 });
 
-app.get('/api/public/supplier-store/:slug', async (req: Request, res: Response) => {
-  const cleanSlug = decodeURIComponent(req.params.slug || '').trim().toLowerCase();
-  const suppliers = readJsonArray(PLATFORM_SUPPLIERS_FILE);
-  let found = suppliers.find(
-    (s: any) =>
-      String(s.store_slug || '').toLowerCase() === cleanSlug ||
-      String(s.id || '').toLowerCase() === cleanSlug
-  );
-  let catalog = found
-    ? readJsonArray(SUPPLIER_CATALOG_FILE).filter(
-        (c: any) => c.supplier_id === found.id && c.in_store !== false
-      )
-    : [];
-
+app.get('/api/public/suppliers', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const limit = Math.min(24, Math.max(1, Number(req.query.limit || 6)));
   try {
-    const client = getDbClient(req);
+    const { data } = await supabaseAdminClient
+      .from('platform_suppliers')
+      .select('id, brand_name, owner_name, store_slug, logo_url, governorate, rating_stars, status, is_frozen, hide_storefront')
+      .limit(100);
+    const active = (Array.isArray(data) ? data : []).filter(
+      (s: any) => !s.is_frozen && !s.hide_storefront && s.status !== 'banned' && s.status !== 'suspended'
+    );
+    return res.json({ success: true, suppliers: active.slice(0, limit) });
+  } catch {
+    return res.json({ success: true, suppliers: [] });
+  }
+});
+
+app.get('/api/public/supplier-store/:slug', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const cleanSlug = decodeURIComponent(req.params.slug || '').trim().toLowerCase();
+  let found: any = null;
+  let catalog: any[] = [];
+
+  // Always prefer LIVE Supabase rows over local JSON cache so theme & price edits reflect immediately!
+  try {
+    const { data: supBySlug } = await supabaseAdminClient
+      .from('platform_suppliers')
+      .select('*')
+      .ilike('store_slug', cleanSlug)
+      .maybeSingle();
+    found = supBySlug || null;
     if (!found) {
-      const { data: supRow } = await client
-        .from('public_suppliers_directory')
+      const { data: supById } = await supabaseAdminClient
+        .from('platform_suppliers')
         .select('*')
-        .or(`store_slug.ilike.${cleanSlug},id.eq.${cleanSlug}`)
+        .eq('id', cleanSlug)
         .maybeSingle();
-      if (supRow) found = supRow;
+      found = supById || null;
+    }
+    if (!found) {
+      const suppliers = readJsonArray(PLATFORM_SUPPLIERS_FILE);
+      found = suppliers.find(
+        (s: any) =>
+          String(s.store_slug || '').toLowerCase() === cleanSlug ||
+          String(s.id || '').toLowerCase() === cleanSlug
+      );
     }
     if (found) {
-      const { data: catRows } = await client
+      const { data: catRows } = await supabaseAdminClient
         .from('supplier_catalog_items')
         .select('*')
         .eq('supplier_id', found.id)
-        .eq('in_store', true)
-        .eq('is_approved', true)
-        .order('created_at', { ascending: false });
-      if (Array.isArray(catRows) && catRows.length > 0) {
-        const map = new Map<string, any>();
-        catalog.forEach((c: any) => map.set(c.id, c));
-        catRows.forEach((c: any) => map.set(c.id, c));
-        catalog = Array.from(map.values());
+        .order('updated_at', { ascending: false })
+        .limit(400);
+      if (Array.isArray(catRows)) {
+        catalog = catRows.filter((c: any) => c && c.in_store !== false && c.market_status !== 'rejected');
+      } else {
+        catalog = readJsonArray(SUPPLIER_CATALOG_FILE).filter(
+          (c: any) => c.supplier_id === found.id && c.in_store !== false && c.market_status !== 'rejected'
+        );
       }
     }
-  } catch {}
+  } catch {
+    if (!found) {
+      const suppliers = readJsonArray(PLATFORM_SUPPLIERS_FILE);
+      found = suppliers.find(
+        (s: any) =>
+          String(s.store_slug || '').toLowerCase() === cleanSlug ||
+          String(s.id || '').toLowerCase() === cleanSlug
+      );
+    }
+  }
 
   if (!found) return res.status(404).json({ error: 'متجر المورد غير موجود' });
 
@@ -11744,8 +12007,16 @@ app.get('/api/public/supplier-store/:slug', async (req: Request, res: Response) 
     ownerUnlockPin: _pin2,
     email: _email,
     owner_uid: _ouid,
-    ...safeFound
+    ...rawSafeFound
   } = found;
+  const rawSc = rawSafeFound.store_config && typeof rawSafeFound.store_config === 'object' ? { ...rawSafeFound.store_config } : rawSafeFound.store_config;
+  if (rawSc && typeof rawSc === 'object') {
+    delete rawSc.telegramBotToken;
+    delete rawSc.telegram_bot_token;
+    delete rawSc.whatsappAlertApiKey;
+    delete rawSc.whatsappApiKey;
+  }
+  const safeFound = { ...rawSafeFound, store_config: rawSc };
 
   const isBlocked = Boolean(found.is_frozen || found.status === 'banned' || found.status === 'suspended');
   const isHiddenStore = Boolean(found.hide_storefront || found.hideStorefront);
@@ -14763,6 +15034,7 @@ app.get('/api/admin/customers-directory', requireAuth, async (req: Authenticated
 // Public Suppliers Market & B2B Procurement Sync
 // =============================================================
 app.get('/api/suppliers-market', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const supMap = new Map<string, any>();
   readJsonArray(PLATFORM_SUPPLIERS_FILE).forEach((s: any) => s?.id && supMap.set(s.id, s));
 
@@ -14772,7 +15044,7 @@ app.get('/api/suppliers-market', async (req: Request, res: Response) => {
   try {
     const client = supabaseAdminClient;
     const [supRes, catRes] = await Promise.all([
-      client.from('public_suppliers_directory').select('*'),
+      client.from('platform_suppliers').select('*'),
       client.from('supplier_catalog_items').select('*').eq('in_market', true).eq('is_approved', true),
     ]);
     if (Array.isArray(supRes.data)) {
@@ -14811,6 +15083,14 @@ app.get('/api/suppliers-market', async (req: Request, res: Response) => {
     })
     .map((s: any) => {
       const { owner_unlock_pin: _p1, ownerUnlockPin: _p2, email: _e, owner_uid: _u, ...safeSupplier } = s;
+      if (safeSupplier.store_config && typeof safeSupplier.store_config === 'object') {
+        const scCopy = { ...safeSupplier.store_config };
+        delete scCopy.telegramBotToken;
+        delete scCopy.telegram_bot_token;
+        delete scCopy.whatsappAlertApiKey;
+        delete scCopy.callMeBotApiKey;
+        safeSupplier.store_config = scCopy;
+      }
       const items = allItems.filter(
         (i: any) =>
           i.supplier_id === s.id &&

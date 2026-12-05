@@ -466,7 +466,7 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
   >(null);
   const [isDeletingItem, setIsDeletingItem] = useState(false);
 
-  // Toggle Artisan Product active/hidden immediately
+  // Toggle Artisan Product active/hidden immediately and sync to cloud storefront
   const handleToggleArtisanProductActive = async (product: SavedProductRecord) => {
     const currentlyActive = product.inStore !== false && product.isPublishedInStore !== false;
     const nextActive = !currentlyActive;
@@ -478,13 +478,28 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
     };
     setArtisanProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
     await tenantStorage.mutateProduct(updated);
+    window.dispatchEvent(new CustomEvent('alshams_products_changed', { detail: { tenantId } }));
+    if (tenantId) {
+      markProductDirty(tenantId, updated.id);
+      flushProductSync(tenantId).catch(() => {});
+    }
+    const pubRes = await publishProductToMarketplace(updated, profile).catch(() => null);
+    setPreviewRefreshKey((k) => k + 1);
     playSuccessSound();
     triggerHaptic(15);
-    showToast(
-      nextActive
-        ? `تم إظهار «${product.productName}» في المتجر`
-        : `تم إخفاء «${product.productName}» من المتجر (يظل بالكتالوج)`
-    );
+    if (pubRes?.cloudSynced) {
+      showToast(
+        nextActive
+          ? `تم إظهار «${product.productName}» ومزامنته سحابياً في متجرك ✅`
+          : `تم إخفاء «${product.productName}» سحابياً من المتجر (يظل بالكتالوج) ✅`
+      );
+    } else {
+      showToast(
+        nextActive
+          ? `تم إظهار «${product.productName}» محلياً — جارٍ المزامنة مع السحابة...`
+          : `تم إخفاء «${product.productName}» محلياً — جارٍ المزامنة مع السحابة...`
+      );
+    }
   };
 
   // Permanent delete from Store + Catalog + Cloud DB + Supabase Storage (alshams-media)
@@ -1822,9 +1837,20 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
               themePreset: id,
               ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
             };
-            await updateSupplierStoreConfig(nextSupCfg).catch(() => {});
-            setHasUnsavedChanges(false);
-            showToast('✓ تم تفعيل وحفظ السمة الجديدة في متجرك فورياً!');
+            const supRes = await updateSupplierStoreConfig(nextSupCfg).catch((e: any) => ({
+              success: false,
+              error: e?.message || 'تعذر حفظ السمة سحابياً',
+            }));
+            if (supRes?.success) {
+              if ((supRes as any).supplier) {
+                setSupplierProfile((supRes as any).supplier);
+              }
+              setHasUnsavedChanges(false);
+              showToast('تمت المزامنة سحابياً ✅ — السمة الجديدة ظاهرة لعملائك الآن!');
+            } else {
+              setHasUnsavedChanges(true);
+              showToast(supRes?.error || 'تعذر حفظ السمة سحابياً — اضغط «نشر للعملاء» لإعادة المحاولة');
+            }
           } else {
             const nextArtCfg: ArtisanStoreConfig = {
               ...artisanConfig,

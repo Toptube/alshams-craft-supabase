@@ -291,8 +291,9 @@ export const SupplierCatalogView: React.FC<SupplierCatalogViewProps> = ({
     setFeedback(null);
     const targetInMarket = mode === 'market_submit' ? true : Boolean(inMarket);
     const prevEditing = editingId ? items.find((it) => it.id === editingId) : undefined;
+    const alreadyApproved = Boolean(prevEditing?.isApproved || prevEditing?.marketStatus === 'approved');
     const shouldReSubmit =
-      mode === 'market_submit' || Boolean(prevEditing?.inMarket);
+      !alreadyApproved && (mode === 'market_submit' || Boolean(prevEditing?.inMarket));
 
     const res = await upsertSupplierCatalogItem({
       id: editingId,
@@ -371,7 +372,9 @@ export const SupplierCatalogView: React.FC<SupplierCatalogViewProps> = ({
     await loadItems();
     setIsModalOpen(false);
     setAlertToast(
-      targetInMarket
+      alreadyApproved
+        ? `تم تحديث ومزامنة "${name.trim()}" سحابياً — السعر والتفاصيل ظاهرة للعملاء الآن ✅`
+        : targetInMarket
         ? `تم حفظ "${name.trim()}" وإرسالها لمراجعة الأدمن قبل الظهور في سوق الموردين`
         : `تم حفظ "${name.trim()}" في الكتالوج والمتجر الخاص بنجاح`
     );

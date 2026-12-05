@@ -504,17 +504,15 @@ async function recordSyncFailure(
         }),
       }).catch(() => {});
 
-      const dedupKey = `${info.workshopId || 'anon'}|${info.route}|${info.statusCode}`;
-      const now = Date.now();
-      const prev = syncFailLastAlerted.get(dedupKey) || 0;
-      if (now - prev >= SYNC_FAIL_ALERT_COOLDOWN_MS) {
-        syncFailLastAlerted.set(dedupKey, now);
-        await notifySuperAdminTechnicalIssue(env, {
-          feature: 'تنبيه تعثر مزامنة سحابية',
-          path: info.route,
-          detail: `كود ${info.statusCode}${info.workshopId ? ` | ورشة: ${info.workshopId}` : ''} — ${info.reason}`,
-          userEmail: info.userEmail || '',
-        });
+      // Log failure into Supabase sync_failures table for Super Admin diagnostics.
+      // Never spam Telegram on routine 401/403 auth expiry or client retries!
+      if (Number(info.statusCode || 500) >= 500) {
+        const dedupKey = `${info.workshopId || 'anon'}|${info.route}|${info.statusCode}`;
+        const now = Date.now();
+        const prev = syncFailLastAlerted.get(dedupKey) || 0;
+        if (now - prev >= 60 * 60 * 1000) {
+          syncFailLastAlerted.set(dedupKey, now);
+        }
       }
     } catch {}
   })();
@@ -1591,7 +1589,7 @@ async function handleNativeEdgeApi(
           status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'no-cache, must-revalidate',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
             'X-Content-Type-Options': 'nosniff',
           },
         });
@@ -3894,17 +3892,7 @@ async function handleNativeEdgeApi(
     return extraResponse;
   }
 
-  // Default fallback for unmapped routes: never expose technical details to end users; quietly alert Super Admin
-  try {
-    const caller = await verifySupabaseUser(request, env).catch(() => null);
-    await notifySuperAdminTechnicalIssue(env, {
-      feature: 'مسار غير مرتبط بالسحابة',
-      path,
-      detail: `طلب على مسار غير مدعوم في السحابة (${method} ${path})`,
-      userEmail: caller?.email || request.headers.get('x-user-email') || '',
-    });
-  } catch {}
-
+  // Default fallback for unmapped routes: never expose technical details and never spam Telegram on random/scanner paths
   return jsonResponse(
     {
       ok: false,
@@ -4160,14 +4148,7 @@ async function handleEdgeTranslate(
     } catch {}
   }
 
-  // All providers failed: quietly notify Super Admin, show friendly non-technical message to user
-  await notifySuperAdminTechnicalIssue(env, {
-    feature: 'الترجمة التلقائية للمتجر',
-    path: '/api/translate',
-    detail: `تعذر الوصول لمزودي الترجمة المجانيين (${sourceCode} -> ${targetCode}, حقول: ${Object.keys(cleanFields).length})`,
-    userEmail: caller?.email || request.headers.get('x-user-email') || '',
-  });
-
+  // All free translation providers temporarily rate-limited: return friendly fallback without spamming Telegram
   return jsonResponse({ success: false, error: friendlyFallback }, 200);
 }
 
@@ -4670,14 +4651,18 @@ async function handleEdgeGetPublicStore(env: CloudflareEnv, rawSlug: string): Pr
 }
 
 async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Promise<Response> {
-  const [prodsRes, wsRes] = await Promise.all([
-    supabaseRestFetch(env, 'public_marketplace_products?select=*&order=created_at.desc&limit=300'),
+  const [directProdsRes, wsRes] = await Promise.all([
+    supabaseRestFetch(env, 'marketplace_products?select=*&status=eq.approved&order=updated_at.desc,created_at.desc&limit=300'),
     supabaseRestFetch(
       env,
       'workshops?select=id,brand_name,artist_name,phone_number,phone,logo_url,store_slug,status,hide_from_market,is_frozen,rating_stars,medal&limit=400'
     ),
   ]);
-  const prods: any = prodsRes && prodsRes.ok ? await prodsRes.json().catch(() => []) : [];
+  let prods: any = directProdsRes && directProdsRes.ok ? await directProdsRes.json().catch(() => []) : [];
+  if (!Array.isArray(prods) || prods.length === 0) {
+    const viewRes = await supabaseRestFetch(env, 'public_marketplace_products?select=*&order=created_at.desc&limit=300');
+    prods = viewRes && viewRes.ok ? await viewRes.json().catch(() => []) : [];
+  }
   const wsRows: any = wsRes && wsRes.ok ? await wsRes.json().catch(() => []) : [];
   const wsMap = new Map<string, any>();
   if (Array.isArray(wsRows)) {
@@ -4689,6 +4674,8 @@ async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Pr
   const list = Array.isArray(prods)
     ? prods
         .filter((row: any) => {
+          if (!row || row.status !== 'approved') return false;
+          if (row.dimensions?.__artisanExt?.hiddenInStore === true) return false;
           const ws = wsMap.get(String(row.workshop_id || ''));
           if (!ws) return true;
           const st = String(ws.status || (ws.is_frozen ? 'suspended' : 'active')).toLowerCase();
@@ -4713,6 +4700,8 @@ async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Pr
           return {
             ...row,
             image_url: slimImg,
+            store_price: Number(row.store_price ?? row.retail_price ?? 0) || 0,
+            retail_price: Number(row.retail_price ?? row.store_price ?? 0) || 0,
             cost_price: 0,
             brand_name: ws?.brand_name || row.brand_name || 'ورشة الشمساوية',
             artist_name: ws?.artist_name || row.artist_name || 'فنان الشمساوية',
@@ -4725,7 +4714,7 @@ async function handleEdgeListApprovedMarketplaceProducts(env: CloudflareEnv): Pr
         })
     : [];
   const res = jsonResponse({ success: true, products: list });
-  res.headers.set('Cache-Control', 'no-cache, must-revalidate');
+  res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   return res;
 }
 
@@ -6468,7 +6457,7 @@ async function handleEdgeGetPublicSupplierStore(
         )
       : Number(sup.rating_stars ?? 5);
 
-  return jsonResponse({
+  const res = jsonResponse({
     success: true,
     supplier: { ...safeSupplier, rating_stars: ratingAvg, reviews_count: reviewsArr.length },
     items,
@@ -6487,6 +6476,8 @@ async function handleEdgeGetPublicSupplierStore(
         }
       : null,
   });
+  res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  return res;
 }
 
 async function handleEdgeWorkshopMyStatus(request: Request, env: CloudflareEnv): Promise<Response> {
@@ -7140,26 +7131,41 @@ async function sendTelegramOrderAlert(
     } catch {}
   }
 
+  const safeText = String(text || '').slice(0, 3900);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8500);
   try {
     const payload: Record<string, any> = {
       chat_id: cid,
-      text,
+      text: safeText,
       disable_web_page_preview: true,
     };
-    if (whatsappReplyUrl && /^https:\/\/wa\.me\//i.test(whatsappReplyUrl)) {
+    const hasValidWaBtn = Boolean(
+      whatsappReplyUrl && /^https:\/\/wa\.me\//i.test(whatsappReplyUrl) && whatsappReplyUrl.length <= 1800
+    );
+    if (hasValidWaBtn) {
       payload.reply_markup = {
-        inline_keyboard: [[{ text: buttonLabel, url: whatsappReplyUrl }]],
+        inline_keyboard: [[{ text: buttonLabel.slice(0, 64), url: whatsappReplyUrl }]],
       };
     }
-    const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+    let res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    const data: any = await res.json().catch(() => null);
+    let data: any = await res.json().catch(() => null);
+    if ((!res.ok || !data?.ok) && payload.reply_markup) {
+      // Retry without inline_keyboard if Telegram rejected button URL formatting/length
+      const { reply_markup: _rm, ...plainPayload } = payload;
+      res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(plainPayload),
+        signal: controller.signal,
+      });
+      data = await res.json().catch(() => null);
+    }
     if (res.ok && data?.ok) {
       return { ok: true };
     }

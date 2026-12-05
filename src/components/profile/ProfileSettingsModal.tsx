@@ -1825,8 +1825,6 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                           </button>
                           <a
                             href={relPath}
-                            target="_blank"
-                            rel="noopener noreferrer"
                             className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 text-xs font-bold flex items-center gap-1.5 transition"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />

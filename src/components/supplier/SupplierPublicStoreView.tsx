@@ -60,6 +60,7 @@ import {
   placeB2BSupplyOrder,
   submitSupplierReview,
 } from '../../db/supplierService';
+import { supabase } from '../../lib/supabase';
 import { MemberPersonalProfileView } from '../profile/MemberPersonalProfileView';
 import { playButtonClickSound, playErrorSound, playSuccessSound } from '../../lib/sounds';
 import { resolveStorefrontTheme, StorefrontThemeId } from '../../lib/storefrontThemes';
@@ -267,16 +268,18 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
 
   useEffect(() => {
     let mounted = true;
-    (async () => {
-      setLoading(true);
+    const loadStore = async (silent = false) => {
+      if (!silent) setLoading(true);
       const res = await fetchPublicSupplierStore(slug);
       if (!mounted) return;
       if (!res || !res.supplier) {
-        setSupplier(null);
-        setMemberProfile(null);
-        setItems([]);
-        setReviews([]);
-        setSuspendedMsg(null);
+        if (!silent) {
+          setSupplier(null);
+          setMemberProfile(null);
+          setItems([]);
+          setReviews([]);
+          setSuspendedMsg(null);
+        }
       } else if (res.suspended) {
         setSupplier(res.supplier);
         setMemberProfile(null);
@@ -291,10 +294,49 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
         setRatingAvg(Number(res.ratingAvg ?? res.supplier.ratingStars ?? 5));
         setSuspendedMsg(null);
       }
-      setLoading(false);
-    })();
+      if (!silent) setLoading(false);
+    };
+
+    void loadStore(false);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadStore(true);
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    // Live Supabase Realtime sync for supplier theme/config & catalog price changes
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSilentRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        if (mounted) void loadStore(true);
+      }, 350);
+    };
+    const channel = supabase
+      .channel(`public_supplier_store_${slug}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_suppliers' },
+        () => scheduleSilentRefresh()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'supplier_catalog_items' },
+        () => scheduleSilentRefresh()
+      )
+      .subscribe();
+
     return () => {
       mounted = false;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      try {
+        supabase.removeChannel(channel);
+      } catch {}
     };
   }, [slug]);
 

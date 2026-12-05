@@ -529,8 +529,6 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
 
           <a
             href={suppliersMarketUrl}
-            target="_blank"
-            rel="noopener noreferrer"
             className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center justify-center gap-1.5 transition"
           >
             <ExternalLink className="w-3.5 h-3.5 text-sky-300 shrink-0" />
@@ -665,14 +663,15 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                 audience="suppliers_market"
                 isSuperAdmin={true}
                 adminEmail={userEmail}
-                onApplyTheme={(id, nextOverrides) => {
-                  setBuilder((prev) => ({
-                    ...prev,
+                onApplyTheme={async (id, nextOverrides) => {
+                  const nextBuilder: SuppliersMarketBuilderConfig = {
+                    ...builder,
                     themePreset: id as MarketThemePresetId,
                     ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
-                  }));
+                  };
+                  setBuilder(nextBuilder);
                   setIsThemeStoreOpen(false);
-                  onNotifySuccess('تم اختيار سمة سوق الموردين — اضغط «حفظ ونشر» لتطبيقها سحابياً.');
+                  await applyAndSaveBuilder(nextBuilder);
                 }}
               />
             </div>

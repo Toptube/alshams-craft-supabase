@@ -1801,7 +1801,10 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
         marketStatus: initialRecord?.marketStatus ?? 'none',
         directCatalogEntry: false,
         isCosted: true,
-        storePrice: initialRecord?.storePrice || retailPrice,
+        storePrice:
+          initialRecord && Number(initialRecord.retailPrice) === Number(retailPrice) && Number(initialRecord.storePrice) > 0
+            ? initialRecord.storePrice
+            : retailPrice,
         currentStock: initialRecord?.currentStock ?? 0,
         isActive: true,
         createdAt: initialRecord?.createdAt || Date.now(),
@@ -1813,8 +1816,8 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
       window.dispatchEvent(new CustomEvent('alshams_products_changed'));
       setExistingRecordId(recordId);
       pendingNewIdRef.current = null;
-      if (savedRecord.inStore) {
-        publishProductToMarketplace(savedRecord, profile).catch(() => {});
+      if (savedRecord.inStore || savedRecord.inMarket) {
+        await publishProductToMarketplace(savedRecord, profile).catch(() => {});
       }
       let cloudSynced = false;
       try {

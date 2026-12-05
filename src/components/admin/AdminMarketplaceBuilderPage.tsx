@@ -636,8 +636,6 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
 
           <a
             href={centralMarketUrl}
-            target="_blank"
-            rel="noopener noreferrer"
             className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center justify-center gap-1.5 transition"
           >
             <ExternalLink className="w-3.5 h-3.5 text-sky-300 shrink-0" />
@@ -794,14 +792,15 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                 storeName="سوق الشمساوية العام"
                 audience="marketplace"
                 isSuperAdmin={true}
-                onApplyTheme={(id, nextOverrides) => {
-                  setBuilder((prev) => ({
-                    ...prev,
+                onApplyTheme={async (id, nextOverrides) => {
+                  const nextBuilder: MarketplaceBuilderConfig = {
+                    ...builder,
                     themePreset: id as MarketThemePresetId,
                     ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
-                  }));
+                  };
+                  setBuilder(nextBuilder);
                   setIsThemeStoreOpen(false);
-                  onNotifySuccess('تم اختيار سمة سوق الشمساوية — اضغط «حفظ ونشر» لتطبيقها سحابياً للجميع.');
+                  await applyAndSaveBuilder(nextBuilder);
                 }}
               />
             </div>

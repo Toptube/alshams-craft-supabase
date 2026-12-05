@@ -232,8 +232,6 @@ export const AdminStoresPage: React.FC<AdminStoresPageProps> = ({
                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#D4CCBC]/70 dark:border-[#22355E]">
                   <a
                     href={storeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="flex-1 py-2 px-2.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[11px] font-black flex items-center justify-center gap-1"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24]" />

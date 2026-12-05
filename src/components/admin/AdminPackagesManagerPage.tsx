@@ -1222,8 +1222,6 @@ export const AdminPackagesManagerPage: React.FC<AdminPackagesManagerPageProps> =
                   </button>
                   <a
                     href={url}
-                    target="_blank"
-                    rel="noreferrer"
                     className="p-1.5 rounded-lg bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#475569] dark:text-[#CBD5E1]"
                     title="معاينة الصفحة"
                   >

@@ -762,7 +762,7 @@ export interface MarketEntryMapped {
 
 export async function fetchSuppliersMarket(): Promise<MarketEntryMapped[]> {
   try {
-    const res = await fetch('/api/suppliers-market');
+    const res = await fetch('/api/suppliers-market', { cache: 'no-store' });
     if (res.ok) {
       const json = await res.json();
       if (Array.isArray(json?.entries)) {
@@ -911,7 +911,7 @@ export async function fetchPublicSupplierStore(slug: string): Promise<{
   suspensionReason?: string;
 } | null> {
   try {
-    const res = await fetch(`/api/public/supplier-store/${encodeURIComponent(slug)}`);
+    const res = await fetch(`/api/public/supplier-store/${encodeURIComponent(slug)}`, { cache: 'no-store' });
     if (!res.ok) return null;
     const json = await res.json();
     if (!json?.supplier) return null;

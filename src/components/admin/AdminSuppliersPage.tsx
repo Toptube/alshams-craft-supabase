@@ -459,8 +459,6 @@ export const AdminSuppliersPage: React.FC<AdminSuppliersPageProps> = ({
 
                   <a
                     href={storeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="px-2.5 py-1.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-[11px] font-bold flex items-center gap-1"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-[#EA580C]" />
