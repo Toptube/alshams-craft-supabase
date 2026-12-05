@@ -29,7 +29,6 @@ import { playButtonClickSound, playSuccessSound } from '../../lib/sounds';
 import { MemberPersonalProfileView } from '../profile/MemberPersonalProfileView';
 import { extractEmbeddedMediaFromContent } from '../../types/artisanGrowth';
 import { EmbeddedSocialMediaCard } from '../common/EmbeddedSocialMediaCard';
-import { resolveWsUrl } from '../../lib/runtimeConfig';
 import { navigateCleanPath } from '../../lib/appRoutes';
 
 export type FamilyReactionType = 'like' | 'dislike' | 'love' | 'clap' | 'rose';
@@ -568,9 +567,9 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
     setIsChatOpen(true);
   };
 
-  const fetchFeed = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
+  const fetchFeed = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    if (!silent) setErrorMsg(null);
     try {
       const res = await authedFetch('/api/family/feed', {
         headers: myWorkshopId ? { 'x-workshop-id': myWorkshopId } : undefined,
@@ -595,148 +594,90 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
       setUnreadChatCount(unread);
       setMembers(Array.isArray(data.members) ? data.members : []);
       setRestrictions(Array.isArray(data.restrictions) ? data.restrictions : []);
+      if (Array.isArray(data.members)) {
+        setOnlineCount(Math.max(1, data.members.length));
+      }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'حدث خطأ في الاتصال بمجتمع العيلة.');
+      if (!silent) setErrorMsg(err?.message || 'حدث خطأ في الاتصال بمجتمع العيلة.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [myWorkshopId, myEmail, getLastReadTimestamp]);
 
   useEffect(() => {
-    fetchFeed();
+    fetchFeed(false);
   }, [fetchFeed]);
 
-  // Real-time WebSocket Connection (/ws/family)
+  // Real-time sync via Supabase Realtime + 15-second silent background polling
+  // (Works seamlessly on Cloudflare Workers without needing stateful WebSockets)
   useEffect(() => {
-    let ws: WebSocket | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let closedByEffect = false;
+    let refreshDebounce: ReturnType<typeof setTimeout> | null = null;
 
-    const connectWs = async () => {
-      try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const token = sessionData?.session?.access_token || '';
-        const url = resolveWsUrl(
-          `/ws/family?token=${encodeURIComponent(token)}&email=${encodeURIComponent(myEmail)}&workshopId=${encodeURIComponent(myWorkshopId)}`
-        );
-
-        ws = new WebSocket(url);
-        ws.onopen = () => {
-          if (!closedByEffect) setWsConnected(true);
-        };
-        ws.onclose = () => {
-          if (closedByEffect) return;
-          setWsConnected(false);
-          reconnectTimer = setTimeout(connectWs, 3500);
-        };
-        ws.onerror = () => {
-          setWsConnected(false);
-        };
-        ws.onmessage = (event) => {
-          try {
-            const msg = JSON.parse(event.data);
-            if (msg.type === 'connected') {
-              if (typeof msg.onlineCount === 'number') setOnlineCount(msg.onlineCount);
-              return;
-            }
-            if (msg.type === 'post:created' && msg.payload) {
-              setPosts((prev) => {
-                if (prev.some((p) => p.id === msg.payload.id)) return prev;
-                return [{ ...msg.payload, comments: msg.payload.comments || [] }, ...prev];
-              });
-            } else if (msg.type === 'post:deleted' && msg.payload?.id) {
-              setPosts((prev) => prev.filter((p) => p.id !== msg.payload.id));
-            } else if (msg.type === 'post:voted' && msg.payload?.postId) {
-              const { postId, totalVotes, pollOptions, voterKey, selectedOptionId } = msg.payload;
-              setPosts((prev) =>
-                prev.map((p) => {
-                  if (p.id !== postId) return p;
-                  const isMe = voterKey === myActorKey;
-                  const nextOptions = (pollOptions || []).map((opt: FamilyPollOption) => ({
-                    ...opt,
-                    votedByMe: isMe
-                      ? opt.id === selectedOptionId
-                      : Boolean(p.pollOptions?.find((x) => x.id === opt.id)?.votedByMe),
-                  }));
-                  return { ...p, totalVotes, pollOptions: nextOptions };
-                })
-              );
-            } else if (msg.type === 'post:reacted' && msg.payload?.postId) {
-              const { postId, reactions, reactorKey, myReaction } = msg.payload;
-              setPosts((prev) =>
-                prev.map((p) => {
-                  if (p.id !== postId) return p;
-                  const isMe = reactorKey === myActorKey;
-                  return {
-                    ...p,
-                    reactions,
-                    myReaction: isMe ? myReaction : p.myReaction ?? null,
-                  };
-                })
-              );
-            } else if (msg.type === 'comment:created' && msg.payload) {
-              const pid = msg.payload.postId;
-              setPosts((prev) =>
-                prev.map((p) => {
-                  if (p.id !== pid) return p;
-                  if (p.comments.some((c) => c.id === msg.payload.id)) return p;
-                  return { ...p, comments: [...p.comments, msg.payload] };
-                })
-              );
-            } else if (msg.type === 'comment:deleted' && msg.payload?.id) {
-              setPosts((prev) =>
-                prev.map((p) => ({
-                  ...p,
-                  comments: p.comments.filter((c) => c.id !== msg.payload.id),
-                }))
-              );
-            } else if (msg.type === 'chat:created' && msg.payload) {
-              setChatMessages((prev) => {
-                if (prev.some((m) => m.id === msg.payload.id)) return prev;
-                return [...prev, msg.payload].slice(-120);
-              });
-              const isFromMe =
-                (myEmail && String(msg.payload.authorEmail || '').toLowerCase() === myEmail) ||
-                (myWorkshopId && String(msg.payload.workshopId || '') === myWorkshopId);
-              if (!isFromMe) {
-                setUnreadChatCount((n) => n + 1);
-              }
-              if (isChatOpenRef.current) {
-                setTimeout(() => {
-                  if (chatScrollRef.current) {
-                    chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
-                  }
-                }, 40);
-              }
-            } else if (msg.type === 'chat:deleted' && msg.payload?.id) {
-              setChatMessages((prev) => prev.filter((m) => m.id !== msg.payload.id));
-            } else if (msg.type === 'member:moderated' && msg.payload) {
-              const targetWid = String(msg.payload.workshopId || '').toLowerCase();
-              const targetEmail = String(msg.payload.authorEmail || '').toLowerCase();
-              if (
-                (targetWid && targetWid === myWorkshopId.toLowerCase()) ||
-                (targetEmail && targetEmail === myEmail)
-              ) {
-                fetchFeed();
-              }
-            }
-          } catch {
-            // ignore malformed frames
-          }
-        };
-      } catch {
-        setWsConnected(false);
-      }
+    const triggerSilentSync = () => {
+      if (closedByEffect) return;
+      if (refreshDebounce) clearTimeout(refreshDebounce);
+      refreshDebounce = setTimeout(() => {
+        if (!closedByEffect) {
+          fetchFeed(true);
+        }
+      }, 300);
     };
 
-    connectWs();
+    const channelSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const rtChannel = supabase
+      .channel(`family_hub_live_${channelSuffix}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'family_posts' },
+        triggerSilentSync
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'family_comments' },
+        triggerSilentSync
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'family_chat_messages' },
+        () => {
+          triggerSilentSync();
+          if (isChatOpenRef.current) {
+            setTimeout(() => {
+              if (chatScrollRef.current) {
+                chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+              }
+            }, 350);
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (!closedByEffect) {
+          setWsConnected(status === 'SUBSCRIBED');
+        }
+      });
+
+    const pollInterval = setInterval(() => {
+      if (!closedByEffect && document.visibilityState === 'visible') {
+        fetchFeed(true);
+      }
+    }, 15_000);
+
+    const handleVisible = () => {
+      if (!closedByEffect && document.visibilityState === 'visible') {
+        fetchFeed(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisible);
 
     return () => {
       closedByEffect = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (ws) ws.close();
+      if (refreshDebounce) clearTimeout(refreshDebounce);
+      clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', handleVisible);
+      supabase.removeChannel(rtChannel).catch(() => {});
     };
-  }, [myEmail, myWorkshopId, myActorKey, fetchFeed]);
+  }, [fetchFeed]);
 
   const handlePublishPost = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1382,7 +1323,7 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
           <p className="text-sm font-bold text-rose-700 dark:text-rose-300">{errorMsg}</p>
           <button
             type="button"
-            onClick={fetchFeed}
+            onClick={() => fetchFeed(false)}
             className="px-4 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
           >
             إعادة المحاولة

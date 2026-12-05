@@ -15,6 +15,7 @@ import { playSuccessSound } from '../../lib/sounds';
 interface WhatsAppFreeAlertConfigCardProps {
   botToken: string;
   chatId: string;
+  telegramConnected?: boolean;
   onChangeTelegram: (nextToken: string, nextChatId: string) => void;
   onAutoSaveTelegram?: (nextToken: string, nextChatId: string) => Promise<void> | void;
   brandName?: string;
@@ -26,6 +27,7 @@ interface WhatsAppFreeAlertConfigCardProps {
 export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardProps> = ({
   botToken,
   chatId,
+  telegramConnected,
   onChangeTelegram,
   onAutoSaveTelegram,
   brandName,
@@ -35,7 +37,18 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
 }) => {
   const cleanToken = String(botToken || '').trim();
   const cleanChatId = String(chatId || '').trim();
-  const isActivated = Boolean(cleanToken && cleanChatId);
+  const [verifiedLive, setVerifiedLive] = useState<boolean>(() => Boolean(telegramConnected));
+  useEffect(() => {
+    if (telegramConnected !== undefined) {
+      setVerifiedLive(Boolean(telegramConnected));
+    }
+  }, [telegramConnected]);
+
+  // Only show green "تم التفعيل" badge when verified by a live test (or explicitly marked connected in cloud after a test)
+  const isActivated = Boolean(
+    cleanChatId && (verifiedLive || (telegramConnected === undefined && cleanToken && cleanToken.includes(':')))
+  );
+  const needsVerificationTest = Boolean(cleanToken && cleanChatId && !isActivated);
 
   // Open automatically when not activated yet; collapsed automatically once activated to save space
   const [isExpanded, setIsExpanded] = useState<boolean>(() => !isActivated);
@@ -81,7 +94,7 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
         if (!silent) {
           setTestFeedback({
             ok: false,
-            msg: 'يرجى لصق رمز البوت (Bot Token) الصحيح من BotFather أولاً (مثل: 123456789:AAF...).',
+            msg: 'يرجى لصق رمز البوت (Bot Token) الصحيح من @BotFather أولاً (مثل: 123456789:AAF...)، أو اضغط Start في بوت المنصة لو عندك Chat ID.',
           });
         }
         return;
@@ -106,6 +119,7 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
         if (res.ok && data?.ok) {
           const resolvedChatId = String(data.chatId || cleanChatId || '').trim();
           setAwaitingStart(false);
+          setVerifiedLive(true);
           onChangeTelegram(cleanToken, resolvedChatId);
           playSuccessSound();
 
@@ -138,13 +152,16 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
             setIsExpanded(false);
           }, 2400);
         } else {
+          setVerifiedLive(false);
           const hasBotUsername = Boolean(data?.botUsername);
           if (hasBotUsername) {
             setAwaitingStart(true);
             setTestFeedback({
               ok: false,
               waiting: true,
-              msg: `تم التحقق من البوت (@${data.botUsername}) بنجاح! اضغط الزر بالأسفل لفتح البوت على تيليجرام واضغط Start — وبمجرد عودتك هنا سيتم التفعيل تلقائياً فوراً بدون تحديث الصفحة.`,
+              msg:
+                data?.error ||
+                `تم التحقق من البوت (@${data.botUsername}) بنجاح! لازم تفتح البوت وتضغط Start الأول — وبمجرد عودتك هنا سيتم التفعيل تلقائياً فوراً.`,
               botLink: `https://t.me/${data.botUsername}`,
             });
           } else if (!silent) {
@@ -153,7 +170,7 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
               ok: false,
               msg:
                 data?.error ||
-                'تعذر الربط حالياً. تأكد من صحة Bot Token ومن أنك ضغطت Start داخل بوتك على تيليجرام.',
+                'تعذر الإرسال حالياً. تأكد إنك فتحت البوت وضغطت Start الأول، وإن رمز Bot Token صحيح.',
             });
           }
         }
@@ -251,6 +268,10 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
                   <Loader2 className="w-3 h-3 animate-spin" />
                   بانتظار ضغط Start في تيليجرام...
                 </span>
+              ) : needsVerificationTest ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[10px] font-black">
+                  يحتاج اختبار إرسال للتأكيد
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-600/15 text-sky-800 dark:text-sky-200 text-[10px] font-black">
                   غير مُفعّل بعد
@@ -293,33 +314,41 @@ export const WhatsAppFreeAlertConfigCard: React.FC<WhatsAppFreeAlertConfigCardPr
       {/* Collapsible Body */}
       {isExpanded && (
         <div className="mt-3 pt-3 border-t border-sky-500/20 dark:border-sky-400/15 space-y-3">
-          {/* Step 1: Official @BotFather 20-second setup */}
+          {/* Step 1: Clear 2-option setup guide */}
           <div className="rounded-xl bg-white/90 dark:bg-[#0D162E]/90 border border-sky-500/25 p-3 space-y-2 text-[11px]">
             <p className="font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-sky-600" />
-              <span>طريقة التفعيل الرسمية المجانية (30 ثانية — مرة واحدة فقط):</span>
+              <span>كيف تستقبل الطلبات على تيليجرام؟ (خياران مجانيان 100%):</span>
             </p>
-            <ol className="list-decimal list-inside space-y-1 text-[#334155] dark:text-[#CBD5E1] leading-relaxed">
-              <li>
-                افتح بوت تيليجرام الرسمي{' '}
-                <a
-                  href="https://t.me/BotFather"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-black text-sky-700 dark:text-sky-300 underline inline-flex items-center gap-0.5"
-                >
-                  <span>@BotFather</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>{' '}
-                واكتب <code className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/50 font-mono font-bold">/newbot</code> واختر اسماً لبوت متجرك، ثم انسخ رمز <strong>Bot Token</strong>.
-              </li>
-              <li>
-                افتح رابط بوتك الجديد الذي أرسله لك BotFather واضغط زر <strong>Start / بدء</strong> (ليتمكن البوت من إرسال الرسائل إليك).
-              </li>
-              <li>
-                الصق <strong>Bot Token</strong> بالأسفل واضغط <strong>«ربط تلقائي واختبار الإرسال الآن»</strong> — سيكتشف النظام حسابك تلقائياً ويحفظه سحابياً فوراً بدون الحاجة لتحديث الصفحة!
-              </li>
-            </ol>
+            <div className="space-y-1.5 text-[#334155] dark:text-[#CBD5E1] leading-relaxed">
+              <p className="font-bold text-sky-900 dark:text-sky-200">
+                الخيار 1 (الأفضل — بوت باسم متجرك في 30 ثانية):
+              </p>
+              <ol className="list-decimal list-inside space-y-1 pr-1">
+                <li>
+                  افتح{' '}
+                  <a
+                    href="https://t.me/BotFather"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-black text-sky-700 dark:text-sky-300 underline inline-flex items-center gap-0.5"
+                  >
+                    <span>@BotFather</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>{' '}
+                  وابعت <code className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/50 font-mono font-bold">/newbot</code> واختر اسماً لبوتك، وانسخ رمز <strong>Bot Token</strong>.
+                </li>
+                <li>
+                  افتح رابط بوتك الجديد واضغط <strong>Start / بدء</strong> (لازم تضغط Start الأول عشان يقدر يبعتلك).
+                </li>
+                <li>
+                  الصق الرمز بالأسفل واضغط <strong>«ربط تلقائي واختبار الإرسال الآن»</strong>.
+                </li>
+              </ol>
+              <p className="pt-1 border-t border-sky-500/15 text-[10.5px] text-slate-600 dark:text-slate-300">
+                <strong>الخيار 2 (سريع بدون إنشاء بوت):</strong> افتح بوت المنصة العام واضغط <strong>Start</strong> ثم ضع رقم محادثتك (Chat ID) فقط — وستصلك الإشعارات فوراً بعد اختبار الإرسال.
+              </p>
+            </div>
           </div>
 
           {/* Step 2: Token + Auto-detected Chat ID + Test */}

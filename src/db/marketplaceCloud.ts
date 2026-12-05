@@ -261,6 +261,7 @@ export async function publishProductToMarketplace(
 ): Promise<{
   success: boolean;
   cloudSynced: boolean;
+  queuedForRetry?: boolean;
   status: 'pending_approval' | 'approved' | 'rejected';
   error?: string;
 }> {
@@ -367,7 +368,13 @@ export async function publishProductToMarketplace(
         type: 'marketplace_publish',
         payload: safeCloudRow,
       });
-      return { success: true, cloudSynced: false, status: initialStatus };
+      return {
+        success: false,
+        cloudSynced: false,
+        queuedForRetry: true,
+        status: initialStatus,
+        error: 'أنت غير متصل بالإنترنت حالياً — محفوظ عندك وجارٍ الإرسال تلقائياً فور عودة الشبكة',
+      };
     }
 
     let resolvedStatus: 'pending_approval' | 'approved' | 'rejected' = initialStatus;
@@ -397,15 +404,16 @@ export async function publishProductToMarketplace(
         if (serverCloudSynced) {
           return { success: true, cloudSynced: true, status: resolvedStatus };
         }
-        if (data?.cloudError) lastError = data.cloudError;
+        if (data?.cloudError || data?.error) lastError = data.cloudError || data.error;
       } else {
-        lastError = `HTTP ${res.status}`;
+        const errJson = await res.json().catch(() => ({}));
+        lastError = errJson?.error || `HTTP ${res.status}`;
       }
     } catch (e: any) {
       lastError = e?.message;
     }
 
-    // 2. Direct authenticated Supabase upsert fallback (if server used anon or could not pass RLS)
+    // 2. Direct authenticated Supabase upsert fallback (if server could not complete write)
     try {
       const { data: existingRemote } = await supabase
         .from('marketplace_products')
@@ -429,14 +437,20 @@ export async function publishProductToMarketplace(
       lastError = e?.message || lastError;
     }
 
-    // 3. Queue for automatic retry when connection/session stabilizes
+    // 3. Queue for automatic retry when connection/session stabilizes (HONEST failure response!)
     enqueueOfflineMutation({
       workshopId: workshopId || 'default',
       type: 'marketplace_publish',
       payload: { ...safeCloudRow, status: resolvedStatus },
     });
 
-    return { success: true, cloudSynced: false, status: resolvedStatus, error: lastError };
+    return {
+      success: false,
+      cloudSynced: false,
+      queuedForRetry: true,
+      status: resolvedStatus,
+      error: lastError || 'تعذر الرفع للسحابة حالياً — محفوظ عندك وجارٍ إعادة المحاولة تلقائياً',
+    };
   } catch (err: any) {
     console.warn('[Marketplace Cloud Sync Warning]:', err);
     enqueueOfflineMutation({
@@ -444,7 +458,13 @@ export async function publishProductToMarketplace(
       type: 'marketplace_publish',
       payload: safeCloudRow,
     });
-    return { success: true, cloudSynced: false, status: initialStatus, error: err?.message };
+    return {
+      success: false,
+      cloudSynced: false,
+      queuedForRetry: true,
+      status: initialStatus,
+      error: err?.message || 'تعذر الاتصال بالسحابة حالياً',
+    };
   }
 }
 

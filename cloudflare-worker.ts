@@ -38,6 +38,7 @@ import {
   getDefaultBrandPrices,
   computeTrimmedMarketAverage,
 } from './src/utils/unifiedMarketPricing';
+import { handleExtraEdgeApiRoutes } from './cloudflare-extra-routes';
 
 interface AssetsFetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
@@ -91,7 +92,7 @@ interface CloudflareEnv {
 }
 
 const DEFAULT_TAYGOS_V1 = 'https://taygos-apis-768687356856.europe-west2.run.app/api/v1';
-const SUPER_ADMIN_EMAILS = new Set(['hmb.top.tube@gmail.com', 'hmb.top.tupe@gmail.com']);
+const SUPER_ADMIN_EMAILS = new Set(['hmb.top.tube@gmail.com']);
 
 // ============================================================================
 // Official Al-Shamsawiyah Identity Lock + Shared Two-Way Falcon↔Shamousa Brain
@@ -399,9 +400,129 @@ async function verifySupabaseUser(
     if (!res.ok) return null;
     const user: any = await res.json();
     if (!user?.id) return null;
+    // Security hardening: reject unconfirmed email accounts from authenticated API routes
+    if (!user.email_confirmed_at && !user.confirmed_at) {
+      return null;
+    }
     return { id: String(user.id), email: String(user.email || '').toLowerCase() };
   } catch {
     return null;
+  }
+}
+
+// ============================================================================
+// Private Secret Settings Helpers & Sync Failure Telemetry (secret_* keys ONLY)
+// ============================================================================
+
+async function readSecretSetting(env: CloudflareEnv, key: string): Promise<any | null> {
+  if (!key) return null;
+  try {
+    const res = await supabaseRestFetch(
+      env,
+      `platform_settings?select=value&key=eq.${encodeURIComponent(key)}&limit=1`,
+      { method: 'GET' }
+    );
+    if (!res || !res.ok) return null;
+    const rows: any = await res.json().catch(() => []);
+    return Array.isArray(rows) && rows[0]?.value !== undefined ? rows[0].value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSecretSetting(env: CloudflareEnv, key: string, value: any): Promise<boolean> {
+  if (!key) return false;
+  try {
+    const res = await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+      },
+      body: JSON.stringify({
+        key,
+        value,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+    return Boolean(res && res.ok);
+  } catch {
+    return false;
+  }
+}
+
+function stripSecretsFromWorkshopConfig(cfg: any): Record<string, any> {
+  if (!cfg || typeof cfg !== 'object') return {};
+  const clone: Record<string, any> = { ...cfg };
+  delete clone.telegramBotToken;
+  delete clone.telegram_bot_token;
+  delete clone.whatsappAlertApiKey;
+  delete clone.whatsappApiKey;
+  delete clone.callMeBotApiKey;
+  delete clone.callmebotApiKey;
+  return clone;
+}
+
+function stripSecretsFromGlobalConfig(cfg: any): Record<string, any> {
+  if (!cfg || typeof cfg !== 'object') return {};
+  const clone = JSON.parse(JSON.stringify(cfg));
+  const wsSupp = clone?.marketBuilder?.whatsappSupport;
+  if (wsSupp && typeof wsSupp === 'object') {
+    delete wsSupp.telegramBotToken;
+    delete wsSupp.callMeBotApiKey;
+    delete wsSupp.callmebotApiKey;
+  }
+  return clone;
+}
+
+const SYNC_FAIL_ALERT_COOLDOWN_MS = 15 * 60 * 1000;
+const syncFailLastAlerted = new Map<string, number>();
+
+async function recordSyncFailure(
+  env: CloudflareEnv,
+  ctx: EdgeExecutionContext | undefined,
+  info: {
+    route: string;
+    statusCode: number;
+    workshopId?: string;
+    userEmail?: string;
+    reason: string;
+  }
+): Promise<void> {
+  const job = (async () => {
+    try {
+      await supabaseRestFetch(env, 'sync_failures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          route: String(info.route || '').slice(0, 160),
+          status_code: Number(info.statusCode || 500),
+          workshop_id: info.workshopId ? String(info.workshopId).slice(0, 120) : null,
+          user_email: info.userEmail ? String(info.userEmail).slice(0, 160) : null,
+          reason: String(info.reason || '').slice(0, 600),
+          created_at: new Date().toISOString(),
+        }),
+      }).catch(() => {});
+
+      const dedupKey = `${info.workshopId || 'anon'}|${info.route}|${info.statusCode}`;
+      const now = Date.now();
+      const prev = syncFailLastAlerted.get(dedupKey) || 0;
+      if (now - prev >= SYNC_FAIL_ALERT_COOLDOWN_MS) {
+        syncFailLastAlerted.set(dedupKey, now);
+        await notifySuperAdminTechnicalIssue(env, {
+          feature: 'تنبيه تعثر مزامنة سحابية',
+          path: info.route,
+          detail: `كود ${info.statusCode}${info.workshopId ? ` | ورشة: ${info.workshopId}` : ''} — ${info.reason}`,
+          userEmail: info.userEmail || '',
+        });
+      }
+    } catch {}
+  })();
+
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(job);
+  } else {
+    await job;
   }
 }
 
@@ -1425,25 +1546,68 @@ async function handleNativeEdgeApi(
       }
     }
 
-    if (settings && typeof settings === 'object' && !isSuperCaller) {
-      const cloned = JSON.parse(JSON.stringify(settings));
-      const wsSupp = cloned?.marketBuilder?.whatsappSupport;
-      if (wsSupp && typeof wsSupp === 'object') {
-        const hasTg = Boolean(
-          String(wsSupp.telegramBotToken || '').trim() && String(wsSupp.telegramChatId || '').trim()
-        );
-        delete wsSupp.telegramBotToken;
-        delete wsSupp.callMeBotApiKey;
-        wsSupp.telegramConnected = hasTg;
+    const adminSecret = await readSecretSetting(env, 'secret_admin_alerts').catch(() => null);
+    if (settings && typeof settings === 'object') {
+      const wsSupp = settings?.marketBuilder?.whatsappSupport;
+      const legacyToken = String(wsSupp?.telegramBotToken || '').trim();
+      const legacyKey = String(wsSupp?.callMeBotApiKey || wsSupp?.callmebotApiKey || '').trim();
+      const resolvedToken = String(adminSecret?.telegramBotToken || legacyToken || '').trim();
+      const resolvedKey = String(adminSecret?.callMeBotApiKey || legacyKey || '').trim();
+      const resolvedChatId = String(adminSecret?.telegramChatId || wsSupp?.telegramChatId || '').trim();
+
+      // Auto-migrate legacy plaintext tokens out of global_platform_config into secret_admin_alerts
+      if (legacyToken || legacyKey) {
+        const migrateJob = (async () => {
+          await writeSecretSetting(env, 'secret_admin_alerts', {
+            telegramBotToken: resolvedToken,
+            telegramChatId: resolvedChatId,
+            callMeBotApiKey: resolvedKey,
+            phone: String(wsSupp?.phone || adminSecret?.phone || '').trim(),
+            migratedAt: new Date().toISOString(),
+          });
+          const sanitized = stripSecretsFromGlobalConfig(settings);
+          await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Prefer: 'resolution=merge-duplicates,return=minimal',
+            },
+            body: JSON.stringify({
+              key: 'global_platform_config',
+              value: sanitized,
+              updated_at: new Date().toISOString(),
+            }),
+          });
+        })().catch(() => {});
+        if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(migrateJob);
       }
-      return new Response(JSON.stringify({ ok: true, settings: cloned }), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
-          'X-Content-Type-Options': 'nosniff',
-        },
-      });
+
+      if (!isSuperCaller) {
+        const cloned = stripSecretsFromGlobalConfig(settings);
+        if (cloned?.marketBuilder?.whatsappSupport && typeof cloned.marketBuilder.whatsappSupport === 'object') {
+          cloned.marketBuilder.whatsappSupport.telegramConnected = Boolean(resolvedToken && resolvedChatId);
+        }
+        return new Response(JSON.stringify({ ok: true, settings: cloned }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        });
+      }
+
+      // Super Admin caller receives hydrated admin alert fields for seamless editing
+      const superCloned = JSON.parse(JSON.stringify(settings));
+      if (!superCloned.marketBuilder) superCloned.marketBuilder = {};
+      if (!superCloned.marketBuilder.whatsappSupport) superCloned.marketBuilder.whatsappSupport = {};
+      if (resolvedToken) superCloned.marketBuilder.whatsappSupport.telegramBotToken = resolvedToken;
+      if (resolvedKey) superCloned.marketBuilder.whatsappSupport.callMeBotApiKey = resolvedKey;
+      if (resolvedChatId && !superCloned.marketBuilder.whatsappSupport.telegramChatId) {
+        superCloned.marketBuilder.whatsappSupport.telegramChatId = resolvedChatId;
+      }
+      superCloned.marketBuilder.whatsappSupport.telegramConnected = Boolean(resolvedToken && resolvedChatId);
+      return jsonResponse({ ok: true, settings: superCloned }, 200);
     }
     return jsonResponse({ ok: true, settings }, 200);
   }
@@ -1481,6 +1645,26 @@ async function handleNativeEdgeApi(
       await walk(settingsPayload, 'cfg');
     } catch {}
 
+    // Isolate admin Telegram token & CallMeBot API key into secret_admin_alerts before saving public config
+    const wsSupp = settingsPayload?.marketBuilder?.whatsappSupport;
+    if (wsSupp && typeof wsSupp === 'object') {
+      const existingSec = (await readSecretSetting(env, 'secret_admin_alerts').catch(() => null)) || {};
+      const nextToken = String(wsSupp.telegramBotToken || existingSec.telegramBotToken || '').trim();
+      const nextKey = String(
+        wsSupp.callMeBotApiKey || wsSupp.callmebotApiKey || existingSec.callMeBotApiKey || ''
+      ).trim();
+      const nextChatId = String(wsSupp.telegramChatId || existingSec.telegramChatId || '').trim();
+      const nextPhone = String(wsSupp.phone || existingSec.phone || '').trim();
+      await writeSecretSetting(env, 'secret_admin_alerts', {
+        telegramBotToken: nextToken,
+        telegramChatId: nextChatId,
+        callMeBotApiKey: nextKey,
+        phone: nextPhone,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    const publicSanitizedPayload = stripSecretsFromGlobalConfig(settingsPayload);
     const upRes = await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
       method: 'POST',
       headers: {
@@ -1489,7 +1673,7 @@ async function handleNativeEdgeApi(
       },
       body: JSON.stringify({
         key: 'global_platform_config',
-        value: settingsPayload,
+        value: publicSanitizedPayload,
         updated_at: new Date().toISOString(),
       }),
     });
@@ -2439,6 +2623,7 @@ async function handleNativeEdgeApi(
 
     // Instant official free Telegram Bot alert to Workshop Owner (product photos + full cart invoice + 6-digit Deposit Code + 1-tap WhatsApp reply!)
     let telegramAutoSent = false;
+    let telegramErrorReason = '';
     if (wsTgToken && wsTgChatId) {
       const tgRes = await sendTelegramOrderAlert(
         wsTgToken,
@@ -2447,22 +2632,50 @@ async function handleNativeEdgeApi(
         customerReplyWaUrl,
         tgBtnLabel,
         itemPhotos
-      ).catch(() => ({ ok: false }));
+      ).catch(() => ({ ok: false, error: 'تعذر الاتصال بخادم التيليجرام حالياً' }));
       telegramAutoSent = Boolean(tgRes.ok);
-      if (telegramAutoSent && dbSaved) {
-        const markedNotes = String(dbPayload.notes || '').includes('[META:')
-          ? String(dbPayload.notes).replace(/\[META:([^\]]+)\]/, '[META:$1;tgSent=1]')
-          : `${dbPayload.notes || ''} [META:tgSent=1]`.trim();
+      telegramErrorReason = telegramAutoSent ? '' : String((tgRes as any).error || 'تعذر إرسال الإشعار للتيليجرام');
+    } else {
+      telegramErrorReason = 'لم يتم ربط بوت التيليجرام لهذه الورشة بعد — افتح إعدادات المتجر واضغط Start في البوت.';
+    }
+
+    if (dbSaved) {
+      const baseNotes = String(dbPayload.notes || '');
+      let patchedNotes = baseNotes;
+      if (telegramAutoSent) {
+        patchedNotes = baseNotes.includes('[META:')
+          ? baseNotes.replace(/;tgErr=[^;\]]+/g, '').replace(/\[META:([^\]]+)\]/, '[META:$1;tgSent=1]')
+          : `${baseNotes} [META:tgSent=1]`.trim();
+      } else if (telegramErrorReason) {
+        const encErr = encodeURIComponent(telegramErrorReason.slice(0, 140));
+        patchedNotes = baseNotes.includes('[META:')
+          ? baseNotes.replace(/;tgErr=[^;\]]+/g, '').replace(/\[META:([^\]]+)\]/, `[META:$1;tgErr=${encErr}]`)
+          : `${baseNotes} [META:tgErr=${encErr}]`.trim();
+      }
+      await supabaseRestFetch(
+        env,
+        `marketplace_orders?id=eq.${encodeURIComponent(dbPayload.id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({
+            notes: patchedNotes,
+            telegram_notified: telegramAutoSent,
+            telegram_error: telegramAutoSent ? null : telegramErrorReason.slice(0, 260),
+          }),
+        }
+      ).catch(async () => {
+        // Fallback if telegram_notified/telegram_error columns aren't migrated yet
         await supabaseRestFetch(
           env,
           `marketplace_orders?id=eq.${encodeURIComponent(dbPayload.id)}`,
           {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-            body: JSON.stringify({ notes: markedNotes }),
+            body: JSON.stringify({ notes: patchedNotes }),
           }
         ).catch(() => {});
-      }
+      });
     }
 
     // Optional background WhatsApp dispatch (Meta Cloud API / Webhook / legacy CallMeBot if configured)
@@ -2847,10 +3060,15 @@ async function handleNativeEdgeApi(
       if (supRow) {
         supBrand = String(supRow.brand_name || '').trim();
         const sc = supRow.store_config && typeof supRow.store_config === 'object' ? supRow.store_config : {};
+        const supSecret = await readSecretSetting(env, `secret_supplier_alerts:${supRow.id}`).catch(() => null);
         supPhone = String(sc?.whatsappNumber || supRow.phone || supRow.phone_number || '').trim();
-        supKey = String(sc?.whatsappAlertApiKey || '').trim();
-        supTgToken = String(sc?.telegramBotToken || sc?.telegram_bot_token || '').trim();
-        supTgChatId = String(sc?.telegramChatId || sc?.telegram_chat_id || '').trim();
+        supKey = String(supSecret?.whatsappAlertApiKey || sc?.whatsappAlertApiKey || '').trim();
+        supTgToken = String(
+          supSecret?.telegramBotToken || sc?.telegramBotToken || sc?.telegram_bot_token || ''
+        ).trim();
+        supTgChatId = String(
+          supSecret?.telegramChatId || sc?.telegramChatId || sc?.telegram_chat_id || ''
+        ).trim();
       }
     } catch {}
 
@@ -3371,7 +3589,7 @@ async function handleNativeEdgeApi(
   }
 
   if (path === '/api/marketplace/publish' && method === 'POST') {
-    return handleEdgePublishMarketplaceProduct(request, env);
+    return handleEdgePublishMarketplaceProduct(request, env, ctx);
   }
 
   if (path === '/api/store/layout' && method === 'POST') {
@@ -3655,6 +3873,31 @@ async function handleNativeEdgeApi(
   // 19. 100% Free Zero-Key Auto-Translation Engine (Google GTX + MyMemory + optional AI backup)
   if (path === '/api/translate' && method === 'POST') {
     return handleEdgeTranslate(request, url, env);
+  }
+
+  // 20. Extended Cloud-Native Routes (Sync Health, Family Hub, Shamousa Rules/KB, Loyalty, Coupons, B2B, Referrals, Growth, Suppliers ERP, Admin Deep Data)
+  const extraResponse = await handleExtraEdgeApiRoutes(request, url, path, method, {
+    env,
+    ctx,
+    supabaseRestFetch,
+    verifySupabaseUser,
+    querySingleSupabaseRow,
+    jsonResponse,
+    isSuperAdminEmail: (email?: string) => SUPER_ADMIN_EMAILS.has(String(email || '').trim().toLowerCase()),
+    resolveAdminAlertTarget,
+    sendTelegramOrderAlert,
+    readSecretSetting,
+    writeSecretSetting,
+    resolveCallerWorkshopId,
+    resolveWorkshopCandidateIds,
+    loadEdgeWorkshopStoreConfig,
+    saveEdgeWorkshopStoreConfig,
+    recordSyncFailure,
+    uploadDataUriToEdgeSupabaseStorage,
+    stripSecretsFromWorkshopConfig,
+  });
+  if (extraResponse) {
+    return extraResponse;
   }
 
   // Default fallback for unmapped routes: never expose technical details to end users; quietly alert Super Admin
@@ -4522,18 +4765,46 @@ async function loadEdgeWorkshopStoreConfig(
     inlineSc.telegramEnabled = wsRow.telegram_enabled;
   }
   if (!workshopId) return inlineSc;
+
+  let merged: Record<string, any> = { ...inlineSc };
   try {
-    const res = await supabaseRestFetch(
-      env,
-      `platform_settings?select=value&key=eq.${encodeURIComponent(`workshop_store_config:${workshopId}`)}&limit=1`
-    );
-    if (res && res.ok) {
-      const rows: any = await res.json().catch(() => []);
-      const stored = Array.isArray(rows) && rows[0]?.value && typeof rows[0].value === 'object' ? rows[0].value : {};
-      return { ...inlineSc, ...stored };
+    const [psRes, secVal] = await Promise.all([
+      supabaseRestFetch(
+        env,
+        `platform_settings?select=value,updated_at&key=eq.${encodeURIComponent(`workshop_store_config:${workshopId}`)}&limit=1`
+      ).catch(() => null),
+      readSecretSetting(env, `secret_workshop_alerts:${workshopId}`).catch(() => null),
+    ]);
+
+    if (psRes && psRes.ok) {
+      const rows: any = await psRes.json().catch(() => []);
+      const row0 = Array.isArray(rows) ? rows[0] : null;
+      const stored = row0?.value && typeof row0.value === 'object' ? row0.value : {};
+      // Compare updatedAt timestamps so the NEWEST config ALWAYS wins (prevents stale platform_settings overwriting newer workshops.store_config!)
+      const inlineTs = Date.parse(String(inlineSc?.updatedAt || wsRow?.updated_at || '')) || 0;
+      const storedTs = Date.parse(String(stored?.updatedAt || row0?.updated_at || '')) || 0;
+      if (inlineTs > storedTs && Object.keys(inlineSc).length > 0) {
+        merged = { ...stored, ...inlineSc };
+      } else {
+        merged = { ...inlineSc, ...stored };
+      }
+    }
+
+    if (secVal && typeof secVal === 'object') {
+      if (secVal.telegramBotToken && !merged.telegramBotToken) {
+        merged.telegramBotToken = String(secVal.telegramBotToken).trim();
+      } else if (secVal.telegramBotToken) {
+        merged.telegramBotToken = String(secVal.telegramBotToken).trim();
+      }
+      if (secVal.telegramChatId && !merged.telegramChatId) {
+        merged.telegramChatId = String(secVal.telegramChatId).trim();
+      }
+      if (secVal.whatsappAlertApiKey) {
+        merged.whatsappAlertApiKey = String(secVal.whatsappAlertApiKey).trim();
+      }
     }
   } catch {}
-  return inlineSc;
+  return merged;
 }
 
 async function saveEdgeWorkshopStoreConfig(
@@ -4545,7 +4816,7 @@ async function saveEdgeWorkshopStoreConfig(
   const nowIso = new Date().toISOString();
 
   // Auto-offload any inline base64 images inside storeConfig to Supabase Storage so config writes stay tiny & instant
-  const cleanConfig: Record<string, any> = { ...mergedStoreConfig };
+  const cleanConfig: Record<string, any> = { ...mergedStoreConfig, updatedAt: nowIso };
   const imageFields = ['logoArUrl', 'logoEnUrl', 'logoUrl', 'brandLogoUrl', 'coverUrl', 'bannerImageUrl', 'heroBannerUrl', 'promoBannerImageUrl'];
   for (const field of imageFields) {
     const val = cleanConfig[field];
@@ -4561,6 +4832,24 @@ async function saveEdgeWorkshopStoreConfig(
     }
   }
 
+  // Isolate secret tokens into secret_workshop_alerts:<workshopId> and strip them from public JSON copies
+  const tgChatId = String(cleanConfig?.telegramChatId || cleanConfig?.telegram_chat_id || '').trim();
+  const tgToken = String(cleanConfig?.telegramBotToken || cleanConfig?.telegram_bot_token || '').trim();
+  const waKey = String(cleanConfig?.whatsappAlertApiKey || cleanConfig?.whatsappApiKey || '').trim();
+  if (tgToken || waKey || tgChatId) {
+    await writeSecretSetting(env, `secret_workshop_alerts:${workshopId}`, {
+      telegramBotToken: tgToken,
+      telegramChatId: tgChatId,
+      whatsappAlertApiKey: waKey,
+      updatedAt: nowIso,
+    }).catch(() => {});
+  }
+
+  const publicSafeConfig = stripSecretsFromWorkshopConfig(cleanConfig);
+  publicSafeConfig.telegramConnected = Boolean(
+    tgChatId && (cleanConfig.telegramConnected === true || tgToken)
+  );
+
   const upRes = await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
     method: 'POST',
     headers: {
@@ -4569,22 +4858,19 @@ async function saveEdgeWorkshopStoreConfig(
     },
     body: JSON.stringify({
       key: `workshop_store_config:${workshopId}`,
-      value: cleanConfig,
+      value: publicSafeConfig,
       updated_at: nowIso,
     }),
   }).catch(() => null);
 
   let wsPatchedOk = false;
   try {
-    const tgChatId = String(cleanConfig?.telegramChatId || cleanConfig?.telegram_chat_id || '').trim();
-    const tgToken = String(cleanConfig?.telegramBotToken || cleanConfig?.telegram_bot_token || '').trim();
     const wsPatch: Record<string, any> = {
-      store_config: cleanConfig,
-      telegram_enabled: cleanConfig?.telegramEnabled !== false,
+      store_config: publicSafeConfig,
+      telegram_enabled: publicSafeConfig?.telegramEnabled !== false,
       updated_at: nowIso,
     };
     if (tgChatId) wsPatch.telegram_chat_id = tgChatId;
-    if (tgToken) wsPatch.telegram_bot_token = tgToken;
     const wsRes = await supabaseRestFetch(env, `workshops?id=eq.${encodeURIComponent(workshopId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
@@ -4596,24 +4882,52 @@ async function saveEdgeWorkshopStoreConfig(
   return Boolean((upRes && upRes.ok) || wsPatchedOk);
 }
 
-async function handleEdgePublishMarketplaceProduct(request: Request, env: CloudflareEnv): Promise<Response> {
+async function handleEdgePublishMarketplaceProduct(
+  request: Request,
+  env: CloudflareEnv,
+  ctx?: EdgeExecutionContext
+): Promise<Response> {
   const caller = await verifySupabaseUser(request, env);
   if (!caller) {
-    return jsonResponse({ error: 'يجب تسجيل الدخول لنشر المنتجات في المتجر والسوق' }, 401);
+    await recordSyncFailure(env, ctx, {
+      route: '/api/marketplace/publish',
+      statusCode: 401,
+      userEmail: request.headers.get('x-user-email') || '',
+      reason: 'جلسة المستخدم غير صالحة أو الإيميل غير مؤكد عند نشر منتج',
+    });
+    return jsonResponse({ success: false, cloudSynced: false, error: 'يجب تسجيل الدخول لنشر المنتجات في المتجر والسوق' }, 401);
   }
   const product: any = await request.json().catch(() => null);
   if (!product || !product.id || (!product.product_name && !product.productName)) {
-    return jsonResponse({ error: 'بيانات المنتج غير مكتملة' }, 400);
+    return jsonResponse({ success: false, cloudSynced: false, error: 'بيانات المنتج غير مكتملة' }, 400);
   }
 
   const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
   const { ws: callerWs, ids: callerIds } = await resolveWorkshopCandidateIds(env, caller);
+  // Auto-backfill missing owner_uid when matched by email so future RLS & ownership checks always succeed!
+  if (
+    callerWs?.id &&
+    !callerWs.owner_uid &&
+    caller.email &&
+    String(callerWs.email || '').trim().toLowerCase() === caller.email.toLowerCase()
+  ) {
+    const backfillJob = supabaseRestFetch(
+      env,
+      `workshops?id=eq.${encodeURIComponent(String(callerWs.id))}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ owner_uid: caller.id }),
+      }
+    ).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(backfillJob);
+  }
   const callerWid = String(callerWs?.id || callerIds[0] || caller.id);
   const wid = isSuper
     ? String(product.workshop_id || product.workshopId || callerWid)
     : callerWid;
   if (!wid || wid === 'ALL_WORKSHOPS') {
-    return jsonResponse({ error: 'تعذر تحديد معرف الورشة المصرح به' }, 400);
+    return jsonResponse({ success: false, cloudSynced: false, error: 'تعذر تحديد معرف الورشة المصرح به' }, 400);
   }
 
   const existing = await querySingleSupabaseRow(env, 'marketplace_products', 'id', String(product.id), false);
@@ -4624,7 +4938,14 @@ async function handleEdgePublishMarketplaceProduct(request: Request, env: Cloudf
     String(existing.workshop_id) !== wid &&
     !callerIds.includes(String(existing.workshop_id))
   ) {
-    return jsonResponse({ error: 'غير مصرح بتعديل منتج يتبع ورشة أخرى' }, 403);
+    await recordSyncFailure(env, ctx, {
+      route: '/api/marketplace/publish',
+      statusCode: 403,
+      workshopId: wid,
+      userEmail: caller.email,
+      reason: `تعارض ملكية منتج (${product.id}) بين الورشة ${existing.workshop_id} و ${wid}`,
+    });
+    return jsonResponse({ success: false, cloudSynced: false, error: 'غير مصرح بتعديل منتج يتبع ورشة أخرى' }, 403);
   }
 
   const finalWorkshopId = existing?.workshop_id ? String(existing.workshop_id) : wid;
@@ -4708,6 +5029,13 @@ async function handleEdgePublishMarketplaceProduct(request: Request, env: Cloudf
 
   if (!upRes || !upRes.ok) {
     const errText = upRes ? await upRes.text().catch(() => '') : '';
+    await recordSyncFailure(env, ctx, {
+      route: '/api/marketplace/publish',
+      statusCode: upRes?.status || 502,
+      workshopId: finalWorkshopId,
+      userEmail: caller.email,
+      reason: errText || 'فشل حفظ المنتج في marketplace_products',
+    });
     return jsonResponse({ success: false, cloudSynced: false, cloudError: errText || 'تعذر المزامنة السحابية' }, 502);
   }
 
@@ -4930,7 +5258,20 @@ async function handleEdgeGetStoreConfig(
     }
   }
   const resolvedWid = String(existingWs?.id || targetWid);
-  const storeConfig = await loadEdgeWorkshopStoreConfig(env, resolvedWid, existingWs).catch(() => ({}));
+  const fullConfig: Record<string, any> = await loadEdgeWorkshopStoreConfig(env, resolvedWid, existingWs).catch(
+    () => ({} as Record<string, any>)
+  );
+  // Never expose raw bot tokens to non-Super-Admin clients; expose connection state cleanly
+  const storeConfig = isSuper
+    ? fullConfig
+    : {
+        ...stripSecretsFromWorkshopConfig(fullConfig),
+        hasPersonalTelegramBot: Boolean(fullConfig?.telegramBotToken || fullConfig?.telegram_bot_token),
+        telegramConnected: Boolean(
+          (fullConfig?.telegramChatId || fullConfig?.telegram_chat_id) &&
+            (fullConfig?.telegramConnected === true || fullConfig?.telegramBotToken || fullConfig?.telegram_bot_token)
+        ),
+      };
   return jsonResponse({ success: true, workshopId: resolvedWid, storeConfig }, 200);
 }
 
@@ -4941,7 +5282,13 @@ async function handleEdgeSaveStoreConfig(
 ): Promise<Response> {
   const caller = await verifySupabaseUser(request, env);
   if (!caller) {
-    return jsonResponse({ error: 'يجب تسجيل الدخول لحفظ إعدادات المتجر' }, 401);
+    await recordSyncFailure(env, ctx, {
+      route: '/api/store/config',
+      statusCode: 401,
+      userEmail: request.headers.get('x-user-email') || '',
+      reason: 'جلسة المستخدم غير صالحة أو الإيميل غير مؤكد عند حفظ إعدادات المتجر',
+    });
+    return jsonResponse({ success: false, cloudSynced: false, error: 'يجب تسجيل الدخول لحفظ إعدادات المتجر' }, 401);
   }
   const body: any = await request.json().catch(() => null);
   const isSuper = SUPER_ADMIN_EMAILS.has(caller.email);
@@ -4950,7 +5297,7 @@ async function handleEdgeSaveStoreConfig(
   let targetWid = isSuper && requestedWid ? requestedWid : callerWid || requestedWid;
 
   if (!targetWid) {
-    return jsonResponse({ error: 'تعذر تحديد الورشة المطلوبة' }, 400);
+    return jsonResponse({ success: false, cloudSynced: false, error: 'تعذر تحديد الورشة المطلوبة' }, 400);
   }
 
   // Verify ownership if non-super-admin (supports UUID, store_slug, owner_uid, or email lookup)
@@ -4965,15 +5312,52 @@ async function handleEdgeSaveStoreConfig(
     const ownsByEmail =
       Boolean(caller.email) && String(existingWs.email || '').trim().toLowerCase() === caller.email.toLowerCase();
     if (!ownsById && !ownsByEmail) {
-      return jsonResponse({ error: 'صلاحيات غير كافية لتعديل إعدادات هذا المتجر' }, 403);
+      await recordSyncFailure(env, ctx, {
+        route: '/api/store/config',
+        statusCode: 403,
+        workshopId: targetWid,
+        userEmail: caller.email,
+        reason: `صلاحيات غير كافية لتعديل إعدادات المتجر (${existingWs.id})`,
+      });
+      return jsonResponse({ success: false, cloudSynced: false, error: 'صلاحيات غير كافية لتعديل إعدادات هذا المتجر' }, 403);
+    }
+    // Auto-backfill owner_uid when matched by email with missing owner_uid
+    if (!existingWs.owner_uid && ownsByEmail && existingWs.id) {
+      const bfJob = supabaseRestFetch(
+        env,
+        `workshops?id=eq.${encodeURIComponent(String(existingWs.id))}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ owner_uid: caller.id }),
+        }
+      ).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(bfJob);
     }
   }
   if (existingWs?.id) {
     targetWid = String(existingWs.id);
   }
 
-  const incomingCfg = body?.storeConfig && typeof body.storeConfig === 'object' ? body.storeConfig : {};
-  const existingSc = await loadEdgeWorkshopStoreConfig(env, targetWid, existingWs).catch(() => ({}));
+  const incomingCfg = body?.storeConfig && typeof body.storeConfig === 'object' ? { ...body.storeConfig } : {};
+  const existingSc: Record<string, any> = await loadEdgeWorkshopStoreConfig(env, targetWid, existingWs).catch(
+    () => ({} as Record<string, any>)
+  );
+  // Preserve existing secret token if client didn't re-supply it (since GET masks it for non-Super-Admin!)
+  if (
+    !incomingCfg.telegramBotToken &&
+    !incomingCfg.clearTelegramBotToken &&
+    existingSc?.telegramBotToken
+  ) {
+    incomingCfg.telegramBotToken = existingSc.telegramBotToken;
+  }
+  if (
+    !incomingCfg.whatsappAlertApiKey &&
+    !incomingCfg.clearWhatsappAlertApiKey &&
+    existingSc?.whatsappAlertApiKey
+  ) {
+    incomingCfg.whatsappAlertApiKey = existingSc.whatsappAlertApiKey;
+  }
   const nowIso = new Date().toISOString();
   const mergedStoreConfig = {
     ...existingSc,
@@ -4981,7 +5365,7 @@ async function handleEdgeSaveStoreConfig(
     updatedAt: nowIso,
   };
 
-  // 1) GUARANTEED Cloud Persistence in platform_settings (works even when workshops table lacks store_config column!)
+  // 1) GUARANTEED Cloud Persistence in platform_settings + secret_workshop_alerts + workshops.store_config
   const settingsSaved = await saveEdgeWorkshopStoreConfig(env, targetWid, mergedStoreConfig).catch(() => false);
 
   // 2) Best-effort sync of custom store logo onto workshops columns (NEVER fails store config save!)
@@ -5058,11 +5442,44 @@ async function handleEdgeSaveStoreConfig(
     }
   } catch {}
 
+  const cloudSynced = Boolean(settingsSaved || (wsPatchRes && wsPatchRes.ok));
+  if (!cloudSynced) {
+    await recordSyncFailure(env, ctx, {
+      route: '/api/store/config',
+      statusCode: 502,
+      workshopId: targetWid,
+      userEmail: caller.email,
+      reason: 'تعذر كتابة إعدادات المتجر في Supabase',
+    });
+    return jsonResponse(
+      {
+        success: false,
+        cloudSynced: false,
+        workshopId: targetWid,
+        error: 'تعذر حفظ إعدادات المتجر سحابياً حالياً — حاول مجدداً',
+      },
+      502
+    );
+  }
+
+  const safeResponseConfig = isSuper
+    ? mergedStoreConfig
+    : {
+        ...stripSecretsFromWorkshopConfig(mergedStoreConfig),
+        hasPersonalTelegramBot: Boolean(mergedStoreConfig.telegramBotToken || mergedStoreConfig.telegram_bot_token),
+        telegramConnected: Boolean(
+          (mergedStoreConfig.telegramChatId || mergedStoreConfig.telegram_chat_id) &&
+            (mergedStoreConfig.telegramConnected === true ||
+              mergedStoreConfig.telegramBotToken ||
+              mergedStoreConfig.telegram_bot_token)
+        ),
+      };
+
   return jsonResponse({
     success: true,
-    cloudSynced: Boolean(settingsSaved || (wsPatchRes && wsPatchRes.ok)),
+    cloudSynced: true,
     workshopId: targetWid,
-    storeConfig: mergedStoreConfig,
+    storeConfig: safeResponseConfig,
     telegramCatchUpSent,
   });
 }
@@ -5206,19 +5623,44 @@ async function dispatchOrderRowToWorkshopTelegram(
     itemPhotos
   ).catch(() => ({ ok: false, error: 'تعذر الاتصال بخادم التيليجرام' }));
 
-  if (tgRes.ok && row.id && !metaStr.includes('tgSent=1')) {
-    const markedNotes = rawNotes.includes('[META:')
-      ? rawNotes.replace(/\[META:([^\]]+)\]/, '[META:$1;tgSent=1]')
-      : `${rawNotes} [META:tgSent=1]`.trim();
+  if (row.id) {
+    const errReason = tgRes.ok ? '' : String((tgRes as any).error || 'تعذر إرسال إشعار الطلب للتيليجرام');
+    let nextNotes = rawNotes;
+    if (tgRes.ok) {
+      nextNotes = rawNotes.includes('[META:')
+        ? rawNotes
+            .replace(/;tgErr=[^;\]]+/g, '')
+            .replace(/\[META:([^\]]+)\]/, metaStr.includes('tgSent=1') ? '[META:$1]' : '[META:$1;tgSent=1]')
+        : `${rawNotes} [META:tgSent=1]`.trim();
+    } else {
+      const encErr = encodeURIComponent(errReason.slice(0, 140));
+      nextNotes = rawNotes.includes('[META:')
+        ? rawNotes.replace(/;tgErr=[^;\]]+/g, '').replace(/\[META:([^\]]+)\]/, `[META:$1;tgErr=${encErr}]`)
+        : `${rawNotes} [META:tgErr=${encErr}]`.trim();
+    }
     await supabaseRestFetch(
       env,
       `marketplace_orders?id=eq.${encodeURIComponent(String(row.id))}`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-        body: JSON.stringify({ notes: markedNotes }),
+        body: JSON.stringify({
+          notes: nextNotes,
+          telegram_notified: Boolean(tgRes.ok),
+          telegram_error: tgRes.ok ? null : errReason.slice(0, 260),
+        }),
       }
-    ).catch(() => {});
+    ).catch(async () => {
+      await supabaseRestFetch(
+        env,
+        `marketplace_orders?id=eq.${encodeURIComponent(String(row.id))}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ notes: nextNotes }),
+        }
+      ).catch(() => {});
+    });
   }
 
   return { ok: Boolean(tgRes.ok), error: (tgRes as any).error };
@@ -5373,7 +5815,29 @@ async function handleEdgeGetWorkshopOrders(
       marketplaceStatus: mpStatusMatch ? mpStatusMatch[1] : (depVerified ? 'in_production' : 'pending_approval'),
       isClientDataHiddenFromArtisan: isHidden,
       orderSource: sourceMatch ? sourceMatch[1] : 'direct_store',
-      telegramSent: metaStr.includes('tgSent=1'),
+      telegramSent: metaStr.includes('tgSent=1') || row.telegram_notified === true,
+      telegram_notified:
+        typeof row.telegram_notified === 'boolean'
+          ? row.telegram_notified
+          : metaStr.includes('tgSent=1')
+          ? true
+          : metaStr.includes('tgErr=')
+          ? false
+          : undefined,
+      telegramNotified:
+        typeof row.telegram_notified === 'boolean'
+          ? row.telegram_notified
+          : metaStr.includes('tgSent=1')
+          ? true
+          : metaStr.includes('tgErr=')
+          ? false
+          : undefined,
+      telegram_error:
+        row.telegram_error ||
+        (metaStr.match(/tgErr=([^;\]]+)/)?.[1] ? decodeURIComponent(metaStr.match(/tgErr=([^;\]]+)/)![1]) : null),
+      telegramError:
+        row.telegram_error ||
+        (metaStr.match(/tgErr=([^;\]]+)/)?.[1] ? decodeURIComponent(metaStr.match(/tgErr=([^;\]]+)/)![1]) : null),
       notes: cleanNotes || undefined,
       createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
       updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
@@ -5587,11 +6051,43 @@ async function handleEdgeUpdateSupplierStoreConfig(
   const nextSlug = body.storeSlug
     ? String(body.storeSlug).trim().toLowerCase().replace(/[^a-z0-9\u0600-\u06FF-]+/g, '-')
     : supplier.store_slug;
-  const mergedStoreConfig = {
+  const existingSupSec =
+    (await readSecretSetting(env, `secret_supplier_alerts:${supplier.id}`).catch(() => null)) || {};
+  const incomingStoreCfg = body.storeConfig && typeof body.storeConfig === 'object' ? { ...body.storeConfig } : {};
+  const nextSupTgToken = String(
+    incomingStoreCfg.telegramBotToken ||
+      incomingStoreCfg.telegram_bot_token ||
+      existingSupSec.telegramBotToken ||
+      supplier.store_config?.telegramBotToken ||
+      ''
+  ).trim();
+  const nextSupWaKey = String(
+    incomingStoreCfg.whatsappAlertApiKey ||
+      existingSupSec.whatsappAlertApiKey ||
+      supplier.store_config?.whatsappAlertApiKey ||
+      ''
+  ).trim();
+  const nextSupTgChatId = String(
+    incomingStoreCfg.telegramChatId ||
+      incomingStoreCfg.telegram_chat_id ||
+      existingSupSec.telegramChatId ||
+      supplier.store_config?.telegramChatId ||
+      ''
+  ).trim();
+  if (nextSupTgToken || nextSupWaKey || nextSupTgChatId) {
+    await writeSecretSetting(env, `secret_supplier_alerts:${supplier.id}`, {
+      telegramBotToken: nextSupTgToken,
+      telegramChatId: nextSupTgChatId,
+      whatsappAlertApiKey: nextSupWaKey,
+      updatedAt: nowIso,
+    }).catch(() => {});
+  }
+  const mergedStoreConfig = stripSecretsFromWorkshopConfig({
     ...(supplier.store_config && typeof supplier.store_config === 'object' ? supplier.store_config : {}),
-    ...(body.storeConfig && typeof body.storeConfig === 'object' ? body.storeConfig : {}),
+    ...incomingStoreCfg,
+    telegramConnected: Boolean(nextSupTgChatId && (nextSupTgToken || incomingStoreCfg.telegramConnected === true)),
     updatedAt: nowIso,
-  };
+  });
   const patchBody: Record<string, any> = {
     brand_name: body.brandName ? String(body.brandName).trim() : supplier.brand_name,
     phone: body.phone !== undefined ? String(body.phone).trim() : supplier.phone,
@@ -5930,8 +6426,15 @@ async function handleEdgeGetPublicSupplierStore(
     owner_unlock_pin: _p1,
     email: _e,
     owner_uid: _u,
-    ...safeSupplier
+    ...rawSafeSupplier
   } = sup;
+  const safeSupplier = {
+    ...rawSafeSupplier,
+    store_config:
+      rawSafeSupplier.store_config && typeof rawSafeSupplier.store_config === 'object'
+        ? stripSecretsFromWorkshopConfig(rawSafeSupplier.store_config)
+        : rawSafeSupplier.store_config,
+  };
 
   if (suspended || hiddenStorefront) {
     return jsonResponse({
@@ -6667,13 +7170,31 @@ async function sendTelegramOrderAlert(
       return { ok: true };
     }
     const desc = String(data?.description || '').toLowerCase();
-    if (desc.includes('chat not found') || desc.includes('bot was blocked')) {
+    if (desc.includes('chat not found') || desc.includes('user not found') || desc.includes('peer_id_invalid')) {
       return {
         ok: false,
-        error: 'لم يتمكن البوت من الوصول لحسابك. افتح البوت على تيليجرام واضغط Start ثم أعد المحاولة.',
+        error: 'لازم تفتح البوت على تيليجرام وتضغط Start الأول عشان يقدر يبعتلك الإشعارات.',
       };
     }
-    return { ok: false, error: data?.description || 'تعذر الإرسال عبر تيليجرام.' };
+    if (desc.includes('bot was blocked') || desc.includes('user is deactivated') || desc.includes('forbidden')) {
+      return {
+        ok: false,
+        error: 'البوت محظور عندك على تيليجرام — افتح البوت واضغط Unblock ثم Start وجرب تاني.',
+      };
+    }
+    if (desc.includes('unauthorized') || desc.includes('not found')) {
+      return {
+        ok: false,
+        error: 'رمز البوت (Bot Token) غير صحيح أو تم إلغاؤه من @BotFather — راجعه وحاول تاني.',
+      };
+    }
+    if (desc.includes('too many requests')) {
+      return {
+        ok: false,
+        error: 'تيليجرام طلب الانتظار لحظات قبل إرسال رسالة جديدة — جرب بعد 10 ثواني.',
+      };
+    }
+    return { ok: false, error: 'تعذر الإرسال عبر تيليجرام حالياً — تأكد إنك فتحت البوت وضغطت Start الأول.' };
   } catch {
     return { ok: false, error: 'انتهت مهلة الاتصال بخادم تيليجرام، حاول مجدداً.' };
   } finally {
@@ -6689,18 +7210,27 @@ async function resolveAdminAlertTarget(
   let cfgTgToken = '';
   let cfgTgChatId = '';
   try {
-    const res = await supabaseRestFetch(
-      env,
-      'platform_settings?select=value&key=eq.global_platform_config&limit=1',
-      { method: 'GET' }
-    );
-    if (res && res.ok) {
-      const rows: any = await res.json().catch(() => []);
-      const wsSupport = rows?.[0]?.value?.marketBuilder?.whatsappSupport;
-      cfgPhone = formatEgyptWhatsappPhone(String(wsSupport?.phone || ''));
-      cfgKey = String(wsSupport?.callmebotApiKey || '').trim();
-      cfgTgToken = String(wsSupport?.telegramBotToken || '').trim();
-      cfgTgChatId = String(wsSupport?.telegramChatId || '').trim();
+    const secretAdmin = await readSecretSetting(env, 'secret_admin_alerts').catch(() => null);
+    if (secretAdmin && typeof secretAdmin === 'object') {
+      cfgPhone = formatEgyptWhatsappPhone(String(secretAdmin.phone || ''));
+      cfgKey = String(secretAdmin.callMeBotApiKey || secretAdmin.callmebotApiKey || '').trim();
+      cfgTgToken = String(secretAdmin.telegramBotToken || '').trim();
+      cfgTgChatId = String(secretAdmin.telegramChatId || '').trim();
+    }
+    if (!cfgTgToken || !cfgTgChatId || !cfgPhone) {
+      const res = await supabaseRestFetch(
+        env,
+        'platform_settings?select=value&key=eq.global_platform_config&limit=1',
+        { method: 'GET' }
+      );
+      if (res && res.ok) {
+        const rows: any = await res.json().catch(() => []);
+        const wsSupport = rows?.[0]?.value?.marketBuilder?.whatsappSupport;
+        if (!cfgPhone) cfgPhone = formatEgyptWhatsappPhone(String(wsSupport?.phone || ''));
+        if (!cfgKey) cfgKey = String(wsSupport?.callMeBotApiKey || wsSupport?.callmebotApiKey || '').trim();
+        if (!cfgTgToken) cfgTgToken = String(wsSupport?.telegramBotToken || '').trim();
+        if (!cfgTgChatId) cfgTgChatId = String(wsSupport?.telegramChatId || '').trim();
+      }
     }
   } catch {}
 
@@ -9149,29 +9679,28 @@ async function getOrCreateVapidKeys(env: CloudflareEnv): Promise<StoredVapidKeys
 
   if (cachedVapidKeys) return cachedVapidKeys;
 
-  // 2. Read persistent VAPID keys from Supabase platform_settings
+  // 2. Read persistent VAPID keys from secret_web_push_vapid_keys_v1 (with seamless legacy fallback + auto-migrate)
   try {
-    const res = await supabaseRestFetch(
-      env,
-      'platform_settings?select=value&key=eq.web_push_vapid_keys_v1&limit=1',
-      { method: 'GET' }
-    );
-    if (res && res.ok) {
-      const rows: any = await res.json().catch(() => []);
-      const val = Array.isArray(rows) ? rows[0]?.value : null;
-      if (val?.publicKey && val?.privateJwk?.d) {
-        cachedVapidKeys = {
-          publicKey: String(val.publicKey),
-          privateJwk: val.privateJwk as JsonWebKey,
-          subject: String(val.subject || 'mailto:hmb.top.tube@gmail.com'),
-          createdAt: val.createdAt,
-        };
-        return cachedVapidKeys;
+    let val = await readSecretSetting(env, 'secret_web_push_vapid_keys_v1');
+    if (!val?.publicKey || !val?.privateJwk?.d) {
+      const legacyVal = await readSecretSetting(env, 'web_push_vapid_keys_v1');
+      if (legacyVal?.publicKey && legacyVal?.privateJwk?.d) {
+        val = legacyVal;
+        await writeSecretSetting(env, 'secret_web_push_vapid_keys_v1', legacyVal).catch(() => {});
       }
+    }
+    if (val?.publicKey && val?.privateJwk?.d) {
+      cachedVapidKeys = {
+        publicKey: String(val.publicKey),
+        privateJwk: val.privateJwk as JsonWebKey,
+        subject: String(val.subject || 'mailto:hmb.top.tube@gmail.com'),
+        createdAt: val.createdAt,
+      };
+      return cachedVapidKeys;
     }
   } catch {}
 
-  // 3. First-time auto-generation (ECDSA P-256) & persist to platform_settings
+  // 3. First-time auto-generation (ECDSA P-256) & persist strictly to secret_web_push_vapid_keys_v1
   try {
     const keyPair = (await crypto.subtle.generateKey(
       { name: 'ECDSA', namedCurve: 'P-256' },
@@ -9188,14 +9717,7 @@ async function getOrCreateVapidKeys(env: CloudflareEnv): Promise<StoredVapidKeys
       createdAt: new Date().toISOString(),
     };
 
-    await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({
-        key: 'web_push_vapid_keys_v1',
-        value: generated,
-      }),
-    });
+    await writeSecretSetting(env, 'secret_web_push_vapid_keys_v1', generated);
 
     cachedVapidKeys = generated;
     return generated;
@@ -9206,15 +9728,20 @@ async function getOrCreateVapidKeys(env: CloudflareEnv): Promise<StoredVapidKeys
 
 async function readStoredPushSubscriptions(env: CloudflareEnv): Promise<StoredPushSubscription[]> {
   try {
-    const res = await supabaseRestFetch(
-      env,
-      'platform_settings?select=value&key=eq.web_push_subscriptions_v1&limit=1',
-      { method: 'GET' }
-    );
-    if (!res || !res.ok) return [];
-    const rows: any = await res.json().catch(() => []);
-    const list = Array.isArray(rows) ? rows[0]?.value?.subscriptions : null;
-    return Array.isArray(list) ? list : [];
+    const secVal = await readSecretSetting(env, 'secret_web_push_subscriptions_v1');
+    if (Array.isArray(secVal?.subscriptions)) {
+      return secVal.subscriptions;
+    }
+    // Seamless fallback & auto-migrate from legacy key so zero existing devices break
+    const legacyVal = await readSecretSetting(env, 'web_push_subscriptions_v1');
+    if (Array.isArray(legacyVal?.subscriptions)) {
+      await writeSecretSetting(env, 'secret_web_push_subscriptions_v1', {
+        subscriptions: legacyVal.subscriptions,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+      return legacyVal.subscriptions;
+    }
+    return [];
   } catch {
     return [];
   }
@@ -9224,18 +9751,11 @@ async function writeStoredPushSubscriptions(
   env: CloudflareEnv,
   subscriptions: StoredPushSubscription[]
 ): Promise<void> {
-  // Keep latest 500 active devices cleanly
+  // Keep latest 500 active devices cleanly under secret_* key
   const trimmed = subscriptions.slice(-500);
-  await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
-    method: 'POST',
-    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({
-      key: 'web_push_subscriptions_v1',
-      value: {
-        subscriptions: trimmed,
-        updatedAt: new Date().toISOString(),
-      },
-    }),
+  await writeSecretSetting(env, 'secret_web_push_subscriptions_v1', {
+    subscriptions: trimmed,
+    updatedAt: new Date().toISOString(),
   });
 }
 

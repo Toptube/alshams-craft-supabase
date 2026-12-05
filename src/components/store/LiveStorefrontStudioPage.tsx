@@ -642,14 +642,16 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
           saveWorkshopStoreLayout(tenantId, layoutCols, productOrder, profile.email),
         ]);
         setArtisanConfig(nextCfg);
-        setHasUnsavedChanges(false);
-        playSuccessSound();
-        triggerHaptic(30);
-        showToast(
-          cfgRes?.cloudSynced
-            ? 'تم نشر متجرك سحابياً بكل التعديلات والسمة للعملاء بنجاح 🚀'
-            : `تم الحفظ محلياً — تعذر الرفع السحابي${cfgRes?.error ? ` (${cfgRes.error})` : ''}، تحقق من تسجيل الدخول.`
-        );
+        setHasUnsavedChanges(!cfgRes?.cloudSynced);
+        if (cfgRes?.cloudSynced) {
+          playSuccessSound();
+          triggerHaptic(30);
+          showToast('تمت المزامنة سحابياً ✅ — كل التعديلات والسمة ظاهرة للعملاء الآن!');
+        } else {
+          showToast(
+            `محفوظ عندك فقط، جارٍ الإرسال تلقائياً...${cfgRes?.error ? ` (${cfgRes.error})` : ''}`
+          );
+        }
       }
     } finally {
       setPublishing(false);
@@ -1838,11 +1840,11 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
               profile.email
             ).catch(() => {});
             const cfgRes = await saveArtisanStoreConfigCloud(tenantId, nextArtCfg, profile.email);
-            setHasUnsavedChanges(false);
+            setHasUnsavedChanges(!cfgRes?.cloudSynced);
             showToast(
               cfgRes?.cloudSynced
-                ? '✓ تم تفعيل السمة وحفظها سحابياً لعملائك فورياً!'
-                : `تم حفظ السمة محلياً فقط — تعذرت المزامنة السحابية${cfgRes?.error ? ` (${cfgRes.error})` : ''}.`
+                ? 'تمت المزامنة سحابياً ✅ — السمة الجديدة ظاهرة لعملائك الآن!'
+                : `محفوظ عندك فقط، جارٍ الإرسال تلقائياً...${cfgRes?.error ? ` (${cfgRes.error})` : ''}`
             );
           }
         }}

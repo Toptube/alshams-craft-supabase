@@ -866,7 +866,7 @@ async function handleShamousaChatInternal(
     const trainingResult = await processTrainingInteraction(
       'shamousa',
       userMessage,
-      userEmail || 'hmb.top.tupe@gmail.com'
+      userEmail || 'hmb.top.tube@gmail.com'
     );
     if (trainingResult.handled) {
       return {

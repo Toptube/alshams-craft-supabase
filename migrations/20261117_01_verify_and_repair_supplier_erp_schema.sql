@@ -278,14 +278,14 @@ BEGIN
           WHERE ps.id::text = %I.supplier_id::text
           AND (ps.owner_uid::text = auth.uid()::text OR lower(ps.email) = lower(auth.jwt() ->> ''email''))
         )
-        OR lower(auth.jwt() ->> ''email'') IN (''hmb.top.tube@gmail.com'', ''hmb.top.tupe@gmail.com'')
+        OR lower(auth.jwt() ->> ''email'') = ''hmb.top.tube@gmail.com''
       ) WITH CHECK (
         EXISTS (
           SELECT 1 FROM public.platform_suppliers ps
           WHERE ps.id::text = %I.supplier_id::text
           AND (ps.owner_uid::text = auth.uid()::text OR lower(ps.email) = lower(auth.jwt() ->> ''email''))
         )
-        OR lower(auth.jwt() ->> ''email'') IN (''hmb.top.tube@gmail.com'', ''hmb.top.tupe@gmail.com'')
+        OR lower(auth.jwt() ->> ''email'') = ''hmb.top.tube@gmail.com''
       );',
       tbl, tbl, tbl, tbl
     );

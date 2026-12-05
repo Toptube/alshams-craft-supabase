@@ -590,7 +590,7 @@ export class GeminiAIProvider {
       const trainingResult = await processTrainingInteraction(
         'falcon',
         String(message).trim(),
-        userEmail || 'hmb.top.tupe@gmail.com'
+        userEmail || 'hmb.top.tube@gmail.com'
       );
       if (trainingResult.handled) {
         return {

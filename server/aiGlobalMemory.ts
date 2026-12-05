@@ -61,18 +61,12 @@ try {
 
 /**
  * Super Admin check:
- * Approved email: hmb.top.tupe@gmail.com (Eng. Hossam / الباشمهندس حسام)
- * Also handles variations (hmb.top.tube@gmail.com, case insensitive)
+ * Approved email: hmb.top.tube@gmail.com (Eng. Hossam / الباشمهندس حسام)
  */
 export function isSuperAdmin(email?: string): boolean {
   if (!email || typeof email !== 'string') return false;
   const normalized = email.toLowerCase().trim();
-  return (
-    normalized === 'hmb.top.tupe@gmail.com' ||
-    normalized === 'hmb.top.tube@gmail.com' ||
-    normalized.startsWith('hmb.top.tupe') ||
-    normalized.startsWith('hmb.top.tube')
-  );
+  return normalized === 'hmb.top.tube@gmail.com';
 }
 
 /**

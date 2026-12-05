@@ -13,6 +13,7 @@ export interface OfflineMutation {
   workshopId: string;
   ownerUserId?: string;
   type:
+    | 'store_config_save'
     | 'marketplace_publish'
     | 'product_upsert'
     | 'order_create'
@@ -107,9 +108,13 @@ export function enqueueOfflineMutation(
   };
 
   // Prevent duplicate operations for same entity if pending
-  const existingIndex = queue.findIndex(
-    (m) => m.type === newMutation.type && m.payload?.id && m.payload.id === newMutation.payload?.id
-  );
+  const existingIndex = queue.findIndex((m) => {
+    if (m.type !== newMutation.type) return false;
+    if (newMutation.type === 'store_config_save') {
+      return m.workshopId === newMutation.workshopId;
+    }
+    return Boolean(m.payload?.id && m.payload.id === newMutation.payload?.id);
+  });
 
   if (existingIndex >= 0) {
     queue[existingIndex] = newMutation;
@@ -161,6 +166,7 @@ let isFlushing = false;
 
 const MUTATION_PRIORITY: Record<OfflineMutation['type'], number> = {
   workshop_update: 1,
+  store_config_save: 1,
   unit_upsert: 2,
   supplier_upsert: 3,
   customer_upsert: 3,
@@ -186,13 +192,19 @@ export async function flushOfflineMutations(): Promise<{ synced: number; remaini
 
   // Verify authenticated Supabase session UID before reading/flushing to prevent cross-account writes
   let activeUid: string | null = null;
+  let activeToken: string | null = null;
+  let activeEmail: string | null = null;
   try {
     const { data: sessionData } = await supabase.auth.getSession();
-    const exp = sessionData?.session?.expires_at;
-    if (sessionData?.session && exp && exp * 1000 - Date.now() < 60_000) {
-      await supabase.auth.refreshSession().catch(() => {});
+    let session = sessionData?.session || null;
+    const exp = session?.expires_at;
+    if (session && exp && exp * 1000 - Date.now() < 60_000) {
+      const refreshed = await supabase.auth.refreshSession().catch(() => null);
+      if (refreshed?.data?.session) session = refreshed.data.session;
     }
-    activeUid = sessionData?.session?.user?.id || null;
+    activeUid = session?.user?.id || null;
+    activeToken = session?.access_token || null;
+    activeEmail = session?.user?.email || null;
     cachedActiveUserId = activeUid;
   } catch {}
 
@@ -226,9 +238,13 @@ export async function flushOfflineMutations(): Promise<{ synced: number; remaini
       })
     );
 
+    const apiHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (activeToken) apiHeaders['Authorization'] = `Bearer ${activeToken}`;
+    if (activeEmail) apiHeaders['x-user-email'] = activeEmail;
+
     for (const item of pending) {
       let success = false;
-      const wid = item.workshopId || item.payload?.workshop_id;
+      const wid = item.workshopId || item.payload?.workshop_id || item.payload?.workshopId;
 
       // Skip synthetic local-only demo workspaces gracefully
       if (!isValidCloudWorkshopId(wid) && item.type !== 'order_create') {
@@ -237,11 +253,48 @@ export async function flushOfflineMutations(): Promise<{ synced: number; remaini
       }
 
       try {
-        if (item.type === 'marketplace_publish') {
-          const { error } = await supabase
-            .from('marketplace_products')
-            .upsert(item.payload, { onConflict: 'id' });
-          if (!error) success = true;
+        if (item.type === 'store_config_save') {
+          const targetWid = item.payload?.workshopId || wid;
+          const storeCfg = item.payload?.storeConfig;
+          if (targetWid && storeCfg) {
+            try {
+              const res = await fetch('/api/store/config', {
+                method: 'POST',
+                headers: apiHeaders,
+                body: JSON.stringify({ workshopId: targetWid, storeConfig: storeCfg }),
+              });
+              const json = await res.json().catch(() => ({}));
+              if (res.ok && json?.cloudSynced) {
+                success = true;
+              }
+            } catch {}
+            if (!success) {
+              const nowIso = new Date().toISOString();
+              const { error: wsErr } = await supabase
+                .from('workshops')
+                .update({ store_config: storeCfg, updated_at: nowIso })
+                .eq('id', targetWid);
+              if (!wsErr) success = true;
+            }
+          }
+        } else if (item.type === 'marketplace_publish') {
+          try {
+            const res = await fetch('/api/marketplace/publish', {
+              method: 'POST',
+              headers: apiHeaders,
+              body: JSON.stringify(item.payload),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (res.ok && json?.cloudSynced) {
+              success = true;
+            }
+          } catch {}
+          if (!success) {
+            const { error } = await supabase
+              .from('marketplace_products')
+              .upsert(item.payload, { onConflict: 'id' });
+            if (!error) success = true;
+          }
         } else if (item.type === 'product_upsert') {
           const { error } = await supabase
             .from('products')

@@ -124,7 +124,7 @@ export async function getCurrentSupplierFromSupabase(knownUser?: any): Promise<U
 
     const userEmailLower = String(user.email || '').trim().toLowerCase();
     // Super Admin is never a supplier — skip supplier lookups entirely for instant Super Admin login
-    if (userEmailLower === 'hmb.top.tube@gmail.com' || userEmailLower === 'hmb.top.tupe@gmail.com') {
+    if (userEmailLower === 'hmb.top.tube@gmail.com') {
       return null;
     }
 

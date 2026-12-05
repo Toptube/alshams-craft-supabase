@@ -113,7 +113,7 @@ if (typeof window !== 'undefined') {
       void import('./components/marketplace/MarketplaceView.tsx');
     } else if (rawProfile) {
       const lower = rawProfile.toLowerCase();
-      if (lower.includes('hmb.top.tube@gmail.com') || lower.includes('hmb.top.tupe@gmail.com')) {
+      if (lower.includes('hmb.top.tube@gmail.com')) {
         void import('./components/admin/AdminDashboard.tsx');
       } else {
         void import('./components/home/WorkshopHomeScreen.tsx');
@@ -128,7 +128,7 @@ const isCachedSuperAdmin = (() => {
   if (typeof window === 'undefined') return false;
   try {
     const raw = (localStorage.getItem('alshams_profile') || '').toLowerCase();
-    return raw.includes('hmb.top.tube@gmail.com') || raw.includes('hmb.top.tupe@gmail.com');
+    return raw.includes('hmb.top.tube@gmail.com');
   } catch {
     return false;
   }

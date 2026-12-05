@@ -177,16 +177,10 @@ export function isUserAdmin(profile: WorkshopProfile | null | undefined): boolea
   if (profile.role === 'admin' || profile.role === 'superadmin') return true;
   if (profile.email) {
     const e = profile.email.toLowerCase().trim();
-    if (
-      e === 'hmb.top.tupe@gmail.com' ||
-      e === 'hmb.top.tube@gmail.com' ||
-      e.startsWith('hmb.top.tupe') ||
-      e.startsWith('hmb.top.tube')
-    ) {
+    if (e === 'hmb.top.tube@gmail.com') {
       return true;
     }
   }
-  if (typeof window !== 'undefined' && localStorage.getItem('alshams_admin_override') === 'true') return true;
   return false;
 }
 

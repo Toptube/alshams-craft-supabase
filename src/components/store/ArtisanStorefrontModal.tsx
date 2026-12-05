@@ -393,11 +393,11 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
       setStoreConfig(res.config);
       if (res.cloudSynced) {
         playSuccessSound();
-        showNotice('✓ تم حفظ إعدادات متجرك وتحديثها سحابياً للعملاء مباشرة!');
+        showNotice('تمت المزامنة سحابياً ✅ — إعدادات متجرك ظاهرة للعملاء الآن!');
       } else {
         playAlertSound();
         showNotice(
-          `⚠️ تم الحفظ محلياً فقط — تعذر الرفع للسحابة${res.error ? ` (${res.error})` : ''}، أعد تسجيل الدخول وحاول مجدداً.`
+          `محفوظ عندك فقط، جارٍ الإرسال تلقائياً...${res.error ? ` (${res.error})` : ''}`
         );
       }
     } finally {
@@ -500,12 +500,12 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
       if (pubRes?.cloudSynced) {
         playSuccessSound();
         showNotice(
-          `✓ تم حفظ ومزامنة تعديلات "${normalizedUpdated.productName}" سحابياً في الكتالوج والمتجر والسوق!`
+          `تمت المزامنة سحابياً ✅ — تعديلات "${normalizedUpdated.productName}" ظاهرة للعملاء الآن!`
         );
       } else {
         playAlertSound();
         showNotice(
-          `⚠️ تم حفظ "${normalizedUpdated.productName}" محلياً فقط — تعذر تحديثه سحابياً${pubRes?.error ? ` (${pubRes.error})` : ''}، حاول مجدداً.`
+          `محفوظ عندك فقط، جارٍ الإرسال تلقائياً...${pubRes?.error ? ` (${pubRes.error})` : ''}`
         );
       }
     } else {
@@ -2446,6 +2446,42 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
                           </span>
                         </div>
                       </div>
+
+                      {/* Telegram Alert Delivery Failure Notice + 1-Tap Retry */}
+                      {(() => {
+                        const rawOrder: any = order;
+                        const rawNotes = String(rawOrder.customerNotes || rawOrder.customer_notes || '');
+                        const metaErrMatch = rawNotes.match(/tgErr=([^;\]]+)/);
+                        const tgErrorText = String(
+                          rawOrder.telegram_error ||
+                            rawOrder.telegramError ||
+                            (metaErrMatch ? decodeURIComponent(metaErrMatch[1]) : '')
+                        ).trim();
+                        const tgFailed =
+                          rawOrder.telegram_notified === false ||
+                          rawOrder.telegramNotified === false ||
+                          Boolean(tgErrorText);
+                        if (!tgFailed) return null;
+                        return (
+                          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-300 dark:border-rose-700/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="text-rose-800 dark:text-rose-200 font-bold leading-relaxed">
+                              ⚠️ لم يصل إشعار هذا الطلب للتيليجرام
+                              {tgErrorText ? `: ${tgErrorText}` : ' — تأكد إنك فتحت البوت وضغطت Start الأول.'}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleResendOrderToTelegram(order.id)}
+                              disabled={resendingTgOrderId === order.id}
+                              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm shrink-0"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>
+                                {resendingTgOrderId === order.id ? 'جارٍ الإعادة...' : 'إعادة إرسال للتيليجرام'}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       {/* 5-Step Lifecycle Action Controls */}
                       <div className="pt-2 flex flex-wrap items-center justify-end gap-2 text-xs">

@@ -59,7 +59,7 @@ CREATE POLICY "Allow read announcements" ON public.admin_announcements
 DROP POLICY IF EXISTS "Allow admin manage announcements" ON public.admin_announcements;
 CREATE POLICY "Allow admin manage announcements" ON public.admin_announcements
   FOR ALL USING (
-    lower(coalesce(auth.jwt() ->> 'email', '')) IN ('hmb.top.tupe@gmail.com', 'hmb.top.tube@gmail.com')
+    lower(coalesce(auth.jwt() ->> 'email', '')) = 'hmb.top.tube@gmail.com'
     OR auth.role() = 'service_role'
     OR auth.role() = 'anon'
   );

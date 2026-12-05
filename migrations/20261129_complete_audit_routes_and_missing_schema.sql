@@ -33,7 +33,7 @@ declare
   is_admin_profile boolean := false;
 begin
   jwt_email := lower(coalesce(auth.jwt() ->> 'email', ''));
-  if jwt_email in ('hmb.top.tube@gmail.com', 'hmb.top.tupe@gmail.com') then
+  if jwt_email = 'hmb.top.tube@gmail.com' then
     return true;
   end if;
 

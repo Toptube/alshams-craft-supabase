@@ -7,6 +7,7 @@ import { StoreThemeOverrides } from '../lib/storefrontThemes';
 import { convertBetweenCurrencies, getCurrencyInfo, toEgpAmount } from '../lib/currency';
 import { PublicLocaleCode } from '../lib/publicLocale';
 import { supabase } from '../lib/supabase';
+import { enqueueOfflineMutation } from '../db/offlineMutationQueue';
 
 export interface ProductSizeVariant {
   id: string;
@@ -444,11 +445,34 @@ export async function saveArtisanStoreConfigCloud(
   workshopId: string,
   cfg: ArtisanStoreConfig,
   userEmail?: string
-): Promise<{ success: boolean; cloudSynced?: boolean; error?: string; config: ArtisanStoreConfig }> {
+): Promise<{
+  success: boolean;
+  cloudSynced: boolean;
+  queuedForRetry?: boolean;
+  error?: string;
+  config: ArtisanStoreConfig;
+}> {
   const saved = saveStoredArtisanStoreConfig(workshopId, cfg);
   let lastError: string | undefined;
 
   try {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (workshopId && workshopId !== 'ALL_WORKSHOPS') {
+        enqueueOfflineMutation({
+          workshopId,
+          type: 'store_config_save',
+          payload: { workshopId, storeConfig: saved },
+        });
+      }
+      return {
+        success: false,
+        cloudSynced: false,
+        queuedForRetry: true,
+        error: 'أنت غير متصل بالإنترنت حالياً — محفوظ عندك وجارٍ الإرسال تلقائياً فور عودة الشبكة',
+        config: saved,
+      };
+    }
+
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (userEmail) headers['x-user-email'] = userEmail;
     try {
@@ -463,7 +487,7 @@ export async function saveArtisanStoreConfigCloud(
       }
     } catch {}
 
-    // 1. Primary path: Worker /api/store/config (handles storage offloading, workshops + platform_settings write, Telegram catch-up)
+    // 1. Primary path: Worker /api/store/config (handles storage offloading, workshops + platform_settings + secret_workshop_alerts write)
     try {
       const payloadStr = JSON.stringify({ workshopId, storeConfig: saved });
       const res = await fetch('/api/store/config', {
@@ -481,42 +505,27 @@ export async function saveArtisanStoreConfigCloud(
       lastError = err?.message || 'تعذر الاتصال بالخادم';
     }
 
-    // 2. Direct authenticated Supabase fallback (ensures theme/Telegram STILL sync even if edge endpoint returns 401/502)
+    // 2. Direct authenticated Supabase fallback (strips secret tokens from public store_config copy)
     if (workshopId && workshopId !== 'ALL_WORKSHOPS') {
       const nowIso = new Date().toISOString();
+      const publicSafeCfg: any = { ...saved };
+      delete publicSafeCfg.telegramBotToken;
+      delete publicSafeCfg.whatsappApiKey;
       let directOk = false;
 
-      // 2a. Patch workshops.store_config + telegram columns directly
       try {
         const wsPatch: Record<string, any> = {
-          store_config: saved,
+          store_config: publicSafeCfg,
           telegram_enabled: (saved as Record<string, any>).telegramEnabled !== false,
           updated_at: nowIso,
         };
         if (saved.telegramChatId?.trim()) wsPatch.telegram_chat_id = saved.telegramChatId.trim();
-        if (saved.telegramBotToken?.trim()) wsPatch.telegram_bot_token = saved.telegramBotToken.trim();
         const { error: wsErr } = await supabase
           .from('workshops')
           .update(wsPatch)
           .eq('id', workshopId);
         if (!wsErr) directOk = true;
         else if (!lastError) lastError = wsErr.message;
-      } catch {}
-
-      // 2b. Upsert platform_settings key workshop_store_config:<workshopId>
-      try {
-        const { error: psErr } = await supabase
-          .from('platform_settings')
-          .upsert(
-            {
-              key: `workshop_store_config:${workshopId}`,
-              value: saved,
-              updated_at: nowIso,
-            },
-            { onConflict: 'key' }
-          );
-        if (!psErr) directOk = true;
-        else if (!lastError) lastError = psErr.message;
       } catch {}
 
       if (directOk) {
@@ -527,7 +536,22 @@ export async function saveArtisanStoreConfigCloud(
     lastError = err?.message || lastError;
   }
 
-  return { success: true, cloudSynced: false, error: lastError, config: saved };
+  // Queue automatic background retry and return HONEST failure status (never success:true when !cloudSynced)
+  if (workshopId && workshopId !== 'ALL_WORKSHOPS') {
+    enqueueOfflineMutation({
+      workshopId,
+      type: 'store_config_save',
+      payload: { workshopId, storeConfig: saved },
+    });
+  }
+
+  return {
+    success: false,
+    cloudSynced: false,
+    queuedForRetry: true,
+    error: lastError || 'تعذر الإرسال للسحابة حالياً — محفوظ عندك وجارٍ إعادة المحاولة تلقائياً',
+    config: saved,
+  };
 }
 
 export interface ResolvedOfferPricing {

@@ -1,7 +1,7 @@
 -- =============================================================
 -- جدول الذاكرة المركزية الدائمة للذكاء الاصطناعي (ai_global_memory)
 -- لحفظ وتحديث القواعد البرمجية والمعادلات الرياضية والتوجيهات الحرفية
--- المعتمدة من الباشمهندس حسام (hmb.top.tupe@gmail.com)
+-- المعتمدة من الباشمهندس حسام (hmb.top.tube@gmail.com)
 -- =============================================================
 
 create table if not exists public.ai_global_memory (
@@ -30,14 +30,13 @@ create policy "Allow read active ai_global_memory" on public.ai_global_memory
 drop policy if exists "Allow super admin insert ai_global_memory" on public.ai_global_memory;
 create policy "Allow super admin insert ai_global_memory" on public.ai_global_memory
   for insert with check (
-    lower(coalesce(auth.jwt() ->> 'email', '')) in ('hmb.top.tupe@gmail.com', 'hmb.top.tube@gmail.com')
+    lower(coalesce(auth.jwt() ->> 'email', '')) = 'hmb.top.tube@gmail.com'
     or auth.role() = 'service_role'
-    or auth.role() = 'anon'
   );
 
 drop policy if exists "Allow super admin update ai_global_memory" on public.ai_global_memory;
 create policy "Allow super admin update ai_global_memory" on public.ai_global_memory
   for update using (
-    lower(coalesce(auth.jwt() ->> 'email', '')) in ('hmb.top.tupe@gmail.com', 'hmb.top.tube@gmail.com')
+    lower(coalesce(auth.jwt() ->> 'email', '')) = 'hmb.top.tube@gmail.com'
     or auth.role() = 'service_role'
   );

@@ -1506,8 +1506,7 @@ export const App: React.FC = () => {
             // New OAuth/Google user with a valid Supabase session but no workshop/supplier yet
             const userEmail = session.user.email || '';
             const isAdminEmail =
-              userEmail.trim().toLowerCase() === 'hmb.top.tube@gmail.com' ||
-              userEmail.trim().toLowerCase() === 'hmb.top.tupe@gmail.com';
+              userEmail.trim().toLowerCase() === 'hmb.top.tube@gmail.com';
             if (!isAdminEmail) {
               const savedRaw = localStorage.getItem('alshams_profile');
               let hasMatchingLocal = false;
@@ -2920,8 +2919,8 @@ export const App: React.FC = () => {
       }
       setGlobalThemeStoreToast(
         cloudSynced
-          ? 'تم تفعيل وحفظ السمة سحابياً على متجرك للعملاء بنجاح ✅'
-          : `تم حفظ السمة محلياً فقط — تعذرت المزامنة السحابية${syncError ? ` (${syncError})` : ''}، أعد تسجيل الدخول وحاول مجدداً.`
+          ? 'تمت المزامنة سحابياً ✅ — السمة ظاهرة للعملاء الآن!'
+          : `محفوظ عندك فقط، جارٍ الإرسال...${syncError ? ` (${syncError})` : ''}`
       );
       window.setTimeout(() => setGlobalThemeStoreToast(null), cloudSynced ? 3200 : 5000);
       if (options?.openStudio) {
@@ -2929,7 +2928,7 @@ export const App: React.FC = () => {
         navigateTo('my_store_studio');
       }
     } catch {
-      setGlobalThemeStoreToast('تم حفظ السمة محلياً — تعذر الاتصال بالسحابة حالياً');
+      setGlobalThemeStoreToast('محفوظ عندك فقط، جارٍ الإرسال عند استقرار الاتصال...');
       window.setTimeout(() => setGlobalThemeStoreToast(null), 3500);
     }
   };

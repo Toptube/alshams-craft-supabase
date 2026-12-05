@@ -356,8 +356,8 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       try {
         let data = await fetchPublicStorefrontBySlug(slug);
 
-        // Fallback to local profile ONLY if offline/unavailable AND slug strictly matches this artist's workshop
-        if ((!data || !data.workshop) && typeof window !== 'undefined') {
+        // Strict cloud-only rule for "كما يراها العميل" (isOwnerPreview): NEVER mask missing cloud data with localStorage!
+        if (!isOwnerPreview && (!data || !data.workshop) && typeof window !== 'undefined') {
           try {
             const rawProf = localStorage.getItem('alshams_profile');
             if (rawProf) {
@@ -439,12 +439,14 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               } catch {}
             }
 
-            if (typeof window !== 'undefined') {
+            // In "كما يراها العميل" (isOwnerPreview), NEVER merge local Dexie or localFallbackProducts!
+            // Show ONLY real cloud products so the artist immediately sees the exact live customer storefront.
+            if (!isOwnerPreview && typeof window !== 'undefined' && typeof navigator !== 'undefined' && !navigator.onLine) {
               try {
                 const rawProf = localStorage.getItem('alshams_profile');
                 const localProf = ownerProfile || (rawProf ? JSON.parse(rawProf) : null);
                 const localWid = localProf?.tenantId || localProf?.workshopId || localProf?.id;
-                if (isOwnerPreview || (localWid && localWid === targetWorkshopId)) {
+                if (localWid && localWid === targetWorkshopId) {
                   const localProds =
                     Array.isArray(localFallbackProducts) && localFallbackProducts.length > 0
                       ? localFallbackProducts
@@ -545,6 +547,25 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               },
               products: normalizedLiveProducts,
             });
+          } else if (isOwnerPreview) {
+            setErrorNotice('تعذر تحميل بيانات متجرك من السحابة حالياً — تأكد من نشر المتجر والمزامنة السحابية.');
+            setStoreData({
+              workshop: {
+                id: ownerProfile?.tenantId || ownerProfile?.workshopId || ownerProfile?.id || slug,
+                brandName: ownerProfile?.brandName || decodeURIComponent(slug).replace(/-/g, ' ') || 'متجر حرفي',
+                artistName: ownerProfile?.artistName || 'فنان الشمساوية',
+                phoneNumber: ownerProfile?.phoneNumber || '',
+                country: ownerProfile?.country || 'مصر',
+                currencySymbol: ownerProfile?.currencySymbol || 'ج.م',
+                ratingStars: ownerProfile?.ratingStars || 5,
+                medal: ownerProfile?.medal || 'gold',
+                logoUrl: ownerProfile?.logoUrl || ownerProfile?.logoBase64,
+                storeSlug: slug,
+                storeLayoutCols: 2,
+                storeProductOrder: [],
+              },
+              products: [],
+            });
           } else {
             const fallbackWid = ownerProfile?.tenantId || ownerProfile?.workshopId || ownerProfile?.id || slug;
             const localLayout = getLocalWorkshopStoreLayout(fallbackWid);
@@ -555,50 +576,6 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
             setProductOrder(resolvedOrder || []);
 
             const decoded = decodeURIComponent(slug).replace(/-/g, ' ');
-            const fallbackMapped = (localFallbackProducts || [])
-              .filter((p) => p.inStore && p.isPublishedInStore !== false)
-              .map((p) => {
-                const srcCurr = p.sourceCurrency || 'EGP';
-                const rawStore = p.storePrice || p.retailPrice || 0;
-                const rawRetail = p.retailPrice || p.storePrice || 0;
-                const variants = Array.isArray(p.sizeVariants)
-                  ? p.sizeVariants.map((v) => ({
-                      ...v,
-                      egpPrice: v.egpPrice || toEgpAmount(v.price, srcCurr),
-                    }))
-                  : [];
-                return normalizeCloudProduct({
-                  id: p.id,
-                  workshop_id: fallbackWid,
-                  brand_name: ownerProfile?.brandName || decoded || 'متجر حرفي',
-                  artist_name: ownerProfile?.artistName || 'فنان الشمساوية',
-                  phone_number: ownerProfile?.phoneNumber || '',
-                  logo_url: ownerProfile?.logoUrl || ownerProfile?.logoBase64,
-                  store_slug: slug,
-                  product_name: p.productName,
-                  category: p.category || p.craftName || 'أعمال يدوية',
-                  craft_name: p.craftName || p.category || 'أعمال يدوية',
-                  decor_category: p.decorCategory || 'all',
-                  store_price: toEgpAmount(rawStore, srcCurr),
-                  retail_price: toEgpAmount(rawRetail, srcCurr),
-                  wholesale_price: p.wholesalePrice || 0,
-                  cost_price: p.costPrice || 0,
-                  current_stock: p.currentStock ?? 1,
-                  image_url: p.imageUrl || p.input?.productImageUrl || '/alshams_falcon_emblem.png',
-                  gallery_urls: p.galleryUrls || [],
-                  video_url: p.videoUrl || '',
-                  size_variants: variants,
-                  source_currency: srcCurr,
-                  product_discount: p.productDiscount,
-                  is_custom_order_available: p.isCustomOrderAvailable,
-                  store_description: p.storeDescription || (p as any).notes || '',
-                  available_colors: p.availableColors || [],
-                  available_sizes:
-                    variants.length > 0 ? variants.map((v) => v.label) : p.availableSizes || [],
-                  status: p.isMarketplaceApproved ? 'approved' : 'pending_approval',
-                });
-              });
-
             setStoreData({
               workshop: {
                 id: fallbackWid,
@@ -614,7 +591,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                 storeLayoutCols: resolvedCols,
                 storeProductOrder: resolvedOrder,
               },
-              products: fallbackMapped,
+              products: [],
             });
           }
         }
@@ -801,6 +778,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
     storeData?.workshop?.id || ownerProfile?.tenantId || ownerProfile?.workshopId || ownerProfile?.id || '';
 
   useEffect(() => {
+    if (isOwnerPreview) return; // Cloud-only preview never overlays unsynced localStorage edits
     const onArtisanCfgUpdate = (e: any) => {
       if (e?.detail?.config) {
         if (!activeWorkshopId || e.detail.workshopId === activeWorkshopId) {
@@ -812,11 +790,11 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
     };
     window.addEventListener('alshams_artisan_store_config_updated', onArtisanCfgUpdate);
     return () => window.removeEventListener('alshams_artisan_store_config_updated', onArtisanCfgUpdate);
-  }, [activeWorkshopId]);
+  }, [activeWorkshopId, isOwnerPreview]);
 
   const artisanConfig = useMemo<ArtisanStoreConfig>(() => {
     const fallbackTel = storeData?.workshop?.phoneNumber || ownerProfile?.phoneNumber;
-    if (localArtisanConfigOverride) {
+    if (!isOwnerPreview && localArtisanConfigOverride) {
       return seedArtisanSocialDefaults(localArtisanConfigOverride, fallbackTel);
     }
     if (storeData?.workshop?.storeConfig) {
@@ -825,11 +803,12 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
         fallbackTel
       );
     }
-    if (activeWorkshopId) {
+    // Never fall back to localStorage in isOwnerPreview — show exact cloud state!
+    if (!isOwnerPreview && activeWorkshopId) {
       return seedArtisanSocialDefaults(getStoredArtisanStoreConfig(activeWorkshopId), fallbackTel);
     }
     return seedArtisanSocialDefaults(normalizeArtisanStoreConfig(null), fallbackTel);
-  }, [localArtisanConfigOverride, storeData?.workshop?.storeConfig, storeData?.workshop?.phoneNumber, ownerProfile?.phoneNumber, activeWorkshopId]);
+  }, [isOwnerPreview, localArtisanConfigOverride, storeData?.workshop?.storeConfig, storeData?.workshop?.phoneNumber, ownerProfile?.phoneNumber, activeWorkshopId]);
 
   // Promo banner countdown is self-managed inside <StorePromoBannerDisplay />
 
@@ -1215,6 +1194,22 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       {addedToast && (
         <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow-lg">
           {addedToast}
+        </div>
+      )}
+
+      {/* Cloud-Only Owner Preview Indicator ("كما يراها العميل") */}
+      {isOwnerPreview && !localConfigOverride && (
+        <div
+          dir="rtl"
+          className="bg-[#0C1427] text-[#F7F3EA] border-b border-emerald-500/40 px-3 py-1.5 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
+            <span>معاينة سحابية حقيقية كما يراها العميل الآن ({storeData?.products?.length || 0} منتج على السحابة)</span>
+          </span>
+          {errorNotice && (
+            <span className="text-amber-300 font-black">{errorNotice}</span>
+          )}
         </div>
       )}
 
