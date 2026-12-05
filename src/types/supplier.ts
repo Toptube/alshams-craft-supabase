@@ -7,7 +7,10 @@ import { PublicLocaleCode } from '../lib/publicLocale';
 import {
   HeroCustomButton,
   HeroHorizontalAlign,
+  HeroImageFitMode,
+  HeroMediaMode,
   HeroVerticalAlign,
+  HeroYoutubeOrientation,
 } from './heroLanding';
 
 export type SupplierBusinessType = 'online' | 'shop' | 'factory';
@@ -56,13 +59,25 @@ export interface SupplierStoreConfig {
   coverImageUrl?: string;
   mobileCoverImageUrl?: string;
   showCover?: boolean;
+  heroMediaMode?: HeroMediaMode;
+  heroShowTextAndButtons?: boolean;
   heroImageOpacity?: number;
+  heroDesktopFocalX?: number;
+  heroDesktopFocalY?: number;
+  heroMobileFocalX?: number;
+  heroMobileFocalY?: number;
+  heroDesktopFit?: HeroImageFitMode;
+  heroMobileFit?: HeroImageFitMode;
+  heroYoutubeUrl?: string;
+  heroYoutubeOrientation?: HeroYoutubeOrientation;
   heroVerticalAlign?: HeroVerticalAlign;
   heroHorizontalAlign?: HeroHorizontalAlign;
   heroTextOffsetY?: number;
   heroTextOffsetX?: number;
   heroCtaText?: string;
   heroExtraButtons?: HeroCustomButton[];
+  /** Toggle visibility of the personal profile / identity card section inside the public store */
+  showPersonalProfileInStore?: boolean;
   defaultLanguage?: PublicLocaleCode;
   enabledLanguages?: PublicLocaleCode[];
   logoArUrl?: string;

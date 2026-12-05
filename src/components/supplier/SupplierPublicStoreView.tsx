@@ -1085,42 +1085,73 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
       </header>
 
       {/* Supplier Animated/Static Promotional Banner + Active Coupons */}
-      <StorePromoBannerDisplay
-        banner={localizedBanner}
-        currencySymbol={activeCurrencyInfo.symbol}
-        coupons={storeCoupons}
-        onSelectCouponCode={(code) => {
-          navigator.clipboard?.writeText(code).catch(() => {});
-          setCouponInput(code);
-          setToast(`تم نسخ وتجهيز كود الخصم "${code}" للسلة`);
-          setTimeout(() => setToast(null), 3000);
-        }}
-      />
+      {!(activeSupplier.storeConfig?.hiddenSections || []).includes('promo_banner') && (
+        <StorePromoBannerDisplay
+          banner={localizedBanner}
+          currencySymbol={activeCurrencyInfo.symbol}
+          coupons={storeCoupons}
+          onSelectCouponCode={(code) => {
+            navigator.clipboard?.writeText(code).catch(() => {});
+            setCouponInput(code);
+            setToast(`تم نسخ وتجهيز كود الخصم "${code}" للسلة`);
+            setTimeout(() => setToast(null), 3000);
+          }}
+        />
+      )}
 
-      {/* Full-Screen Responsive Dual-Device Landing Hero (Desktop 16:9 + Mobile 9:16 + Opacity + Positioning + Extra Buttons) */}
-      {activeSupplier.storeConfig?.showCover !== false &&
-        (activeSupplier.storeConfig?.coverImageUrl ||
-          activeSupplier.storeConfig?.mobileCoverImageUrl) && (
+      {/* Full-Screen Responsive Dual-Device Landing Hero (Single/Dual Photos + Drag Framing + Gallery Slideshow + YouTube Video) */}
+      {(() => {
+        const scfg = activeSupplier.storeConfig;
+        if ((scfg?.hiddenSections || []).includes('hero_header')) return null;
+        const heroMode = scfg?.heroMediaMode || 'images';
+        if (heroMode === 'hidden') return null;
+
+        const gallerySlides = Array.from(
+          new Set([
+            ...(memberProfile?.showcasePosts || []).map((p) => p.imageUrl).filter(Boolean),
+            ...items.map((it) => it.images?.[0] || '').filter(Boolean),
+          ])
+        );
+
+        const shouldRenderHero =
+          (heroMode === 'youtube_video' && Boolean(scfg?.heroYoutubeUrl?.trim())) ||
+          (heroMode === 'gallery_slideshow' && gallerySlides.length > 0) ||
+          (heroMode === 'images' &&
+            scfg?.showCover !== false &&
+            Boolean(scfg?.coverImageUrl || scfg?.mobileCoverImageUrl));
+
+        if (!shouldRenderHero) return null;
+
+        return (
           <DualLandingHeroSection
-            desktopBg={activeSupplier.storeConfig?.coverImageUrl}
-            mobileBg={activeSupplier.storeConfig?.mobileCoverImageUrl}
+            mediaMode={heroMode}
+            desktopBg={scfg?.coverImageUrl}
+            mobileBg={scfg?.mobileCoverImageUrl}
+            gallerySlides={gallerySlides}
+            youtubeUrl={scfg?.heroYoutubeUrl}
+            youtubeOrientation={scfg?.heroYoutubeOrientation}
             showBackgroundImage={true}
+            showTextAndButtons={scfg?.heroShowTextAndButtons !== false}
+            desktopFocalX={scfg?.heroDesktopFocalX ?? 50}
+            desktopFocalY={scfg?.heroDesktopFocalY ?? 50}
+            mobileFocalX={scfg?.heroMobileFocalX ?? 50}
+            mobileFocalY={scfg?.heroMobileFocalY ?? 50}
+            desktopFit={scfg?.heroDesktopFit || 'cover'}
+            mobileFit={scfg?.heroMobileFit || 'cover'}
             imageOpacity={
-              typeof activeSupplier.storeConfig?.heroImageOpacity === 'number'
-                ? activeSupplier.storeConfig.heroImageOpacity
-                : 0.88
+              typeof scfg?.heroImageOpacity === 'number' ? scfg.heroImageOpacity : 0.88
             }
-            verticalAlign={activeSupplier.storeConfig?.heroVerticalAlign || 'center'}
-            horizontalAlign={activeSupplier.storeConfig?.heroHorizontalAlign || 'right'}
-            textOffsetY={activeSupplier.storeConfig?.heroTextOffsetY || 0}
-            textOffsetX={activeSupplier.storeConfig?.heroTextOffsetX || 0}
+            verticalAlign={scfg?.heroVerticalAlign || 'center'}
+            horizontalAlign={scfg?.heroHorizontalAlign || 'right'}
+            textOffsetY={scfg?.heroTextOffsetY || 0}
+            textOffsetX={scfg?.heroTextOffsetX || 0}
             eyebrow={
               locale === 'ar' ? 'متجر توريد خامات معتمد · جملة وقطاعي' : t('verified_supplier')
             }
             title={displayBrandName}
             subtitle={displayTagline || displayDescription || undefined}
             primaryCtaLabel={
-              activeSupplier.storeConfig?.heroCtaText ||
+              scfg?.heroCtaText ||
               (locale === 'ar' ? 'تصفح كتالوج الخامات' : 'Browse Supplies')
             }
             onPrimaryCtaClick={() =>
@@ -1133,10 +1164,8 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
                 .getElementById('supplier-store-catalog-grid')
                 ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
             }
-            extraButtons={activeSupplier.storeConfig?.heroExtraButtons || []}
-            whatsappPhone={
-              activeSupplier.storeConfig?.whatsappNumber || activeSupplier.phone || ''
-            }
+            extraButtons={scfg?.heroExtraButtons || []}
+            whatsappPhone={scfg?.whatsappNumber || activeSupplier.phone || ''}
             scrollCueLabel={locale === 'ar' ? 'تصفح الخامات بالأسفل' : 'Browse Catalog'}
             accentBg={themeSpec.accentBg}
             accentInk={themeSpec.accentInk}
@@ -1146,9 +1175,12 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
             showNoirTopBeam={themeSpec.heroLayout === 'noir_spotlight'}
             fullViewport={true}
           />
-        )}
+        );
+      })()}
 
-      {/* World-Class Architectural Supplier Hero Banner */}
+      {/* World-Class Architectural Supplier Identity / Personal Profile Banner (Eye-Toggleable from Studio) */}
+      {!(activeSupplier.storeConfig?.hiddenSections || []).includes('hero_header') &&
+        activeSupplier.storeConfig?.showPersonalProfileInStore !== false && (
       <section
         style={{
           backgroundColor: themeSpec.heroBg,
@@ -1232,6 +1264,7 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
           )}
         </div>
       </section>
+      )}
 
       <main
         id="supplier-store-catalog-grid"
@@ -1962,8 +1995,9 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
         )}
 
         {/* Synced Supplier Story & Showcase Gallery (Max 6) */}
-        {(Boolean((memberProfile?.storyText || activeSupplier.storeConfig?.description || '').trim()) ||
-          (memberProfile?.showcasePosts && memberProfile.showcasePosts.length > 0)) && (
+        {activeSupplier.storeConfig?.showPersonalProfileInStore !== false &&
+          (Boolean((memberProfile?.storyText || activeSupplier.storeConfig?.description || '').trim()) ||
+            (memberProfile?.showcasePosts && memberProfile.showcasePosts.length > 0)) && (
           <section
             style={surfaceStyle}
             className={`${themeSpec.cardRadiusClass} border p-4 sm:p-5 space-y-4`}

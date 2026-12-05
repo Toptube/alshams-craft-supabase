@@ -65,11 +65,17 @@ import { StoreVisualStudioCanvas } from '../store/StoreVisualStudioCanvas';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 import { StoreAnalyticsPanel } from '../analytics/StoreAnalyticsPanel';
-import { DualLandingHeroEditor } from '../common/DualLandingHeroEditor';
+import {
+  DualLandingHeroEditor,
+  DualLandingHeroEditorValue,
+} from '../common/DualLandingHeroEditor';
 import {
   HeroCustomButton,
   HeroHorizontalAlign,
+  HeroImageFitMode,
+  HeroMediaMode,
   HeroVerticalAlign,
+  HeroYoutubeOrientation,
 } from '../../types/heroLanding';
 import {
   compressUploadAndReplaceMedia,
@@ -157,6 +163,37 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     initialCfg.mobileCoverImageUrl || ''
   );
   const [showCover, setShowCover] = useState<boolean>(initialCfg.showCover !== false);
+  const [heroMediaMode, setHeroMediaMode] = useState<HeroMediaMode>(
+    initialCfg.heroMediaMode || 'images'
+  );
+  const [heroShowTextAndButtons, setHeroShowTextAndButtons] = useState<boolean>(
+    initialCfg.heroShowTextAndButtons !== false
+  );
+  const [heroDesktopFocalX, setHeroDesktopFocalX] = useState<number>(
+    initialCfg.heroDesktopFocalX ?? 50
+  );
+  const [heroDesktopFocalY, setHeroDesktopFocalY] = useState<number>(
+    initialCfg.heroDesktopFocalY ?? 50
+  );
+  const [heroMobileFocalX, setHeroMobileFocalX] = useState<number>(
+    initialCfg.heroMobileFocalX ?? 50
+  );
+  const [heroMobileFocalY, setHeroMobileFocalY] = useState<number>(
+    initialCfg.heroMobileFocalY ?? 50
+  );
+  const [heroDesktopFit, setHeroDesktopFit] = useState<HeroImageFitMode>(
+    initialCfg.heroDesktopFit || 'cover'
+  );
+  const [heroMobileFit, setHeroMobileFit] = useState<HeroImageFitMode>(
+    initialCfg.heroMobileFit || 'cover'
+  );
+  const [heroYoutubeUrl, setHeroYoutubeUrl] = useState<string>(initialCfg.heroYoutubeUrl || '');
+  const [heroYoutubeOrientation, setHeroYoutubeOrientation] = useState<
+    HeroYoutubeOrientation | undefined
+  >(initialCfg.heroYoutubeOrientation);
+  const [showPersonalProfileInStore, setShowPersonalProfileInStore] = useState<boolean>(
+    initialCfg.showPersonalProfileInStore !== false
+  );
   const [heroImageOpacity, setHeroImageOpacity] = useState<number>(
     typeof initialCfg.heroImageOpacity === 'number' ? initialCfg.heroImageOpacity : 0.88
   );
@@ -269,6 +306,17 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     setCoverImageUrl(cfg.coverImageUrl || '');
     setMobileCoverImageUrl(cfg.mobileCoverImageUrl || '');
     setShowCover(cfg.showCover !== false);
+    setHeroMediaMode(cfg.heroMediaMode || 'images');
+    setHeroShowTextAndButtons(cfg.heroShowTextAndButtons !== false);
+    setHeroDesktopFocalX(cfg.heroDesktopFocalX ?? 50);
+    setHeroDesktopFocalY(cfg.heroDesktopFocalY ?? 50);
+    setHeroMobileFocalX(cfg.heroMobileFocalX ?? 50);
+    setHeroMobileFocalY(cfg.heroMobileFocalY ?? 50);
+    setHeroDesktopFit(cfg.heroDesktopFit || 'cover');
+    setHeroMobileFit(cfg.heroMobileFit || 'cover');
+    setHeroYoutubeUrl(cfg.heroYoutubeUrl || '');
+    setHeroYoutubeOrientation(cfg.heroYoutubeOrientation);
+    setShowPersonalProfileInStore(cfg.showPersonalProfileInStore !== false);
     setHeroImageOpacity(typeof cfg.heroImageOpacity === 'number' ? cfg.heroImageOpacity : 0.88);
     setHeroVerticalAlign(cfg.heroVerticalAlign || 'center');
     setHeroHorizontalAlign(cfg.heroHorizontalAlign || 'right');
@@ -384,6 +432,17 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
       coverImageUrl,
       mobileCoverImageUrl,
       showCover,
+      heroMediaMode,
+      heroShowTextAndButtons,
+      heroDesktopFocalX,
+      heroDesktopFocalY,
+      heroMobileFocalX,
+      heroMobileFocalY,
+      heroDesktopFit,
+      heroMobileFit,
+      heroYoutubeUrl: heroYoutubeUrl.trim(),
+      heroYoutubeOrientation,
+      showPersonalProfileInStore,
       heroImageOpacity,
       heroVerticalAlign,
       heroHorizontalAlign,
@@ -833,6 +892,79 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
           onOpenThemeStore={() => setIsThemeStoreOpen(true)}
           onOpenFullPreview={() => setPreviewThemeId(themePreset)}
           onJumpToTab={(t) => setTab(t as any)}
+          heroCtaText={heroCtaText}
+          onChangeHeroCtaText={setHeroCtaText}
+          showPersonalProfileInStore={showPersonalProfileInStore}
+          onTogglePersonalProfileInStore={() =>
+            setShowPersonalProfileInStore((prev) => !prev)
+          }
+          heroEditorValue={{
+            heroMediaMode,
+            heroImageVisible: showCover,
+            heroShowTextAndButtons,
+            heroDesktopBg: coverImageUrl,
+            heroMobileBg: mobileCoverImageUrl,
+            heroDesktopFocalX,
+            heroDesktopFocalY,
+            heroMobileFocalX,
+            heroMobileFocalY,
+            heroDesktopFit,
+            heroMobileFit,
+            heroYoutubeUrl,
+            heroYoutubeOrientation,
+            heroImageOpacity,
+            heroVerticalAlign,
+            heroHorizontalAlign,
+            heroTextOffsetY,
+            heroTextOffsetX,
+            heroExtraButtons,
+          }}
+          onChangeHeroEditor={(nextHero: DualLandingHeroEditorValue) => {
+            setHeroMediaMode(nextHero.heroMediaMode || 'images');
+            setShowCover(nextHero.heroImageVisible);
+            setHeroShowTextAndButtons(nextHero.heroShowTextAndButtons !== false);
+            setCoverImageUrl(nextHero.heroDesktopBg);
+            setMobileCoverImageUrl(nextHero.heroMobileBg);
+            setHeroDesktopFocalX(nextHero.heroDesktopFocalX ?? 50);
+            setHeroDesktopFocalY(nextHero.heroDesktopFocalY ?? 50);
+            setHeroMobileFocalX(nextHero.heroMobileFocalX ?? 50);
+            setHeroMobileFocalY(nextHero.heroMobileFocalY ?? 50);
+            setHeroDesktopFit(nextHero.heroDesktopFit || 'cover');
+            setHeroMobileFit(nextHero.heroMobileFit || 'cover');
+            setHeroYoutubeUrl(nextHero.heroYoutubeUrl || '');
+            setHeroYoutubeOrientation(nextHero.heroYoutubeOrientation);
+            setHeroImageOpacity(nextHero.heroImageOpacity);
+            setHeroVerticalAlign(nextHero.heroVerticalAlign);
+            setHeroHorizontalAlign(nextHero.heroHorizontalAlign);
+            setHeroTextOffsetY(nextHero.heroTextOffsetY);
+            setHeroTextOffsetX(nextHero.heroTextOffsetX);
+            setHeroExtraButtons(nextHero.heroExtraButtons);
+          }}
+          onAutoCloudSyncHero={async (nextHero: DualLandingHeroEditorValue) => {
+            await handleSave(undefined, undefined, {
+              heroMediaMode: nextHero.heroMediaMode || 'images',
+              showCover: nextHero.heroImageVisible,
+              heroShowTextAndButtons: nextHero.heroShowTextAndButtons !== false,
+              coverImageUrl: nextHero.heroDesktopBg,
+              mobileCoverImageUrl: nextHero.heroMobileBg,
+              heroDesktopFocalX: nextHero.heroDesktopFocalX,
+              heroDesktopFocalY: nextHero.heroDesktopFocalY,
+              heroMobileFocalX: nextHero.heroMobileFocalX,
+              heroMobileFocalY: nextHero.heroMobileFocalY,
+              heroDesktopFit: nextHero.heroDesktopFit,
+              heroMobileFit: nextHero.heroMobileFit,
+              heroYoutubeUrl: nextHero.heroYoutubeUrl,
+              heroYoutubeOrientation: nextHero.heroYoutubeOrientation,
+              heroImageOpacity: nextHero.heroImageOpacity,
+              heroVerticalAlign: nextHero.heroVerticalAlign,
+              heroHorizontalAlign: nextHero.heroHorizontalAlign,
+              heroTextOffsetY: nextHero.heroTextOffsetY,
+              heroTextOffsetX: nextHero.heroTextOffsetX,
+              heroExtraButtons: nextHero.heroExtraButtons,
+            });
+          }}
+          onNotifySuccess={(msg) => setFeedback({ text: msg })}
+          onNotifyError={(msg) => setFeedback({ text: msg, isError: true })}
         />
       ) : (
         /* Other Studio Tabs Scrollable Container */
@@ -944,8 +1076,33 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
                 </button>
               </div>
 
-              {/* Dual-Screen Landing Hero Studio (Desktop 16:9 + Mobile 9:16 + Opacity + Positioning + Extra Buttons) */}
+              {/* Dual-Screen Landing Hero Studio (Desktop 16:9 + Mobile 9:16 + Drag Framing + Gallery Slideshow + YouTube Video) */}
               <div className="space-y-2.5">
+                <div className="p-3 rounded-xl bg-[#EFE9DC]/60 dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-black text-xs">بطاقة الصفحة الشخصية والتعريف داخل متجر المورد</p>
+                    <p className="text-[11px] text-[#475569] dark:text-[#94A3B8]">
+                      أخفِ البطاقة بالعين للاكتفاء بالواجهة الترحيبية أو الدخول مباشرة على الخامات والعروض
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPersonalProfileInStore((prev) => !prev)}
+                    className={`px-3 py-1 rounded-lg text-[10px] font-black inline-flex items-center gap-1 border cursor-pointer transition ${
+                      showPersonalProfileInStore
+                        ? 'bg-emerald-600 text-white border-emerald-500'
+                        : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                    }`}
+                  >
+                    {showPersonalProfileInStore ? (
+                      <Eye className="w-3 h-3" />
+                    ) : (
+                      <EyeOff className="w-3 h-3" />
+                    )}
+                    <span>{showPersonalProfileInStore ? 'ظاهرة' : 'مخفية'}</span>
+                  </button>
+                </div>
+
                 <div>
                   <label className="block font-bold mb-1">نص الزر الرئيسي على واجهة المتجر الترحيبية</label>
                   <input
@@ -958,14 +1115,24 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
                 </div>
 
                 <DualLandingHeroEditor
-                  title="واجهة الترحيب وغلاف متجر المورد (للكمبيوتر وللموبايل)"
-                  subtitle="ارفع صورة بالعرض للكمبيوتر وصورة بالطول للموبايل — تُضغط تلقائياً لكيلوبايت خفيفة وتُحذف الصورة القديمة تلقائياً مع حفظ سحابي فوري."
+                  title="واجهة الترحيب وغلاف متجر المورد (صور / معرض متحرك / فيديو يوتيوب)"
+                  subtitle="ارفع صورة واحدة واضبطها بالسحب والإفلات، أو صورتين، أو اعرض معرض أعمالك متحرك، أو فيديو يوتيوب — تُضغط الصور تلقائياً لكيلوبايت خفيفة وتُحذف القديمة تلقائياً."
                   storageFolder="covers"
                   filePrefix="supplier_hero"
                   value={{
+                    heroMediaMode,
                     heroImageVisible: showCover,
+                    heroShowTextAndButtons,
                     heroDesktopBg: coverImageUrl,
                     heroMobileBg: mobileCoverImageUrl,
+                    heroDesktopFocalX,
+                    heroDesktopFocalY,
+                    heroMobileFocalX,
+                    heroMobileFocalY,
+                    heroDesktopFit,
+                    heroMobileFit,
+                    heroYoutubeUrl,
+                    heroYoutubeOrientation,
                     heroImageOpacity,
                     heroVerticalAlign,
                     heroHorizontalAlign,
@@ -979,10 +1146,23 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
                   previewPrimaryCta={heroCtaText || 'تصفح كتالوج الخامات'}
                   accentBg={activeTheme.accentBg}
                   accentInk={activeTheme.accentInk}
+                  galleryPreviewImages={catalogItems
+                    .map((it) => it.images?.[0] || '')
+                    .filter(Boolean)}
                   onChange={(nextHero) => {
+                    setHeroMediaMode(nextHero.heroMediaMode || 'images');
                     setShowCover(nextHero.heroImageVisible);
+                    setHeroShowTextAndButtons(nextHero.heroShowTextAndButtons !== false);
                     setCoverImageUrl(nextHero.heroDesktopBg);
                     setMobileCoverImageUrl(nextHero.heroMobileBg);
+                    setHeroDesktopFocalX(nextHero.heroDesktopFocalX ?? 50);
+                    setHeroDesktopFocalY(nextHero.heroDesktopFocalY ?? 50);
+                    setHeroMobileFocalX(nextHero.heroMobileFocalX ?? 50);
+                    setHeroMobileFocalY(nextHero.heroMobileFocalY ?? 50);
+                    setHeroDesktopFit(nextHero.heroDesktopFit || 'cover');
+                    setHeroMobileFit(nextHero.heroMobileFit || 'cover');
+                    setHeroYoutubeUrl(nextHero.heroYoutubeUrl || '');
+                    setHeroYoutubeOrientation(nextHero.heroYoutubeOrientation);
                     setHeroImageOpacity(nextHero.heroImageOpacity);
                     setHeroVerticalAlign(nextHero.heroVerticalAlign);
                     setHeroHorizontalAlign(nextHero.heroHorizontalAlign);
@@ -992,9 +1172,19 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
                   }}
                   onAutoCloudSync={async (nextHero) => {
                     await handleSave(undefined, undefined, {
+                      heroMediaMode: nextHero.heroMediaMode || 'images',
                       showCover: nextHero.heroImageVisible,
+                      heroShowTextAndButtons: nextHero.heroShowTextAndButtons !== false,
                       coverImageUrl: nextHero.heroDesktopBg,
                       mobileCoverImageUrl: nextHero.heroMobileBg,
+                      heroDesktopFocalX: nextHero.heroDesktopFocalX,
+                      heroDesktopFocalY: nextHero.heroDesktopFocalY,
+                      heroMobileFocalX: nextHero.heroMobileFocalX,
+                      heroMobileFocalY: nextHero.heroMobileFocalY,
+                      heroDesktopFit: nextHero.heroDesktopFit,
+                      heroMobileFit: nextHero.heroMobileFit,
+                      heroYoutubeUrl: nextHero.heroYoutubeUrl,
+                      heroYoutubeOrientation: nextHero.heroYoutubeOrientation,
                       heroImageOpacity: nextHero.heroImageOpacity,
                       heroVerticalAlign: nextHero.heroVerticalAlign,
                       heroHorizontalAlign: nextHero.heroHorizontalAlign,

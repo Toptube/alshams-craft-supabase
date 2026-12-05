@@ -1496,9 +1496,12 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
               setActiveTab('products');
               setIsDirectAddOpen(true);
             }}
-            galleryImages={(storeConfig.portfolioItems || [])
-              .map((g) => g.imageUrl)
-              .filter(Boolean)}
+            galleryImages={Array.from(
+              new Set([
+                ...(storeConfig.portfolioItems || []).map((g) => g.imageUrl).filter(Boolean),
+                ...filteredProducts.map((p) => p.imageUrl || '').filter(Boolean),
+              ])
+            )}
             contactPhone={
               storeConfig.socialLinks?.whatsapp ||
               storeConfig.socialLinks?.phone ||
@@ -1509,6 +1512,98 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
             onOpenThemeStore={() => setIsThemeStoreOpen(true)}
             onOpenFullPreview={() => setIsOwnerPreviewOpen(true)}
             onJumpToTab={(t) => setActiveTab(t as BuilderTabId)}
+            heroCtaText={storeConfig.heroCtaText || ''}
+            onChangeHeroCtaText={(val) => {
+              const next = { ...storeConfig, heroCtaText: val };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            showPersonalProfileInStore={storeConfig.showPersonalProfileInStore !== false}
+            onTogglePersonalProfileInStore={() => {
+              const nextVal = storeConfig.showPersonalProfileInStore === false;
+              const next = { ...storeConfig, showPersonalProfileInStore: nextVal };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            heroEditorValue={{
+              heroMediaMode: storeConfig.heroMediaMode || 'images',
+              heroImageVisible: storeConfig.showCover !== false,
+              heroShowTextAndButtons: storeConfig.heroShowTextAndButtons !== false,
+              heroDesktopBg: storeConfig.coverUrl || '',
+              heroMobileBg: storeConfig.mobileCoverUrl || '',
+              heroDesktopFocalX: storeConfig.heroDesktopFocalX ?? 50,
+              heroDesktopFocalY: storeConfig.heroDesktopFocalY ?? 50,
+              heroMobileFocalX: storeConfig.heroMobileFocalX ?? 50,
+              heroMobileFocalY: storeConfig.heroMobileFocalY ?? 50,
+              heroDesktopFit: storeConfig.heroDesktopFit || 'cover',
+              heroMobileFit: storeConfig.heroMobileFit || 'cover',
+              heroYoutubeUrl: storeConfig.heroYoutubeUrl || '',
+              heroYoutubeOrientation: storeConfig.heroYoutubeOrientation,
+              heroImageOpacity:
+                typeof storeConfig.heroImageOpacity === 'number'
+                  ? storeConfig.heroImageOpacity
+                  : 0.88,
+              heroVerticalAlign: storeConfig.heroVerticalAlign || 'center',
+              heroHorizontalAlign: storeConfig.heroHorizontalAlign || 'right',
+              heroTextOffsetY: storeConfig.heroTextOffsetY || 0,
+              heroTextOffsetX: storeConfig.heroTextOffsetX || 0,
+              heroExtraButtons: storeConfig.heroExtraButtons || [],
+            }}
+            onChangeHeroEditor={(nextHero) => {
+              const next: ArtisanStoreConfig = {
+                ...storeConfig,
+                heroMediaMode: nextHero.heroMediaMode || 'images',
+                showCover: nextHero.heroImageVisible,
+                heroShowTextAndButtons: nextHero.heroShowTextAndButtons !== false,
+                coverUrl: nextHero.heroDesktopBg,
+                mobileCoverUrl: nextHero.heroMobileBg,
+                heroDesktopFocalX: nextHero.heroDesktopFocalX,
+                heroDesktopFocalY: nextHero.heroDesktopFocalY,
+                heroMobileFocalX: nextHero.heroMobileFocalX,
+                heroMobileFocalY: nextHero.heroMobileFocalY,
+                heroDesktopFit: nextHero.heroDesktopFit,
+                heroMobileFit: nextHero.heroMobileFit,
+                heroYoutubeUrl: nextHero.heroYoutubeUrl,
+                heroYoutubeOrientation: nextHero.heroYoutubeOrientation,
+                heroImageOpacity: nextHero.heroImageOpacity,
+                heroVerticalAlign: nextHero.heroVerticalAlign,
+                heroHorizontalAlign: nextHero.heroHorizontalAlign,
+                heroTextOffsetY: nextHero.heroTextOffsetY,
+                heroTextOffsetX: nextHero.heroTextOffsetX,
+                heroExtraButtons: nextHero.heroExtraButtons,
+              };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+            }}
+            onAutoCloudSyncHero={async (nextHero) => {
+              const next: ArtisanStoreConfig = {
+                ...storeConfig,
+                heroMediaMode: nextHero.heroMediaMode || 'images',
+                showCover: nextHero.heroImageVisible,
+                heroShowTextAndButtons: nextHero.heroShowTextAndButtons !== false,
+                coverUrl: nextHero.heroDesktopBg,
+                mobileCoverUrl: nextHero.heroMobileBg,
+                heroDesktopFocalX: nextHero.heroDesktopFocalX,
+                heroDesktopFocalY: nextHero.heroDesktopFocalY,
+                heroMobileFocalX: nextHero.heroMobileFocalX,
+                heroMobileFocalY: nextHero.heroMobileFocalY,
+                heroDesktopFit: nextHero.heroDesktopFit,
+                heroMobileFit: nextHero.heroMobileFit,
+                heroYoutubeUrl: nextHero.heroYoutubeUrl,
+                heroYoutubeOrientation: nextHero.heroYoutubeOrientation,
+                heroImageOpacity: nextHero.heroImageOpacity,
+                heroVerticalAlign: nextHero.heroVerticalAlign,
+                heroHorizontalAlign: nextHero.heroHorizontalAlign,
+                heroTextOffsetY: nextHero.heroTextOffsetY,
+                heroTextOffsetX: nextHero.heroTextOffsetX,
+                heroExtraButtons: nextHero.heroExtraButtons,
+              };
+              setStoreConfig(next);
+              saveStoredArtisanStoreConfig(tenantId, next);
+              await handleSaveStoreConfigCloud(next);
+            }}
+            onNotifySuccess={(msg) => showNotice(msg)}
+            onNotifyError={(msg) => showNotice(msg)}
           />
         )}
 

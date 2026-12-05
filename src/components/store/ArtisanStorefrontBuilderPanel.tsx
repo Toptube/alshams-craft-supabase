@@ -267,8 +267,27 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
           </button>
         </div>
 
-        {/* 2. Dual-Screen Landing Hero & Cover Studio (Desktop 16:9 + Mobile 9:16 + Opacity + Positioning + Extra Buttons) */}
+        {/* 2. Dual-Screen Landing Hero & Cover Studio (Desktop 16:9 + Mobile 9:16 + Drag Framing + Gallery Slideshow + YouTube Video) */}
         <div className="space-y-2.5">
+          <div className="p-3 rounded-xl bg-[#F7F3EA] dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-black text-xs">بطاقة الصفحة الشخصية والتعريف داخل المتجر</p>
+              <p className="text-[11px] text-[#475569] dark:text-[#94A3B8]">
+                يمكنك إخفاؤها تماماً والاكتفاء بالواجهة الترحيبية أو المعرض المتحرك أو المنتجات مباشرة
+              </p>
+            </div>
+            {renderToggleChip(
+              config.showPersonalProfileInStore !== false,
+              () =>
+                onChange({
+                  ...config,
+                  showPersonalProfileInStore: config.showPersonalProfileInStore === false,
+                }),
+              'ظاهرة',
+              'مخفية'
+            )}
+          </div>
+
           <div className="p-3 rounded-xl bg-[#F7F3EA] dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E]">
             <label className="block font-black mb-1">نص الزر الرئيسي على واجهة المتجر الترحيبية</label>
             <input
@@ -281,14 +300,24 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
           </div>
 
           <DualLandingHeroEditor
-            title="واجهة الترحيب وغلاف المتجر (للكمبيوتر وللموبايل)"
-            subtitle="ارفع صورة بالعرض للكمبيوتر وصورة بالطول للموبايل — تُضغط تلقائياً لكيلوبايت خفيفة وتُحذف الصورة القديمة تلقائياً مع حفظ سحابي فوري."
+            title="واجهة الترحيب وغلاف المتجر (صور / معرض متحرك / فيديو يوتيوب)"
+            subtitle="ارفع صورة واحدة واضبطها بالسحب والإفلات، أو صورتين، أو اعرض معرض أعمالك متحرك، أو فيديو يوتيوب — تُضغط الصور تلقائياً لكيلوبايت خفيفة وتُحذف القديمة تلقائياً."
             storageFolder="covers"
             filePrefix="artisan_hero"
             value={{
+              heroMediaMode: config.heroMediaMode || 'images',
               heroImageVisible: config.showCover !== false,
+              heroShowTextAndButtons: config.heroShowTextAndButtons !== false,
               heroDesktopBg: config.coverUrl || '',
               heroMobileBg: config.mobileCoverUrl || '',
+              heroDesktopFocalX: config.heroDesktopFocalX ?? 50,
+              heroDesktopFocalY: config.heroDesktopFocalY ?? 50,
+              heroMobileFocalX: config.heroMobileFocalX ?? 50,
+              heroMobileFocalY: config.heroMobileFocalY ?? 50,
+              heroDesktopFit: config.heroDesktopFit || 'cover',
+              heroMobileFit: config.heroMobileFit || 'cover',
+              heroYoutubeUrl: config.heroYoutubeUrl || '',
+              heroYoutubeOrientation: config.heroYoutubeOrientation,
               heroImageOpacity:
                 typeof config.heroImageOpacity === 'number' ? config.heroImageOpacity : 0.88,
               heroVerticalAlign: config.heroVerticalAlign || 'center',
@@ -303,12 +332,25 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
             previewPrimaryCta={config.heroCtaText || 'تصفح منتجات الورشة'}
             accentBg={activeTheme.accentBg}
             accentInk={activeTheme.accentInk}
+            galleryPreviewImages={(config.portfolioItems || [])
+              .map((g) => g.imageUrl)
+              .filter(Boolean)}
             onChange={(nextHero) => {
               const next: ArtisanStoreConfig = {
                 ...config,
+                heroMediaMode: nextHero.heroMediaMode || 'images',
                 showCover: nextHero.heroImageVisible,
+                heroShowTextAndButtons: nextHero.heroShowTextAndButtons !== false,
                 coverUrl: nextHero.heroDesktopBg,
                 mobileCoverUrl: nextHero.heroMobileBg,
+                heroDesktopFocalX: nextHero.heroDesktopFocalX,
+                heroDesktopFocalY: nextHero.heroDesktopFocalY,
+                heroMobileFocalX: nextHero.heroMobileFocalX,
+                heroMobileFocalY: nextHero.heroMobileFocalY,
+                heroDesktopFit: nextHero.heroDesktopFit,
+                heroMobileFit: nextHero.heroMobileFit,
+                heroYoutubeUrl: nextHero.heroYoutubeUrl,
+                heroYoutubeOrientation: nextHero.heroYoutubeOrientation,
                 heroImageOpacity: nextHero.heroImageOpacity,
                 heroVerticalAlign: nextHero.heroVerticalAlign,
                 heroHorizontalAlign: nextHero.heroHorizontalAlign,
@@ -321,9 +363,19 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
             onAutoCloudSync={async (nextHero) => {
               const next: ArtisanStoreConfig = {
                 ...config,
+                heroMediaMode: nextHero.heroMediaMode || 'images',
                 showCover: nextHero.heroImageVisible,
+                heroShowTextAndButtons: nextHero.heroShowTextAndButtons !== false,
                 coverUrl: nextHero.heroDesktopBg,
                 mobileCoverUrl: nextHero.heroMobileBg,
+                heroDesktopFocalX: nextHero.heroDesktopFocalX,
+                heroDesktopFocalY: nextHero.heroDesktopFocalY,
+                heroMobileFocalX: nextHero.heroMobileFocalX,
+                heroMobileFocalY: nextHero.heroMobileFocalY,
+                heroDesktopFit: nextHero.heroDesktopFit,
+                heroMobileFit: nextHero.heroMobileFit,
+                heroYoutubeUrl: nextHero.heroYoutubeUrl,
+                heroYoutubeOrientation: nextHero.heroYoutubeOrientation,
                 heroImageOpacity: nextHero.heroImageOpacity,
                 heroVerticalAlign: nextHero.heroVerticalAlign,
                 heroHorizontalAlign: nextHero.heroHorizontalAlign,

@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   Check,
+  ChevronDown,
   Edit3,
   Eye,
   EyeOff,
@@ -21,7 +22,9 @@ import {
   Store,
   Trash2,
   Upload,
+  User,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   StoreThemeOverrides,
@@ -32,6 +35,10 @@ import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFon
 import { StorefrontSectionId } from '../../types/artisanStoreBuilder';
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
+import {
+  DualLandingHeroEditor,
+  DualLandingHeroEditorValue,
+} from '../common/DualLandingHeroEditor';
 import { playTapSound } from '../../lib/sounds';
 
 export interface StudioItemCardData {
@@ -82,6 +89,17 @@ export interface StoreVisualStudioCanvasProps {
   onOpenThemeStore: () => void;
   onOpenFullPreview: () => void;
   onJumpToTab?: (tab: string) => void;
+  /** Full Hero Studio value embedded directly inside the Storefront Studio */
+  heroEditorValue?: DualLandingHeroEditorValue;
+  onChangeHeroEditor?: (next: DualLandingHeroEditorValue) => void;
+  onAutoCloudSyncHero?: (next: DualLandingHeroEditorValue) => Promise<void> | void;
+  heroCtaText?: string;
+  onChangeHeroCtaText?: (val: string) => void;
+  /** Toggle visibility of the Personal Profile / Identity Card in the public storefront */
+  showPersonalProfileInStore?: boolean;
+  onTogglePersonalProfileInStore?: () => void;
+  onNotifySuccess?: (msg: string) => void;
+  onNotifyError?: (msg: string) => void;
 }
 
 const SECTION_LABELS: Record<StorefrontSectionId, { title: string; subtitle: string }> = {
@@ -129,8 +147,18 @@ export const StoreVisualStudioCanvas: React.FC<StoreVisualStudioCanvasProps> = (
   onOpenThemeStore,
   onOpenFullPreview,
   onJumpToTab,
+  heroEditorValue,
+  onChangeHeroEditor,
+  onAutoCloudSyncHero,
+  heroCtaText,
+  onChangeHeroCtaText,
+  showPersonalProfileInStore = true,
+  onTogglePersonalProfileInStore,
+  onNotifySuccess,
+  onNotifyError,
 }) => {
   const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [heroStudioExpanded, setHeroStudioExpanded] = useState(true);
   const [draggedSection, setDraggedSection] = useState<StorefrontSectionId | null>(null);
   const [dragOverSection, setDragOverSection] = useState<StorefrontSectionId | null>(null);
   const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
@@ -278,6 +306,115 @@ export const StoreVisualStudioCanvas: React.FC<StoreVisualStudioCanvasProps> = (
           <span>{saving ? 'جاري الحفظ...' : 'حفظ الترتيب والتصميم'}</span>
         </button>
       </div>
+
+      {/* 2.5 Quick Master Eye-Visibility Strip (Personal Profile vs Welcome Hero vs Straight to Products) */}
+      {(onTogglePersonalProfileInStore || (heroEditorValue && onChangeHeroEditor)) && (
+        <div className="p-3 rounded-2xl bg-[#FFFDF8] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] space-y-2 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
+              <Eye className="w-4 h-4 text-[#EA580C]" />
+              <span>التحكم السريع بالعين: إظهار أو إخفاء واجهة المتجر والصفحة الشخصية</span>
+            </span>
+
+            {onTogglePersonalProfileInStore && heroEditorValue && onChangeHeroEditor && (
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  if (showPersonalProfileInStore) onTogglePersonalProfileInStore();
+                  onChangeHeroEditor({
+                    ...heroEditorValue,
+                    heroMediaMode: 'hidden',
+                    heroImageVisible: false,
+                  });
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[#0C1427] hover:bg-[#1E293B] text-[#FBBF24] text-[10px] font-black inline-flex items-center gap-1 cursor-pointer transition"
+              >
+                <Zap className="w-3 h-3" />
+                <span>الدخول مباشرة على {itemsNounPlural} والعروض</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onTogglePersonalProfileInStore && (
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  onTogglePersonalProfileInStore();
+                }}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1.5 border cursor-pointer transition ${
+                  showPersonalProfileInStore
+                    ? 'bg-emerald-600 text-white border-emerald-500'
+                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                }`}
+              >
+                {showPersonalProfileInStore ? (
+                  <Eye className="w-3.5 h-3.5" />
+                ) : (
+                  <EyeOff className="w-3.5 h-3.5" />
+                )}
+                <User className="w-3.5 h-3.5" />
+                <span>
+                  {showPersonalProfileInStore
+                    ? 'بطاقة الصفحة الشخصية والتعريف: ظاهرة'
+                    : 'بطاقة الصفحة الشخصية والتعريف: مخفية'}
+                </span>
+              </button>
+            )}
+
+            {heroEditorValue && onChangeHeroEditor && (
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  const isCurrentlyHidden =
+                    heroEditorValue.heroMediaMode === 'hidden' ||
+                    (!heroEditorValue.heroImageVisible &&
+                      heroEditorValue.heroMediaMode !== 'gallery_slideshow' &&
+                      heroEditorValue.heroMediaMode !== 'youtube_video');
+                  onChangeHeroEditor({
+                    ...heroEditorValue,
+                    heroMediaMode: isCurrentlyHidden ? 'images' : 'hidden',
+                    heroImageVisible: isCurrentlyHidden,
+                  });
+                }}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1.5 border cursor-pointer transition ${
+                  heroEditorValue.heroMediaMode !== 'hidden' &&
+                  (heroEditorValue.heroImageVisible ||
+                    heroEditorValue.heroMediaMode === 'gallery_slideshow' ||
+                    heroEditorValue.heroMediaMode === 'youtube_video')
+                    ? 'bg-emerald-600 text-white border-emerald-500'
+                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                }`}
+              >
+                {heroEditorValue.heroMediaMode !== 'hidden' &&
+                (heroEditorValue.heroImageVisible ||
+                  heroEditorValue.heroMediaMode === 'gallery_slideshow' ||
+                  heroEditorValue.heroMediaMode === 'youtube_video') ? (
+                  <Eye className="w-3.5 h-3.5" />
+                ) : (
+                  <EyeOff className="w-3.5 h-3.5" />
+                )}
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>
+                  الواجهة الترحيبية:{' '}
+                  {heroEditorValue.heroMediaMode === 'hidden'
+                    ? 'مخفية'
+                    : heroEditorValue.heroMediaMode === 'gallery_slideshow'
+                    ? 'معرض متحرك'
+                    : heroEditorValue.heroMediaMode === 'youtube_video'
+                    ? 'فيديو يوتيوب'
+                    : heroEditorValue.heroImageVisible
+                    ? 'صور ترحيبية'
+                    : 'مخفية'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 3. Live Themed Interactive Storefront Canvas */}
       <div
@@ -449,7 +586,7 @@ export const StoreVisualStudioCanvas: React.FC<StoreVisualStudioCanvasProps> = (
                     </div>
                   )}
 
-                  {/* B) HERO & COVER SECTION (Live Inline Editing + Background Image Upload) */}
+                  {/* B) HERO & COVER SECTION (Full Embedded Dual-Hero Studio: Images + Drag Focal + Gallery Slideshow + YouTube Video) */}
                   {secId === 'hero_header' && (
                     <div
                       className="rounded-2xl overflow-hidden border relative"
@@ -458,18 +595,7 @@ export const StoreVisualStudioCanvas: React.FC<StoreVisualStudioCanvasProps> = (
                         borderColor: theme.heroBorder,
                       }}
                     >
-                      {coverUrl && (
-                        <div className="relative h-36 sm:h-44 w-full overflow-hidden">
-                          <img
-                            src={coverUrl}
-                            alt="غلاف المتجر"
-                            className="w-full h-full object-cover"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
-                        </div>
-                      )}
-
-                      <div className="p-3.5 sm:p-5 space-y-3">
+                      <div className="p-3.5 sm:p-5 space-y-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
                             {storeLogo ? (
@@ -501,54 +627,78 @@ export const StoreVisualStudioCanvas: React.FC<StoreVisualStudioCanvasProps> = (
                                 className="text-[10px] font-bold"
                                 style={{ color: theme.mutedColor }}
                               >
-                                اضغط على النص لتعديله مباشرة أو غيّر صورة الغلاف
+                                تحكم كامل في الصور (كمبيوتر وموبايل)، السحب والإفلات، المعرض المتحرك، أو فيديو يوتيوب
                               </span>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {onUploadCoverFile && (
-                              <label
-                                className="h-8 px-2.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition"
-                                style={{
-                                  backgroundColor: theme.accentBg,
-                                  color: theme.accentInk,
-                                }}
-                              >
-                                <Upload className="w-3.5 h-3.5" />
-                                <span>
-                                  {uploadingCover
-                                    ? 'جاري الرفع...'
-                                    : coverUrl
-                                      ? 'تغيير الغلاف'
-                                      : 'إضافة صورة غلاف'}
-                                </span>
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  className="hidden"
-                                  onChange={(e) => {
-                                    const f = e.target.files?.[0];
-                                    if (f) onUploadCoverFile(f);
-                                    e.target.value = '';
+                          {heroEditorValue && onChangeHeroEditor ? (
+                            <button
+                              type="button"
+                              onClick={() => setHeroStudioExpanded((prev) => !prev)}
+                              className="h-8 px-3 rounded-xl text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer transition shrink-0"
+                              style={{
+                                backgroundColor: theme.accentBg,
+                                color: theme.accentInk,
+                              }}
+                            >
+                              <ImageIcon className="w-3.5 h-3.5" />
+                              <span>
+                                {heroStudioExpanded
+                                  ? 'طي استوديو الواجهة'
+                                  : 'فتح استوديو الصور والفيديو والمعرض'}
+                              </span>
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 transition-transform ${
+                                  heroStudioExpanded ? 'rotate-180' : ''
+                                }`}
+                              />
+                            </button>
+                          ) : (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {onUploadCoverFile && (
+                                <label
+                                  className="h-8 px-2.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition"
+                                  style={{
+                                    backgroundColor: theme.accentBg,
+                                    color: theme.accentInk,
                                   }}
-                                />
-                              </label>
-                            )}
-                            {coverUrl && onRemoveCover && (
-                              <button
-                                type="button"
-                                onClick={onRemoveCover}
-                                title="إزالة الغلاف"
-                                className="h-8 w-8 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+                                >
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <span>
+                                    {uploadingCover
+                                      ? 'جاري الرفع...'
+                                      : coverUrl
+                                        ? 'تغيير الغلاف'
+                                        : 'إضافة صورة غلاف'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) onUploadCoverFile(f);
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              )}
+                              {coverUrl && onRemoveCover && (
+                                <button
+                                  type="button"
+                                  onClick={onRemoveCover}
+                                  title="إزالة الغلاف"
+                                  className="h-8 w-8 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                           <div>
                             <label
                               className="block text-[10px] font-bold mb-1"
@@ -589,7 +739,62 @@ export const StoreVisualStudioCanvas: React.FC<StoreVisualStudioCanvasProps> = (
                               }}
                             />
                           </div>
+                          {onChangeHeroCtaText && (
+                            <div>
+                              <label
+                                className="block text-[10px] font-bold mb-1"
+                                style={{ color: theme.mutedColor }}
+                              >
+                                نص الزر الرئيسي بالواجهة
+                              </label>
+                              <input
+                                type="text"
+                                value={heroCtaText || ''}
+                                onChange={(e) => onChangeHeroCtaText(e.target.value)}
+                                placeholder={
+                                  role === 'supplier' ? 'تصفح كتالوج الخامات' : 'تصفح منتجات الورشة'
+                                }
+                                className="w-full px-3 py-2 rounded-xl border text-xs font-bold outline-none"
+                                style={{
+                                  backgroundColor: theme.surfaceBg,
+                                  borderColor: theme.borderColor,
+                                  color: theme.inkColor,
+                                }}
+                              />
+                            </div>
+                          )}
                         </div>
+
+                        {/* Full Embedded Dual-Landing Hero Studio directly inside the Store Studio */}
+                        {heroEditorValue && onChangeHeroEditor && heroStudioExpanded && (
+                          <div className="pt-1 text-[#0C1427] dark:text-[#F7F3EA]">
+                            <DualLandingHeroEditor
+                              title="استوديو الواجهة الترحيبية (صور / معرض أعمال متحرك / فيديو يوتيوب)"
+                              subtitle="ارفع صورة واحدة واضبطها بالسحب والإفلات، أو صورتين (للكمبيوتر والموبايل)، أو اختار عرض معرض أعمالك متحرك، أو رابط فيديو يوتيوب (عرض الشاشة أو شورتس)."
+                              storageFolder="covers"
+                              filePrefix={role === 'supplier' ? 'supplier_hero' : 'artisan_hero'}
+                              value={heroEditorValue}
+                              previewTitle={storeName}
+                              previewSubtitle={headline || subtitle || undefined}
+                              previewPrimaryCta={
+                                heroCtaText ||
+                                (role === 'supplier' ? 'تصفح كتالوج الخامات' : 'تصفح منتجات الورشة')
+                              }
+                              accentBg={theme.accentBg}
+                              accentInk={theme.accentInk}
+                              enableAdvancedMediaModes={true}
+                              galleryPreviewImages={
+                                galleryImages.length > 0
+                                  ? galleryImages
+                                  : items.map((i) => i.imageUrl || '').filter(Boolean)
+                              }
+                              onChange={onChangeHeroEditor}
+                              onAutoCloudSync={onAutoCloudSyncHero}
+                              onNotifySuccess={onNotifySuccess}
+                              onNotifyError={onNotifyError}
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}

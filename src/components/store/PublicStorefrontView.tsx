@@ -1440,60 +1440,104 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       </header>
 
       {/* Artisan Store Promotional Banner (Static / Animated Marquee / Slide / Vertical + Clickable Coupons) */}
-      <StorePromoBannerDisplay
-        banner={localizedPromoBanner}
-        currencySymbol={getCurrencyInfo(customerCurrency).symbol}
-        coupons={artisanConfig.couponsEnabled !== false ? artisanConfig.coupons : []}
-        onSelectCouponCode={(code) => {
-          navigator.clipboard?.writeText(code).catch(() => {});
-          setAddedToast(`تم نسخ كود الخصم "${code}" — ألصقه عند الدفع في السلة`);
-          setTimeout(() => setAddedToast(null), 3200);
-        }}
-      />
-
-      {/* Full-Screen Responsive Dual-Device Landing Hero (Desktop 16:9 + Mobile 9:16 + Opacity + Positioning + Extra Buttons) */}
-      {artisanConfig.showCover && (artisanConfig.coverUrl || artisanConfig.mobileCoverUrl) && (
-        <DualLandingHeroSection
-          desktopBg={artisanConfig.coverUrl}
-          mobileBg={artisanConfig.mobileCoverUrl}
-          showBackgroundImage={artisanConfig.showCover}
-          imageOpacity={
-            typeof artisanConfig.heroImageOpacity === 'number' ? artisanConfig.heroImageOpacity : 0.88
-          }
-          verticalAlign={artisanConfig.heroVerticalAlign || 'center'}
-          horizontalAlign={artisanConfig.heroHorizontalAlign || 'right'}
-          textOffsetY={artisanConfig.heroTextOffsetY || 0}
-          textOffsetX={artisanConfig.heroTextOffsetX || 0}
-          eyebrow={effectiveConfig.showCraftBadge && displayCraftBadge ? displayCraftBadge : undefined}
-          title={brandName}
-          subtitle={effectiveConfig.showWelcomeMessage ? displayWelcomeMessage : undefined}
-          primaryCtaLabel={
-            artisanConfig.heroCtaText || (locale === 'ar' ? 'تصفح منتجات الورشة' : 'Browse Products')
-          }
-          onPrimaryCtaClick={() =>
-            document
-              .getElementById('artisan-store-catalog-grid')
-              ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          }
-          onScrollToCatalog={() =>
-            document
-              .getElementById('artisan-store-catalog-grid')
-              ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          }
-          extraButtons={artisanConfig.heroExtraButtons || []}
-          whatsappPhone={whatsappNumber}
-          scrollCueLabel={locale === 'ar' ? 'تصفح المنتجات بالأسفل' : 'Browse Catalog'}
-          accentBg={themeSpec.accentBg}
-          accentInk={themeSpec.accentInk}
-          heroBgColor={themeSpec.heroBg}
-          buttonRadiusClass={themeSpec.buttonRadiusClass}
-          headingFontFamily={buildThemeFontFamily(themeSpec.displayFont, themeSpec.enDisplayFont)}
-          showNoirTopBeam={themeSpec.heroLayout === 'noir_spotlight'}
-          fullViewport={true}
+      {!(artisanConfig.hiddenSections || []).includes('promo_banner') && (
+        <StorePromoBannerDisplay
+          banner={localizedPromoBanner}
+          currencySymbol={getCurrencyInfo(customerCurrency).symbol}
+          coupons={artisanConfig.couponsEnabled !== false ? artisanConfig.coupons : []}
+          onSelectCouponCode={(code) => {
+            navigator.clipboard?.writeText(code).catch(() => {});
+            setAddedToast(`تم نسخ كود الخصم "${code}" — ألصقه عند الدفع في السلة`);
+            setTimeout(() => setAddedToast(null), 3200);
+          }}
         />
       )}
 
-      {/* 2. Architectural World-Class Store Identity Hero (Distinct Structural Layout per Theme) */}
+      {/* Full-Screen Responsive Dual-Device Landing Hero (Single/Dual Photos + Drag Framing + Gallery Slideshow + YouTube Video) */}
+      {(() => {
+        const isHeroHiddenBySection = (artisanConfig.hiddenSections || []).includes('hero_header');
+        if (isHeroHiddenBySection) return null;
+        const heroMode = artisanConfig.heroMediaMode || 'images';
+        if (heroMode === 'hidden') return null;
+
+        const gallerySlides = Array.from(
+          new Set([
+            ...(artisanConfig.portfolioItems || []).map((g) => g.imageUrl).filter(Boolean),
+            ...profileShowcasePosts.map((p: any) => p?.imageUrl).filter(Boolean),
+            ...(storeData?.products || []).map((p) => p.imageUrl || '').filter(Boolean),
+          ])
+        );
+
+        const shouldRenderHero =
+          (heroMode === 'youtube_video' && Boolean(artisanConfig.heroYoutubeUrl?.trim())) ||
+          (heroMode === 'gallery_slideshow' && gallerySlides.length > 0) ||
+          (heroMode === 'images' &&
+            artisanConfig.showCover &&
+            Boolean(artisanConfig.coverUrl || artisanConfig.mobileCoverUrl));
+
+        if (!shouldRenderHero) return null;
+
+        return (
+          <DualLandingHeroSection
+            mediaMode={heroMode}
+            desktopBg={artisanConfig.coverUrl}
+            mobileBg={artisanConfig.mobileCoverUrl}
+            gallerySlides={gallerySlides}
+            youtubeUrl={artisanConfig.heroYoutubeUrl}
+            youtubeOrientation={artisanConfig.heroYoutubeOrientation}
+            showBackgroundImage={artisanConfig.showCover}
+            showTextAndButtons={artisanConfig.heroShowTextAndButtons !== false}
+            desktopFocalX={artisanConfig.heroDesktopFocalX ?? 50}
+            desktopFocalY={artisanConfig.heroDesktopFocalY ?? 50}
+            mobileFocalX={artisanConfig.heroMobileFocalX ?? 50}
+            mobileFocalY={artisanConfig.heroMobileFocalY ?? 50}
+            desktopFit={artisanConfig.heroDesktopFit || 'cover'}
+            mobileFit={artisanConfig.heroMobileFit || 'cover'}
+            imageOpacity={
+              typeof artisanConfig.heroImageOpacity === 'number'
+                ? artisanConfig.heroImageOpacity
+                : 0.88
+            }
+            verticalAlign={artisanConfig.heroVerticalAlign || 'center'}
+            horizontalAlign={artisanConfig.heroHorizontalAlign || 'right'}
+            textOffsetY={artisanConfig.heroTextOffsetY || 0}
+            textOffsetX={artisanConfig.heroTextOffsetX || 0}
+            eyebrow={
+              effectiveConfig.showCraftBadge && displayCraftBadge ? displayCraftBadge : undefined
+            }
+            title={brandName}
+            subtitle={effectiveConfig.showWelcomeMessage ? displayWelcomeMessage : undefined}
+            primaryCtaLabel={
+              artisanConfig.heroCtaText ||
+              (locale === 'ar' ? 'تصفح منتجات الورشة' : 'Browse Products')
+            }
+            onPrimaryCtaClick={() =>
+              document
+                .getElementById('artisan-store-catalog-grid')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            onScrollToCatalog={() =>
+              document
+                .getElementById('artisan-store-catalog-grid')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            extraButtons={artisanConfig.heroExtraButtons || []}
+            whatsappPhone={whatsappNumber}
+            scrollCueLabel={locale === 'ar' ? 'تصفح المنتجات بالأسفل' : 'Browse Catalog'}
+            accentBg={themeSpec.accentBg}
+            accentInk={themeSpec.accentInk}
+            heroBgColor={themeSpec.heroBg}
+            buttonRadiusClass={themeSpec.buttonRadiusClass}
+            headingFontFamily={buildThemeFontFamily(themeSpec.displayFont, themeSpec.enDisplayFont)}
+            showNoirTopBeam={themeSpec.heroLayout === 'noir_spotlight'}
+            fullViewport={true}
+          />
+        );
+      })()}
+
+      {/* 2. Architectural World-Class Store Identity / Personal Profile Hero (Eye-Toggleable from Studio) */}
+      {!(artisanConfig.hiddenSections || []).includes('hero_header') &&
+        artisanConfig.showPersonalProfileInStore !== false && (
       <section
         style={{
           backgroundColor: themeSpec.heroBg,
@@ -1982,6 +2026,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* 3. Main Storefront Catalog */}
       <main
@@ -3046,14 +3091,16 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
         )}
 
         {/* Optional Before / After Portfolio Gallery + Synced Member Showcase (Max 6) */}
-        {((artisanConfig.showPortfolioGallery && artisanConfig.portfolioItems.length > 0) ||
-          profileShowcasePosts.length > 0) && (
+        {!(artisanConfig.hiddenSections || []).includes('portfolio_gallery') &&
+          ((artisanConfig.showPortfolioGallery && artisanConfig.portfolioItems.length > 0) ||
+            (artisanConfig.showPersonalProfileInStore !== false &&
+              profileShowcasePosts.length > 0)) && (
           <section className="pt-4 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4CCBC] dark:border-[#22355E] pb-2.5">
               <h3 className="text-base sm:text-lg font-black text-[#0C1427] dark:text-[#F7F3EA]">
                 {pickConfigField(artisanConfig.portfolioTitle || t('portfolio_gallery'), 'portfolioTitle')}
               </h3>
-              {workshop?.id && (
+              {workshop?.id && artisanConfig.showPersonalProfileInStore !== false && (
                 <button
                   type="button"
                   onClick={() => setIsProfileModalOpen(true)}
