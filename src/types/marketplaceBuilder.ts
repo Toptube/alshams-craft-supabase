@@ -8,6 +8,11 @@ import {
   applyStoreThemeOverrides,
   isHexColorDark,
 } from '../lib/storefrontThemes';
+import {
+  HeroCustomButton,
+  HeroHorizontalAlign,
+  HeroVerticalAlign,
+} from './heroLanding';
 
 export type MarketBlockId = 'promo' | 'hero' | 'categories' | 'featured_matrices' | 'catalog_grid';
 
@@ -422,13 +427,19 @@ export interface MarketplaceBuilderConfig {
     telegramChatId?: string;
   };
   heroEnabled: boolean;
+  heroImageVisible?: boolean;
   heroEyebrow: string;
   heroTitle: string;
   heroSubtitle: string;
   heroCtaText: string;
   heroDesktopBg: string;
   heroMobileBg: string;
-  heroImageOpacity: number; // 0.1 to 0.9
+  heroImageOpacity: number; // 0 to 1
+  heroVerticalAlign?: HeroVerticalAlign;
+  heroHorizontalAlign?: HeroHorizontalAlign;
+  heroTextOffsetY?: number;
+  heroTextOffsetX?: number;
+  heroExtraButtons?: HeroCustomButton[];
   heroOverlayColor: string;
   marketBgColor: string; // Optional custom override canvas hex, empty = theme default
   heroAccentColor: string;
@@ -523,6 +534,7 @@ export const DEFAULT_MARKET_BUILDER_CONFIG: MarketplaceBuilderConfig = {
     label: 'تواصل معنا',
   },
   heroEnabled: true,
+  heroImageVisible: true,
   heroEyebrow: 'مشغولات يدوية · ديكور وأثاث منزلي',
   heroTitle: 'اقتنِ قطعاً يدوية أصيلة لمنزلك',
   heroSubtitle: 'تشكيلة مختارة من الديكورات والمشغولات الحرفية بتصنيع متقن وتوصيل لكافة المحافظات.',
@@ -530,6 +542,11 @@ export const DEFAULT_MARKET_BUILDER_CONFIG: MarketplaceBuilderConfig = {
   heroDesktopBg: '/images/landing/landing_hero_artisan_studio_1795374648503.jpg',
   heroMobileBg: '/images/landing/landing_craft_gallery_1795374648333.jpg',
   heroImageOpacity: 0.9,
+  heroVerticalAlign: 'center',
+  heroHorizontalAlign: 'right',
+  heroTextOffsetY: 0,
+  heroTextOffsetX: 0,
+  heroExtraButtons: [],
   heroOverlayColor: '',
   marketBgColor: '',
   heroAccentColor: '#EA580C',

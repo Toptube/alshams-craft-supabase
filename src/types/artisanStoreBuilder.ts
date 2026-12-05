@@ -8,6 +8,11 @@ import { convertBetweenCurrencies, getCurrencyInfo, toEgpAmount } from '../lib/c
 import { PublicLocaleCode } from '../lib/publicLocale';
 import { supabase } from '../lib/supabase';
 import { enqueueOfflineMutation } from '../db/offlineMutationQueue';
+import {
+  HeroCustomButton,
+  HeroHorizontalAlign,
+  HeroVerticalAlign,
+} from './heroLanding';
 
 export interface ProductSizeVariant {
   id: string;
@@ -143,7 +148,15 @@ export interface ArtisanStoreConfig {
   logoEnUrl?: string;
   translations?: Partial<Record<PublicLocaleCode, ArtisanStoreTranslationFields>>;
   coverUrl: string;
+  mobileCoverUrl?: string;
   showCover: boolean;
+  heroImageOpacity?: number;
+  heroVerticalAlign?: HeroVerticalAlign;
+  heroHorizontalAlign?: HeroHorizontalAlign;
+  heroTextOffsetY?: number;
+  heroTextOffsetX?: number;
+  heroCtaText?: string;
+  heroExtraButtons?: HeroCustomButton[];
   showBrandTitle: boolean;
   showArtistSubtitle: boolean;
   welcomeMessage: string;
@@ -188,7 +201,15 @@ export const DEFAULT_ARTISAN_STORE_CONFIG: ArtisanStoreConfig = {
   themePreset: 'shams_sand',
   storeCurrency: 'EGP',
   coverUrl: '',
+  mobileCoverUrl: '',
   showCover: true,
+  heroImageOpacity: 0.88,
+  heroVerticalAlign: 'bottom',
+  heroHorizontalAlign: 'right',
+  heroTextOffsetY: 0,
+  heroTextOffsetX: 0,
+  heroCtaText: 'تصفح منتجات المتجر',
+  heroExtraButtons: [],
   showBrandTitle: true,
   showArtistSubtitle: true,
   welcomeMessage: 'أهلاً بك في متجرنا — قطع يدوية مصنوعة بحب وإتقان خصيصاً لمنزلك',

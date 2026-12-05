@@ -4,6 +4,11 @@ import { ArtisanStorePromoBanner, ProductDiscountConfig, StorefrontSectionId } f
 import { MarketCouponConfig } from './marketplaceBuilder';
 import { StoreThemeOverrides, StorefrontThemeId } from '../lib/storefrontThemes';
 import { PublicLocaleCode } from '../lib/publicLocale';
+import {
+  HeroCustomButton,
+  HeroHorizontalAlign,
+  HeroVerticalAlign,
+} from './heroLanding';
 
 export type SupplierBusinessType = 'online' | 'shop' | 'factory';
 export type SupplierPricingMode = 'retail' | 'wholesale' | 'both';
@@ -49,6 +54,15 @@ export interface SupplierStoreConfig {
   hiddenSections?: StorefrontSectionId[];
   layoutCols?: 1 | 2 | 3;
   coverImageUrl?: string;
+  mobileCoverImageUrl?: string;
+  showCover?: boolean;
+  heroImageOpacity?: number;
+  heroVerticalAlign?: HeroVerticalAlign;
+  heroHorizontalAlign?: HeroHorizontalAlign;
+  heroTextOffsetY?: number;
+  heroTextOffsetX?: number;
+  heroCtaText?: string;
+  heroExtraButtons?: HeroCustomButton[];
   defaultLanguage?: PublicLocaleCode;
   enabledLanguages?: PublicLocaleCode[];
   logoArUrl?: string;

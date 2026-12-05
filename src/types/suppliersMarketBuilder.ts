@@ -1,6 +1,11 @@
 import { MarketThemePresetId, MARKET_THEME_PRESETS } from './marketplaceBuilder';
 import { StoreThemeOverrides } from '../lib/storefrontThemes';
 import { SUPPLIER_SUPPLY_SECTIONS } from './supplier';
+import {
+  HeroCustomButton,
+  HeroHorizontalAlign,
+  HeroVerticalAlign,
+} from './heroLanding';
 
 export type SuppliersMarketBlockId =
   | 'ticker'
@@ -32,9 +37,19 @@ export interface SuppliersMarketBuilderConfig {
     bgColor: string;
   };
   heroEnabled: boolean;
+  heroImageVisible?: boolean;
   heroEyebrow: string;
   heroTitle: string;
   heroSubtitle: string;
+  heroCtaText?: string;
+  heroDesktopBg?: string;
+  heroMobileBg?: string;
+  heroImageOpacity?: number;
+  heroVerticalAlign?: HeroVerticalAlign;
+  heroHorizontalAlign?: HeroHorizontalAlign;
+  heroTextOffsetY?: number;
+  heroTextOffsetX?: number;
+  heroExtraButtons?: HeroCustomButton[];
   defaultViewMode: 'suppliers' | 'materials' | 'compare';
   pageBlocksOrder: SuppliersMarketPageBlock[];
   sectionsOrder: SuppliersMarketSectionConfig[];
@@ -69,9 +84,19 @@ export const DEFAULT_SUPPLIERS_MARKET_BUILDER_CONFIG: SuppliersMarketBuilderConf
     bgColor: '#0C1427',
   },
   heroEnabled: true,
+  heroImageVisible: true,
   heroEyebrow: 'سوق الخامات B2B · مصانع ومستوردون معتمدون',
   heroTitle: 'سوق موردين الشمساوية للخامات (B2B)',
   heroSubtitle: 'قارن أسعار القطاعي والجملة وشرائح الكميات، واطلب خامات ورشتك لترحيلها آلياً للمخزن والخزينة.',
+  heroCtaText: 'تصفح الموردين والخامات',
+  heroDesktopBg: '',
+  heroMobileBg: '',
+  heroImageOpacity: 0.88,
+  heroVerticalAlign: 'center',
+  heroHorizontalAlign: 'right',
+  heroTextOffsetY: 0,
+  heroTextOffsetX: 0,
+  heroExtraButtons: [],
   defaultViewMode: 'suppliers',
   pageBlocksOrder: [
     { id: 'ticker', labelAr: 'شريط الأخبار وعروض التوريد العلوي', enabled: true },

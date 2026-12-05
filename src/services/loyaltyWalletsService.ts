@@ -419,8 +419,13 @@ export function loadPlatformOffers(storeId?: string): PlatformPromotionalOffer[]
   if (typeof window === 'undefined') return DEFAULT_PLATFORM_OFFERS;
   try {
     const raw = localStorage.getItem(PLATFORM_OFFERS_STORAGE_KEY);
-    const list: PlatformPromotionalOffer[] = raw ? JSON.parse(raw) : DEFAULT_PLATFORM_OFFERS;
-    const safeList = Array.isArray(list) && list.length > 0 ? list : DEFAULT_PLATFORM_OFFERS;
+    if (raw === null) {
+      return storeId
+        ? DEFAULT_PLATFORM_OFFERS.filter((o) => o.scope === 'platform' || (o.scope === 'store' && o.storeId === storeId))
+        : DEFAULT_PLATFORM_OFFERS;
+    }
+    const list: PlatformPromotionalOffer[] = JSON.parse(raw);
+    const safeList = Array.isArray(list) ? list : [];
     if (storeId) {
       return safeList.filter((o) => o.scope === 'platform' || (o.scope === 'store' && o.storeId === storeId));
     }
@@ -561,10 +566,9 @@ export async function syncPublicLoyaltyFromServer(): Promise<{
     if (res.ok) {
       const json = await res.json();
       const cfg = json?.config ? saveLoyaltyConfigLocal(json.config) : loadLoyaltyConfig();
-      const offers =
-        Array.isArray(json?.offers) && json.offers.length > 0
-          ? savePlatformOffersLocal(json.offers)
-          : loadPlatformOffers();
+      const offers = Array.isArray(json?.offers)
+        ? savePlatformOffersLocal(json.offers)
+        : loadPlatformOffers();
       return { config: cfg, offers };
     }
   } catch {

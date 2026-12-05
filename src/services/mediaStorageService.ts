@@ -1,7 +1,15 @@
 import { supabase } from '../lib/supabase';
-import { compressImageDataUrl } from '../utils/imageCompressor';
+import { compressImageDataUrl, compressImageFile } from '../utils/imageCompressor';
 
 export const ALSHAMS_MEDIA_BUCKET = 'alshams-media';
+export type AlshamsMediaFolder =
+  | 'products'
+  | 'avatars'
+  | 'logos'
+  | 'showcase'
+  | 'materials'
+  | 'about'
+  | 'covers';
 
 // If bucket has not been provisioned yet in Supabase, avoid hammering upload calls for 60s
 let bucketUnavailableUntil = 0;
@@ -45,11 +53,11 @@ function sanitizeSegment(raw: string): string {
  * and uploads it to Supabase Storage (`alshams-media`) scoped to the user's UID folder.
  *
  * Graceful fallback: if offline, unauthenticated, or bucket hasn't been created yet via SQL,
- * transparently returns the COMPACT compressed dataUrl (<= ~120KB) so uploads never bloat the DB.
+ * transparently returns the COMPACT compressed dataUrl (<= ~95KB) so uploads never bloat the DB.
  */
 export async function maybeUploadDataUrlToStorage(
   value: string | null | undefined,
-  folder: 'products' | 'avatars' | 'logos' | 'showcase' | 'materials' | 'about' = 'products',
+  folder: AlshamsMediaFolder = 'products',
   filePrefix = 'img'
 ): Promise<string | null> {
   if (!value || typeof value !== 'string') return value ?? null;
@@ -59,14 +67,15 @@ export async function maybeUploadDataUrlToStorage(
   // Already a hosted HTTP/relative URL — keep as-is
   if (!trimmed.startsWith('data:image/')) return trimmed;
 
-  // Hard universal compression guard: crush any data:image/... exceeding ~140KB BEFORE uploading or falling back
-  if (trimmed.length > 190_000 && typeof document !== 'undefined') {
+  // Hard universal compression guard: crush any data:image/... exceeding ~95KB BEFORE uploading or falling back
+  if (trimmed.length > 130_000 && typeof document !== 'undefined') {
     try {
       const isSmallBrandAsset = folder === 'avatars' || folder === 'logos';
+      const isHeroCover = folder === 'covers';
       trimmed = await compressImageDataUrl(trimmed, {
-        maxWidth: isSmallBrandAsset ? 512 : 960,
-        maxHeight: isSmallBrandAsset ? 512 : 960,
-        targetMaxKb: isSmallBrandAsset ? 75 : 115,
+        maxWidth: isSmallBrandAsset ? 512 : isHeroCover ? 1440 : 960,
+        maxHeight: isSmallBrandAsset ? 512 : isHeroCover ? 1600 : 960,
+        targetMaxKb: isSmallBrandAsset ? 60 : isHeroCover ? 92 : 85,
         initialQuality: 0.78,
         preserveTransparency: folder === 'logos',
       });
@@ -130,6 +139,65 @@ export async function maybeUploadGalleryToStorage(
     urls.slice(0, 7).map((u, idx) => maybeUploadDataUrlToStorage(u, folder, `${filePrefix}-${idx}`))
   );
   return results.filter((u): u is string => Boolean(u));
+}
+
+/**
+ * Deletes an old replaced cloud media URL if it lives inside our `alshams-media` storage bucket.
+ * Always safe to call on default/relative/data URLs (it becomes a no-op).
+ */
+export async function deleteReplacedMediaIfStored(oldUrl?: string | null): Promise<boolean> {
+  if (!oldUrl || typeof oldUrl !== 'string' || !oldUrl.includes(PUBLIC_BUCKET_MARKER)) {
+    return false;
+  }
+  const removed = await deleteProductMediaFromStorage([oldUrl]).catch(() => 0);
+  return removed > 0;
+}
+
+/**
+ * Universal one-call upload pipeline:
+ * 1) Automatically compresses ANY File (even 5-20MB camera photos) down to compact kilobytes (WebP/JPEG).
+ * 2) Uploads to Supabase Storage (`alshams-media`) when online/authenticated (falls back to compact dataUrl if offline).
+ * 3) Automatically deletes the previous replaced image from cloud storage so zero old files accumulate.
+ */
+export async function compressUploadAndReplaceMedia(
+  file: File,
+  options: {
+    previousUrl?: string | null;
+    folder: AlshamsMediaFolder;
+    filePrefix: string;
+    maxWidth: number;
+    maxHeight: number;
+    targetMaxKb?: number;
+    initialQuality?: number;
+    preserveTransparency?: boolean;
+  }
+): Promise<{ url: string; sizeKb: number; deletedOld: boolean }> {
+  const targetMaxKb = options.targetMaxKb ?? 85;
+  const compressedDataUrl = await compressImageFile(file, {
+    maxWidth: options.maxWidth,
+    maxHeight: options.maxHeight,
+    targetMaxKb,
+    initialQuality: options.initialQuality ?? 0.8,
+    preserveTransparency: options.preserveTransparency ?? false,
+  });
+
+  const base64Part = compressedDataUrl.includes(',') ? compressedDataUrl.split(',')[1] : compressedDataUrl;
+  const sizeKb = Math.max(1, Math.round((base64Part.length * 0.75) / 1024));
+
+  const uploadedUrl =
+    (await maybeUploadDataUrlToStorage(compressedDataUrl, options.folder, options.filePrefix)) ||
+    compressedDataUrl;
+
+  let deletedOld = false;
+  if (
+    options.previousUrl &&
+    options.previousUrl !== uploadedUrl &&
+    options.previousUrl.includes(PUBLIC_BUCKET_MARKER)
+  ) {
+    deletedOld = await deleteReplacedMediaIfStored(options.previousUrl);
+  }
+
+  return { url: uploadedUrl, sizeKb, deletedOld };
 }
 
 const PUBLIC_BUCKET_MARKER = `/storage/v1/object/public/${ALSHAMS_MEDIA_BUCKET}/`;

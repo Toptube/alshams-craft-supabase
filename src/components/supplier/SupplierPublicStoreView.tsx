@@ -69,6 +69,7 @@ import { StorefrontThemeEffectsLayer } from '../themes/StorefrontThemeEffectsLay
 import { ProductVideoThumbnail } from '../common/ProductVideoThumbnail';
 import { ProductMediaCarousel } from '../common/ProductMediaCarousel';
 import { StorePromoBannerDisplay } from '../store/StorePromoBannerDisplay';
+import { DualLandingHeroSection } from '../common/DualLandingHeroSection';
 import { isLimitedOfferCurrentlyActive } from '../../types/artisanStoreBuilder';
 import { MarketCouponConfig } from '../../types/marketplaceBuilder';
 import {
@@ -1096,24 +1097,56 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
         }}
       />
 
-      {themeSpec.showKineticTicker && (
-        <div
-          style={{
-            backgroundColor: themeSpec.accentBg,
-            color: themeSpec.accentInk,
-            borderColor: themeSpec.borderColor,
-          }}
-          className="border-b-2 py-2 px-4 overflow-hidden select-none"
-        >
-          <div className="max-w-7xl mx-auto flex items-center justify-center gap-6 text-[11px] sm:text-xs font-black whitespace-nowrap overflow-x-auto scrollbar-none">
-            <span>★ {activeSupplier.brandName}</span>
-            <span>·</span>
-            <span>توريد خامات جملة وقطاعي</span>
-            <span>·</span>
-            <span>{items.length} صنف متاح للتوريد الفوري ★</span>
-          </div>
-        </div>
-      )}
+      {/* Full-Screen Responsive Dual-Device Landing Hero (Desktop 16:9 + Mobile 9:16 + Opacity + Positioning + Extra Buttons) */}
+      {activeSupplier.storeConfig?.showCover !== false &&
+        (activeSupplier.storeConfig?.coverImageUrl ||
+          activeSupplier.storeConfig?.mobileCoverImageUrl) && (
+          <DualLandingHeroSection
+            desktopBg={activeSupplier.storeConfig?.coverImageUrl}
+            mobileBg={activeSupplier.storeConfig?.mobileCoverImageUrl}
+            showBackgroundImage={true}
+            imageOpacity={
+              typeof activeSupplier.storeConfig?.heroImageOpacity === 'number'
+                ? activeSupplier.storeConfig.heroImageOpacity
+                : 0.88
+            }
+            verticalAlign={activeSupplier.storeConfig?.heroVerticalAlign || 'center'}
+            horizontalAlign={activeSupplier.storeConfig?.heroHorizontalAlign || 'right'}
+            textOffsetY={activeSupplier.storeConfig?.heroTextOffsetY || 0}
+            textOffsetX={activeSupplier.storeConfig?.heroTextOffsetX || 0}
+            eyebrow={
+              locale === 'ar' ? 'متجر توريد خامات معتمد · جملة وقطاعي' : t('verified_supplier')
+            }
+            title={displayBrandName}
+            subtitle={displayTagline || displayDescription || undefined}
+            primaryCtaLabel={
+              activeSupplier.storeConfig?.heroCtaText ||
+              (locale === 'ar' ? 'تصفح كتالوج الخامات' : 'Browse Supplies')
+            }
+            onPrimaryCtaClick={() =>
+              document
+                .getElementById('supplier-store-catalog-grid')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            onScrollToCatalog={() =>
+              document
+                .getElementById('supplier-store-catalog-grid')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            extraButtons={activeSupplier.storeConfig?.heroExtraButtons || []}
+            whatsappPhone={
+              activeSupplier.storeConfig?.whatsappNumber || activeSupplier.phone || ''
+            }
+            scrollCueLabel={locale === 'ar' ? 'تصفح الخامات بالأسفل' : 'Browse Catalog'}
+            accentBg={themeSpec.accentBg}
+            accentInk={themeSpec.accentInk}
+            heroBgColor={themeSpec.heroBg}
+            buttonRadiusClass={themeSpec.buttonRadiusClass}
+            headingFontFamily={buildThemeFontFamily(themeSpec.displayFont, themeSpec.enDisplayFont)}
+            showNoirTopBeam={themeSpec.heroLayout === 'noir_spotlight'}
+            fullViewport={true}
+          />
+        )}
 
       {/* World-Class Architectural Supplier Hero Banner */}
       <section
@@ -1200,7 +1233,10 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
         </div>
       </section>
 
-      <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
+      <main
+        id="supplier-store-catalog-grid"
+        className="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5"
+      >
         <div
           style={surfaceStyle}
           className={`${themeSpec.cardRadiusClass} border p-4 flex flex-wrap items-center justify-between gap-3`}

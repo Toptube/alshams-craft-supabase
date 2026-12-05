@@ -107,7 +107,8 @@ const DEFAULT_WELCOME_OFFER: WelcomeOfferPopupConfig = {
   ctaLabel: 'استفد من العرض الآن',
   ctaAction: 'scroll_products',
   motion: 'slide-rtl',
-  showTopBar: true,
+  showTopBar: false,
+  topBarBehavior: 'hide_after_close',
 };
 
 export const ProThemeCustomizerPanel: React.FC<ProThemeCustomizerPanelProps> = ({
@@ -1021,15 +1022,57 @@ export const ProThemeCustomizerPanel: React.FC<ProThemeCustomizerPanelProps> = (
             </div>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-[11px] font-bold text-[#334155] dark:text-[#CBD5E1] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={Boolean(welcomeOffer.showTopBar)}
-              onChange={(e) => patchOffer({ showTopBar: e.target.checked })}
-              className="accent-[#EA580C]"
-            />
-            <span>إظهار شريط عرض علوي رفيع بعد إغلاق النافذة لتذكير الزائر بكود الخصم</span>
-          </label>
+          <div className="pt-2 border-t border-[#D4CCBC]/60 dark:border-[#22355E] space-y-2">
+            <label className="text-[11px] font-black text-[#0C1427] dark:text-[#F7F3EA] block">
+              سلوك العرض بعد أن يُغلق العميل الرسالة الترحيبية:
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  {
+                    id: 'hide_after_close',
+                    label: 'يختفي تماماً بعد الإغلاق',
+                    hint: 'لا يظهر أي شريط بالأعلى (موصى به)',
+                  },
+                  {
+                    id: 'static_bar',
+                    label: 'شريط تذكير ثابت بالأعلى',
+                    hint: 'شريط رفيع هادئ مع زر إغلاق',
+                  },
+                  {
+                    id: 'scrolling_bar',
+                    label: 'شريط متحرك يجري بالأعلى',
+                    hint: 'شريط إعلاني متحرك مع زر إغلاق',
+                  },
+                ] as const
+              ).map((opt) => {
+                const currentBehavior =
+                  welcomeOffer.topBarBehavior ||
+                  (welcomeOffer.showTopBar ? 'static_bar' : 'hide_after_close');
+                const isSelected = currentBehavior === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      patchOffer({
+                        topBarBehavior: opt.id,
+                        showTopBar: opt.id !== 'hide_after_close',
+                      })
+                    }
+                    className={`p-2.5 rounded-xl border text-right transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#EA580C]/15 border-[#EA580C] text-[#0C1427] dark:text-[#F7F3EA] ring-1 ring-[#EA580C]'
+                        : 'bg-white dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#475569] dark:text-[#CBD5E1] hover:border-[#EA580C]/60'
+                    }`}
+                  >
+                    <span className="block text-[11px] font-black">{opt.label}</span>
+                    <span className="block text-[10px] opacity-80 mt-0.5">{opt.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
 

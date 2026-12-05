@@ -65,6 +65,16 @@ import { StoreVisualStudioCanvas } from '../store/StoreVisualStudioCanvas';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 import { StoreAnalyticsPanel } from '../analytics/StoreAnalyticsPanel';
+import { DualLandingHeroEditor } from '../common/DualLandingHeroEditor';
+import {
+  HeroCustomButton,
+  HeroHorizontalAlign,
+  HeroVerticalAlign,
+} from '../../types/heroLanding';
+import {
+  compressUploadAndReplaceMedia,
+  deleteReplacedMediaIfStored,
+} from '../../services/mediaStorageService';
 
 interface SupplierStorefrontModalProps {
   isOpen: boolean;
@@ -143,6 +153,25 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
   );
   const [layoutCols, setLayoutCols] = useState<1 | 2 | 3>(initialCfg.layoutCols || 2);
   const [coverImageUrl, setCoverImageUrl] = useState<string>(initialCfg.coverImageUrl || '');
+  const [mobileCoverImageUrl, setMobileCoverImageUrl] = useState<string>(
+    initialCfg.mobileCoverImageUrl || ''
+  );
+  const [showCover, setShowCover] = useState<boolean>(initialCfg.showCover !== false);
+  const [heroImageOpacity, setHeroImageOpacity] = useState<number>(
+    typeof initialCfg.heroImageOpacity === 'number' ? initialCfg.heroImageOpacity : 0.88
+  );
+  const [heroVerticalAlign, setHeroVerticalAlign] = useState<HeroVerticalAlign>(
+    initialCfg.heroVerticalAlign || 'center'
+  );
+  const [heroHorizontalAlign, setHeroHorizontalAlign] = useState<HeroHorizontalAlign>(
+    initialCfg.heroHorizontalAlign || 'right'
+  );
+  const [heroTextOffsetY, setHeroTextOffsetY] = useState<number>(initialCfg.heroTextOffsetY || 0);
+  const [heroTextOffsetX, setHeroTextOffsetX] = useState<number>(initialCfg.heroTextOffsetX || 0);
+  const [heroCtaText, setHeroCtaText] = useState<string>(initialCfg.heroCtaText || '');
+  const [heroExtraButtons, setHeroExtraButtons] = useState<HeroCustomButton[]>(
+    initialCfg.heroExtraButtons || []
+  );
   const [uploadingCover, setUploadingCover] = useState(false);
   const [isStudioMenuOpen, setIsStudioMenuOpen] = useState(false);
   const [isThemeStoreOpen, setIsThemeStoreOpen] = useState(false);
@@ -238,6 +267,15 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
     setHiddenSections(cfg.hiddenSections || []);
     setLayoutCols(cfg.layoutCols || 2);
     setCoverImageUrl(cfg.coverImageUrl || '');
+    setMobileCoverImageUrl(cfg.mobileCoverImageUrl || '');
+    setShowCover(cfg.showCover !== false);
+    setHeroImageOpacity(typeof cfg.heroImageOpacity === 'number' ? cfg.heroImageOpacity : 0.88);
+    setHeroVerticalAlign(cfg.heroVerticalAlign || 'center');
+    setHeroHorizontalAlign(cfg.heroHorizontalAlign || 'right');
+    setHeroTextOffsetY(cfg.heroTextOffsetY || 0);
+    setHeroTextOffsetX(cfg.heroTextOffsetX || 0);
+    setHeroCtaText(cfg.heroCtaText || '');
+    setHeroExtraButtons(cfg.heroExtraButtons || []);
     setWhatsappNumber(cfg.whatsappNumber || profile.phoneNumber || '');
     setTelegramBotToken(cfg.telegramBotToken || '');
     setTelegramChatId(cfg.telegramChatId || '');
@@ -321,7 +359,8 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
 
   const buildCurrentConfig = (
     themeOverride?: StorefrontThemeId,
-    overridesParam?: StoreThemeOverrides
+    overridesParam?: StoreThemeOverrides,
+    configPatch?: Partial<SupplierStoreConfig>
   ): SupplierStoreConfig => {
     const resolvedOverrideSpec = themeOverride ? resolveStorefrontTheme(themeOverride) : null;
     const effectiveOverrides =
@@ -343,6 +382,15 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
       hiddenSections,
       layoutCols: effectiveCols,
       coverImageUrl,
+      mobileCoverImageUrl,
+      showCover,
+      heroImageOpacity,
+      heroVerticalAlign,
+      heroHorizontalAlign,
+      heroTextOffsetY,
+      heroTextOffsetX,
+      heroCtaText: heroCtaText.trim(),
+      heroExtraButtons,
       whatsappNumber: whatsappNumber.trim(),
       telegramBotToken: telegramBotToken.trim(),
       telegramChatId: telegramChatId.trim(),
@@ -360,16 +408,18 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
       logoArUrl,
       logoEnUrl,
       translations: translations as any,
+      ...(configPatch || {}),
     };
   };
 
   const handleSave = async (
     themeOverride?: StorefrontThemeId,
-    overridesParam?: StoreThemeOverrides
+    overridesParam?: StoreThemeOverrides,
+    configPatch?: Partial<SupplierStoreConfig>
   ): Promise<boolean> => {
     setSaving(true);
     setFeedback(null);
-    const nextConfig = buildCurrentConfig(themeOverride, overridesParam);
+    const nextConfig = buildCurrentConfig(themeOverride, overridesParam, configPatch);
 
     const res = await updateSupplierStoreConfig(nextConfig, {
       brandName: brandName.trim(),
@@ -731,16 +781,33 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
           onUploadCoverFile={async (file) => {
             setUploadingCover(true);
             try {
-              const dataUrl = await compressImageFileToDataUrl(file, 1200, 0.78);
-              setCoverImageUrl(dataUrl);
-              setFeedback({ text: 'تم تحديث صورة غلاف المتجر — اضغط «حفظ» للنشر السحابي' });
+              const { url, sizeKb, deletedOld } = await compressUploadAndReplaceMedia(file, {
+                previousUrl: coverImageUrl,
+                folder: 'covers',
+                filePrefix: 'supplier_hero_desktop',
+                maxWidth: 1600,
+                maxHeight: 1080,
+                targetMaxKb: 95,
+              });
+              setCoverImageUrl(url);
+              setShowCover(true);
+              await handleSave(undefined, undefined, { coverImageUrl: url, showCover: true });
+              setFeedback({
+                text: `تم ضغط ورفع الغلاف (${sizeKb} ك.ب)${deletedOld ? ' وحذف الصورة القديمة' : ''} وحفظه سحابياً فوراً`,
+              });
             } catch {
-              setFeedback({ text: 'تعذر قراءة الصورة', isError: true });
+              setFeedback({ text: 'تعذر رفع الصورة', isError: true });
             } finally {
               setUploadingCover(false);
             }
           }}
-          onRemoveCover={() => setCoverImageUrl('')}
+          onRemoveCover={async () => {
+            const oldUrl = coverImageUrl;
+            setCoverImageUrl('');
+            await deleteReplacedMediaIfStored(oldUrl);
+            await handleSave(undefined, undefined, { coverImageUrl: '' });
+            setFeedback({ text: 'تم حذف صورة الغلاف نهائياً وتحديث المتجر سحابياً' });
+          }}
           headline={tagline}
           onChangeHeadline={setTagline}
           subtitle={description}
@@ -875,6 +942,70 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
                   <Palette className="w-4 h-4" />
                   <span>فتح متجر السمات ({WORLD_STOREFRONT_THEMES_LIST.length})</span>
                 </button>
+              </div>
+
+              {/* Dual-Screen Landing Hero Studio (Desktop 16:9 + Mobile 9:16 + Opacity + Positioning + Extra Buttons) */}
+              <div className="space-y-2.5">
+                <div>
+                  <label className="block font-bold mb-1">نص الزر الرئيسي على واجهة المتجر الترحيبية</label>
+                  <input
+                    type="text"
+                    value={heroCtaText}
+                    onChange={(e) => setHeroCtaText(e.target.value)}
+                    placeholder="تصفح كتالوج الخامات"
+                    className="w-full px-3 py-2 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-white dark:bg-[#132040] font-bold"
+                  />
+                </div>
+
+                <DualLandingHeroEditor
+                  title="واجهة الترحيب وغلاف متجر المورد (للكمبيوتر وللموبايل)"
+                  subtitle="ارفع صورة بالعرض للكمبيوتر وصورة بالطول للموبايل — تُضغط تلقائياً لكيلوبايت خفيفة وتُحذف الصورة القديمة تلقائياً مع حفظ سحابي فوري."
+                  storageFolder="covers"
+                  filePrefix="supplier_hero"
+                  value={{
+                    heroImageVisible: showCover,
+                    heroDesktopBg: coverImageUrl,
+                    heroMobileBg: mobileCoverImageUrl,
+                    heroImageOpacity,
+                    heroVerticalAlign,
+                    heroHorizontalAlign,
+                    heroTextOffsetY,
+                    heroTextOffsetX,
+                    heroExtraButtons,
+                  }}
+                  previewEyebrow="متجر توريد خامات معتمد"
+                  previewTitle={brandName || 'متجر المورد'}
+                  previewSubtitle={tagline || description || undefined}
+                  previewPrimaryCta={heroCtaText || 'تصفح كتالوج الخامات'}
+                  accentBg={activeTheme.accentBg}
+                  accentInk={activeTheme.accentInk}
+                  onChange={(nextHero) => {
+                    setShowCover(nextHero.heroImageVisible);
+                    setCoverImageUrl(nextHero.heroDesktopBg);
+                    setMobileCoverImageUrl(nextHero.heroMobileBg);
+                    setHeroImageOpacity(nextHero.heroImageOpacity);
+                    setHeroVerticalAlign(nextHero.heroVerticalAlign);
+                    setHeroHorizontalAlign(nextHero.heroHorizontalAlign);
+                    setHeroTextOffsetY(nextHero.heroTextOffsetY);
+                    setHeroTextOffsetX(nextHero.heroTextOffsetX);
+                    setHeroExtraButtons(nextHero.heroExtraButtons);
+                  }}
+                  onAutoCloudSync={async (nextHero) => {
+                    await handleSave(undefined, undefined, {
+                      showCover: nextHero.heroImageVisible,
+                      coverImageUrl: nextHero.heroDesktopBg,
+                      mobileCoverImageUrl: nextHero.heroMobileBg,
+                      heroImageOpacity: nextHero.heroImageOpacity,
+                      heroVerticalAlign: nextHero.heroVerticalAlign,
+                      heroHorizontalAlign: nextHero.heroHorizontalAlign,
+                      heroTextOffsetY: nextHero.heroTextOffsetY,
+                      heroTextOffsetX: nextHero.heroTextOffsetX,
+                      heroExtraButtons: nextHero.heroExtraButtons,
+                    });
+                  }}
+                  onNotifySuccess={(msg) => setFeedback({ text: msg })}
+                  onNotifyError={(msg) => setFeedback({ text: msg, isError: true })}
+                />
               </div>
 
               {/* Collapsible Supplier Contact Numbers & Social Links */}

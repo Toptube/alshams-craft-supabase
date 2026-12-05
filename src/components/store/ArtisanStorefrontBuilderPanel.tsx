@@ -44,6 +44,7 @@ import {
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 import { StorePromoBannerDisplay } from './StorePromoBannerDisplay';
 import { WhatsAppFreeAlertConfigCard } from '../common/WhatsAppFreeAlertConfigCard';
+import { DualLandingHeroEditor } from '../common/DualLandingHeroEditor';
 
 interface ArtisanStorefrontBuilderPanelProps {
   mode: 'appearance' | 'promotions';
@@ -80,7 +81,6 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
   const [portCaption, setPortCaption] = useState('');
   const [portAfterUrl, setPortAfterUrl] = useState('');
   const [portBeforeUrl, setPortBeforeUrl] = useState('');
-  const [uploadingCover, setUploadingCover] = useState(false);
 
   // Collapsible accordion state for contact channels & social links (auto-collapsed if already filled)
   const filledSocialCount = [
@@ -105,19 +105,6 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
   const [newCouponEndsAt, setNewCouponEndsAt] = useState('');
   const [newCouponShowInBanner, setNewCouponShowInBanner] = useState(true);
   const [newExtraBannerMsg, setNewExtraBannerMsg] = useState('');
-
-  const handleUploadCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingCover(true);
-    try {
-      const url = await compressImageFileToDataUrl(file, 1440, 600, 0.8);
-      const next = { ...config, coverUrl: url, showCover: true };
-      onChange(next);
-    } catch {}
-    setUploadingCover(false);
-    e.target.value = '';
-  };
 
   const handleUploadPortImg = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -280,41 +267,73 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
           </button>
         </div>
 
-        {/* 2. Cover Image Upload */}
-        <div className="p-4 rounded-2xl bg-[#F7F3EA] dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h5 className="font-black flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-[#EA580C]" />
-              <span>صورة غلاف المتجر (Cover Banner)</span>
-            </h5>
-            {renderToggleChip(config.showCover, () => onChange({ ...config, showCover: !config.showCover }))}
+        {/* 2. Dual-Screen Landing Hero & Cover Studio (Desktop 16:9 + Mobile 9:16 + Opacity + Positioning + Extra Buttons) */}
+        <div className="space-y-2.5">
+          <div className="p-3 rounded-xl bg-[#F7F3EA] dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E]">
+            <label className="block font-black mb-1">نص الزر الرئيسي على واجهة المتجر الترحيبية</label>
+            <input
+              type="text"
+              value={config.heroCtaText || ''}
+              onChange={(e) => onChange({ ...config, heroCtaText: e.target.value })}
+              placeholder="تصفح منتجات الورشة"
+              className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] font-medium"
+            />
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <div className="w-full sm:w-56 h-24 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] overflow-hidden flex items-center justify-center shrink-0">
-              {config.coverUrl ? (
-                <img src={config.coverUrl} alt="غلاف المتجر" className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-[11px] text-[#475569] dark:text-[#94A3B8] font-bold">بدون صورة غلاف مخصصة</span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <label className="px-3.5 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white font-black flex items-center gap-1.5 cursor-pointer">
-                <Upload className="w-3.5 h-3.5" />
-                <span>{uploadingCover ? 'جاري الرفع...' : 'رفع صورة غلاف من جهازك'}</span>
-                <input type="file" accept="image/*" onChange={handleUploadCover} className="hidden" />
-              </label>
-              {config.coverUrl && (
-                <button
-                  type="button"
-                  onClick={() => onChange({ ...config, coverUrl: '' })}
-                  className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700 font-bold cursor-pointer"
-                >
-                  إزالة الغلاف
-                </button>
-              )}
-            </div>
-          </div>
+          <DualLandingHeroEditor
+            title="واجهة الترحيب وغلاف المتجر (للكمبيوتر وللموبايل)"
+            subtitle="ارفع صورة بالعرض للكمبيوتر وصورة بالطول للموبايل — تُضغط تلقائياً لكيلوبايت خفيفة وتُحذف الصورة القديمة تلقائياً مع حفظ سحابي فوري."
+            storageFolder="covers"
+            filePrefix="artisan_hero"
+            value={{
+              heroImageVisible: config.showCover !== false,
+              heroDesktopBg: config.coverUrl || '',
+              heroMobileBg: config.mobileCoverUrl || '',
+              heroImageOpacity:
+                typeof config.heroImageOpacity === 'number' ? config.heroImageOpacity : 0.88,
+              heroVerticalAlign: config.heroVerticalAlign || 'center',
+              heroHorizontalAlign: config.heroHorizontalAlign || 'right',
+              heroTextOffsetY: config.heroTextOffsetY || 0,
+              heroTextOffsetX: config.heroTextOffsetX || 0,
+              heroExtraButtons: config.heroExtraButtons || [],
+            }}
+            previewEyebrow={config.showCraftBadge ? config.craftBadge : undefined}
+            previewTitle={brandName}
+            previewSubtitle={config.showWelcomeMessage ? config.welcomeMessage : undefined}
+            previewPrimaryCta={config.heroCtaText || 'تصفح منتجات الورشة'}
+            accentBg={activeTheme.accentBg}
+            accentInk={activeTheme.accentInk}
+            onChange={(nextHero) => {
+              const next: ArtisanStoreConfig = {
+                ...config,
+                showCover: nextHero.heroImageVisible,
+                coverUrl: nextHero.heroDesktopBg,
+                mobileCoverUrl: nextHero.heroMobileBg,
+                heroImageOpacity: nextHero.heroImageOpacity,
+                heroVerticalAlign: nextHero.heroVerticalAlign,
+                heroHorizontalAlign: nextHero.heroHorizontalAlign,
+                heroTextOffsetY: nextHero.heroTextOffsetY,
+                heroTextOffsetX: nextHero.heroTextOffsetX,
+                heroExtraButtons: nextHero.heroExtraButtons,
+              };
+              onChange(next);
+            }}
+            onAutoCloudSync={async (nextHero) => {
+              const next: ArtisanStoreConfig = {
+                ...config,
+                showCover: nextHero.heroImageVisible,
+                coverUrl: nextHero.heroDesktopBg,
+                mobileCoverUrl: nextHero.heroMobileBg,
+                heroImageOpacity: nextHero.heroImageOpacity,
+                heroVerticalAlign: nextHero.heroVerticalAlign,
+                heroHorizontalAlign: nextHero.heroHorizontalAlign,
+                heroTextOffsetY: nextHero.heroTextOffsetY,
+                heroTextOffsetX: nextHero.heroTextOffsetX,
+                heroExtraButtons: nextHero.heroExtraButtons,
+              };
+              await onSaveCloud(next);
+            }}
+          />
         </div>
 
         {/* 3. Fully Editable & Toggleable Copy / Identity */}

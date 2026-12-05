@@ -61,6 +61,7 @@ import {
 import { MemberPersonalProfileView } from '../profile/MemberPersonalProfileView';
 import { ProductVideoThumbnail } from '../common/ProductVideoThumbnail';
 import { ProductMediaCarousel } from '../common/ProductMediaCarousel';
+import { DualLandingHeroSection } from '../common/DualLandingHeroSection';
 import { buildProductLandingUrl } from '../../lib/appRoutes';
 import {
   dispatchDesignPostWithFalcon,
@@ -1442,7 +1443,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       <StorePromoBannerDisplay
         banner={localizedPromoBanner}
         currencySymbol={getCurrencyInfo(customerCurrency).symbol}
-        coupons={artisanConfig.coupons}
+        coupons={artisanConfig.couponsEnabled !== false ? artisanConfig.coupons : []}
         onSelectCouponCode={(code) => {
           navigator.clipboard?.writeText(code).catch(() => {});
           setAddedToast(`تم نسخ كود الخصم "${code}" — ألصقه عند الدفع في السلة`);
@@ -1450,39 +1451,46 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
         }}
       />
 
-      {/* Optional Editable Cover Photo */}
-      {artisanConfig.showCover && artisanConfig.coverUrl && (
-        <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4">
-          <div className="w-full h-36 sm:h-52 rounded-2xl overflow-hidden border border-[#D4CCBC] dark:border-[#22355E] bg-[#E9E2D4] dark:bg-[#132040] shadow-xs">
-            <img
-              src={artisanConfig.coverUrl}
-              alt={`غلاف ${brandName}`}
-              className="w-full h-full object-cover"
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Kinetic Announcement Ticker (Pop Atelier Kinetic Engine) */}
-      {themeSpec.showKineticTicker && (
-        <div
-          style={{
-            backgroundColor: themeSpec.accentBg,
-            color: themeSpec.accentInk,
-            borderColor: themeSpec.borderColor,
-          }}
-          className="border-b-2 py-2 px-4 overflow-hidden select-none"
-        >
-          <div className="max-w-7xl mx-auto flex items-center justify-center gap-6 text-[11px] sm:text-xs font-black whitespace-nowrap overflow-x-auto scrollbar-none">
-            <span>★ {brandName}</span>
-            <span>·</span>
-            <span>{displayCraftBadge || (locale === 'ar' ? 'صناعة يدوية أصلية 100%' : '100% Authentic Handmade')}</span>
-            <span>·</span>
-            <span>{locale === 'ar' ? 'توصيل لكافة المحافظات' : 'Nationwide & Worldwide Shipping'}</span>
-            <span>·</span>
-            <span>{storeData?.products?.length || 0} {locale === 'ar' ? 'قطعة فنية متاحة الآن' : 'Pieces Available'} ★</span>
-          </div>
-        </div>
+      {/* Full-Screen Responsive Dual-Device Landing Hero (Desktop 16:9 + Mobile 9:16 + Opacity + Positioning + Extra Buttons) */}
+      {artisanConfig.showCover && (artisanConfig.coverUrl || artisanConfig.mobileCoverUrl) && (
+        <DualLandingHeroSection
+          desktopBg={artisanConfig.coverUrl}
+          mobileBg={artisanConfig.mobileCoverUrl}
+          showBackgroundImage={artisanConfig.showCover}
+          imageOpacity={
+            typeof artisanConfig.heroImageOpacity === 'number' ? artisanConfig.heroImageOpacity : 0.88
+          }
+          verticalAlign={artisanConfig.heroVerticalAlign || 'center'}
+          horizontalAlign={artisanConfig.heroHorizontalAlign || 'right'}
+          textOffsetY={artisanConfig.heroTextOffsetY || 0}
+          textOffsetX={artisanConfig.heroTextOffsetX || 0}
+          eyebrow={effectiveConfig.showCraftBadge && displayCraftBadge ? displayCraftBadge : undefined}
+          title={brandName}
+          subtitle={effectiveConfig.showWelcomeMessage ? displayWelcomeMessage : undefined}
+          primaryCtaLabel={
+            artisanConfig.heroCtaText || (locale === 'ar' ? 'تصفح منتجات الورشة' : 'Browse Products')
+          }
+          onPrimaryCtaClick={() =>
+            document
+              .getElementById('artisan-store-catalog-grid')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }
+          onScrollToCatalog={() =>
+            document
+              .getElementById('artisan-store-catalog-grid')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }
+          extraButtons={artisanConfig.heroExtraButtons || []}
+          whatsappPhone={whatsappNumber}
+          scrollCueLabel={locale === 'ar' ? 'تصفح المنتجات بالأسفل' : 'Browse Catalog'}
+          accentBg={themeSpec.accentBg}
+          accentInk={themeSpec.accentInk}
+          heroBgColor={themeSpec.heroBg}
+          buttonRadiusClass={themeSpec.buttonRadiusClass}
+          headingFontFamily={buildThemeFontFamily(themeSpec.displayFont, themeSpec.enDisplayFont)}
+          showNoirTopBeam={themeSpec.heroLayout === 'noir_spotlight'}
+          fullViewport={true}
+        />
       )}
 
       {/* 2. Architectural World-Class Store Identity Hero (Distinct Structural Layout per Theme) */}
@@ -1976,7 +1984,10 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       </section>
 
       {/* 3. Main Storefront Catalog */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-6">
+      <main
+        id="artisan-store-catalog-grid"
+        className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-6"
+      >
         {workshop?.suspended && (
           <div className="p-8 rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#EA580C]/40 text-center space-y-3">
             <ShieldCheck className="w-9 h-9 mx-auto text-[#C2410C] dark:text-[#FBBF24]" />

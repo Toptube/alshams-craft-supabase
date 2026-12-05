@@ -73,6 +73,10 @@ import {
   DEFAULT_ARTISAN_STORY,
 } from '../../types/artisanStoreBuilder';
 import { compressImageFileToDataUrl } from '../../types/marketplaceBuilder';
+import {
+  compressUploadAndReplaceMedia,
+  deleteReplacedMediaIfStored,
+} from '../../services/mediaStorageService';
 import { fetchMemberPersonalProfile } from '../../db/memberProfileService';
 import { SUPPORTED_CURRENCIES, getCurrencyInfo, toEgpAmount } from '../../lib/currency';
 import {
@@ -1418,21 +1422,35 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
             onUploadCoverFile={async (file) => {
               setUploadingStudioCover(true);
               try {
-                const dataUrl = await compressImageFileToDataUrl(file, 1100, 620, 0.76);
-                const next = { ...storeConfig, coverUrl: dataUrl, showCover: true };
+                const { url, sizeKb, deletedOld } = await compressUploadAndReplaceMedia(file, {
+                  previousUrl: storeConfig.coverUrl,
+                  folder: 'covers',
+                  filePrefix: 'artisan_hero_desktop',
+                  maxWidth: 1600,
+                  maxHeight: 1080,
+                  targetMaxKb: 95,
+                });
+                const next = { ...storeConfig, coverUrl: url, showCover: true };
                 setStoreConfig(next);
                 saveStoredArtisanStoreConfig(tenantId, next);
-                showNotice('تم تحديث وضغط غلاف المتجر — اضغط «حفظ» للنشر السحابي');
+                await saveArtisanStoreConfigCloud(tenantId, next);
+                showNotice(
+                  `تم ضغط ورفع الغلاف (${sizeKb} ك.ب)${deletedOld ? ' وحذف الصورة القديمة' : ''} ونشره سحابياً فوراً`
+                );
               } catch {
-                showNotice('تعذر قراءة الصورة');
+                showNotice('تعذر رفع الصورة');
               } finally {
                 setUploadingStudioCover(false);
               }
             }}
-            onRemoveCover={() => {
+            onRemoveCover={async () => {
+              const oldUrl = storeConfig.coverUrl;
               const next = { ...storeConfig, coverUrl: '' };
               setStoreConfig(next);
               saveStoredArtisanStoreConfig(tenantId, next);
+              await deleteReplacedMediaIfStored(oldUrl);
+              await saveArtisanStoreConfigCloud(tenantId, next);
+              showNotice('تم حذف صورة الغلاف نهائياً وتحديث المتجر سحابياً');
             }}
             headline={storeConfig.welcomeMessage || ''}
             onChangeHeadline={(val) => {

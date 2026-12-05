@@ -58,6 +58,7 @@ import {
   compressImageFileToDataUrl,
 } from '../../types/marketplaceBuilder';
 import { compressImageDataUrl } from '../../utils/imageCompressor';
+import { DualLandingHeroEditor } from '../common/DualLandingHeroEditor';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
@@ -312,30 +313,6 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
   };
 
   const [heroPreviewDevice, setHeroPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
-
-  const handleUploadHeroImage = async (target: 'desktop' | 'mobile', e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const maxW = target === 'desktop' ? 1600 : 1080;
-      const maxH = target === 'desktop' ? 1080 : 1920;
-      const compressed = await compressImageFileToDataUrl(file, maxW, maxH, 0.84);
-      setBuilder((prev) => ({
-        ...prev,
-        [target === 'desktop' ? 'heroDesktopBg' : 'heroMobileBg']: compressed,
-      }));
-      setHeroPreviewDevice(target);
-      onNotifySuccess(
-        target === 'desktop'
-          ? 'تم رفع ومعالجة خلفية الديسكتوب (16:9) بنجاح — اضغط "حفظ ونشر على السوق" لتطبيقها.'
-          : 'تم رفع ومعالجة خلفية الموبايل (9:16) بنجاح — اضغط "حفظ ونشر على السوق" لتطبيقها.'
-      );
-    } catch (err: any) {
-      onNotifyError(err?.message || 'تعذر معالجة الصورة المرفوعة');
-    } finally {
-      e.target.value = '';
-    }
-  };
 
   const handleAddCustomCategory = () => {
     if (!newCatName.trim()) {
@@ -1411,117 +1388,77 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
               </div>
             </div>
 
-            {/* 6. Background Images Uploader (Desktop 16:9 & Mobile 9:16) & Grid Matrix Preset */}
-            <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 space-y-4">
-              <h2 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-2">
-                <ImageIcon className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
-                <span>صور الخلفية (ديسكتوب 16:9 وموبايل 9:16) ونظام المصفوفة الرئيسي</span>
-              </h2>
+            {/* 6. Dual Hero Background Images (Desktop & Mobile) + Opacity + Positioning + Extra Buttons */}
+            <DualLandingHeroEditor
+              title="صور واجهة سوق الشمساوية (الكمبيوتر والموبايل) والشفافية والأزرار"
+              subtitle="تحكم كامل في الإظهار/الإخفاء، درجة الشفافية، مكان الكتابة، وإضافة أزرار — مع ضغط تلقائي لأي صورة وحذف القديم تلقائياً."
+              value={{
+                heroEnabled: builder.heroEnabled,
+                heroImageVisible: builder.heroImageVisible !== false,
+                heroDesktopBg: builder.heroDesktopBg,
+                heroMobileBg: builder.heroMobileBg,
+                heroImageOpacity: builder.heroImageOpacity ?? 0.9,
+                heroVerticalAlign: builder.heroVerticalAlign || 'center',
+                heroHorizontalAlign: builder.heroHorizontalAlign || 'right',
+                heroTextOffsetY: builder.heroTextOffsetY || 0,
+                heroTextOffsetX: builder.heroTextOffsetX || 0,
+                heroExtraButtons: builder.heroExtraButtons || [],
+              }}
+              previewEyebrow={builder.heroEyebrow}
+              previewTitle={builder.heroTitle}
+              previewSubtitle={builder.heroSubtitle}
+              previewPrimaryCta={builder.heroCtaText || 'تصفح المعروضات'}
+              accentBg={activeThemeMeta.accentBg}
+              accentInk={activeThemeMeta.accentInk}
+              defaultDesktopBg={DEFAULT_MARKET_BUILDER_CONFIG.heroDesktopBg}
+              defaultMobileBg={DEFAULT_MARKET_BUILDER_CONFIG.heroMobileBg}
+              storageFolder="covers"
+              filePrefix="market-hero"
+              showHeroEnabledToggle
+              onChange={(nextHero) => {
+                setBuilder((prev) => ({
+                  ...prev,
+                  heroEnabled: nextHero.heroEnabled !== false,
+                  heroImageVisible: nextHero.heroImageVisible,
+                  heroDesktopBg: nextHero.heroDesktopBg,
+                  heroMobileBg: nextHero.heroMobileBg,
+                  heroImageOpacity: nextHero.heroImageOpacity,
+                  heroVerticalAlign: nextHero.heroVerticalAlign,
+                  heroHorizontalAlign: nextHero.heroHorizontalAlign,
+                  heroTextOffsetY: nextHero.heroTextOffsetY,
+                  heroTextOffsetX: nextHero.heroTextOffsetX,
+                  heroExtraButtons: nextHero.heroExtraButtons,
+                  pageBlocksOrder: prev.pageBlocksOrder.map((b) =>
+                    b.id === 'hero' ? { ...b, enabled: nextHero.heroEnabled !== false } : b
+                  ),
+                }));
+              }}
+              onAutoCloudSync={async (nextHero) => {
+                const nextBuilder: MarketplaceBuilderConfig = {
+                  ...builder,
+                  heroEnabled: nextHero.heroEnabled !== false,
+                  heroImageVisible: nextHero.heroImageVisible,
+                  heroDesktopBg: nextHero.heroDesktopBg,
+                  heroMobileBg: nextHero.heroMobileBg,
+                  heroImageOpacity: nextHero.heroImageOpacity,
+                  heroVerticalAlign: nextHero.heroVerticalAlign,
+                  heroHorizontalAlign: nextHero.heroHorizontalAlign,
+                  heroTextOffsetY: nextHero.heroTextOffsetY,
+                  heroTextOffsetX: nextHero.heroTextOffsetX,
+                  heroExtraButtons: nextHero.heroExtraButtons,
+                  pageBlocksOrder: builder.pageBlocksOrder.map((b) =>
+                    b.id === 'hero' ? { ...b, enabled: nextHero.heroEnabled !== false } : b
+                  ),
+                };
+                await applyAndSaveBuilder(nextBuilder);
+              }}
+              onNotifySuccess={onNotifySuccess}
+              onNotifyError={onNotifyError}
+            />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-                {/* Desktop Image (16:9 Widescreen) */}
-                <div className="p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black flex items-center gap-1.5">
-                      <Monitor className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24]" />
-                      <span>خلفية الكمبيوتر بالعرض (16:9)</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setBuilder((prev) => ({ ...prev, heroDesktopBg: DEFAULT_MARKET_BUILDER_CONFIG.heroDesktopBg }))
-                      }
-                      className="text-[10px] font-bold text-[#C2410C] dark:text-[#FBBF24] cursor-pointer"
-                    >
-                      افتراضي
-                    </button>
-                  </div>
-                  <div className="w-full aspect-video rounded-lg overflow-hidden bg-[#0C1427] border border-[#D4CCBC] dark:border-[#22355E]">
-                    <img
-                      src={builder.heroDesktopBg}
-                      alt="خلفية الديسكتوب 16:9"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <p className="text-[10px] text-[#475569] dark:text-[#94A3B8] font-bold">
-                    تظهر بملء شاشة الكمبيوتر والتابلت (العرض 16:9)
-                  </p>
-                  <label className="w-full py-2 px-3 rounded-xl bg-[#0C1427] text-[#FBBF24] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#1E293B]">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>رفع صورة ديسكتوب (16:9)</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handleUploadHeroImage('desktop', e)}
-                    />
-                  </label>
-                </div>
-
-                {/* Mobile Image (9:16 Portrait Full-Screen) */}
-                <div className="p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black flex items-center gap-1.5">
-                      <Smartphone className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24]" />
-                      <span>خلفية الموبايل بالطول (9:16)</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setBuilder((prev) => ({ ...prev, heroMobileBg: DEFAULT_MARKET_BUILDER_CONFIG.heroMobileBg }))
-                      }
-                      className="text-[10px] font-bold text-[#C2410C] dark:text-[#FBBF24] cursor-pointer"
-                    >
-                      افتراضي
-                    </button>
-                  </div>
-                  <div className="w-[126px] aspect-[9/16] mx-auto rounded-2xl overflow-hidden bg-[#0C1427] border-2 border-[#0C1427] dark:border-[#FBBF24]/40 shadow-md">
-                    <img
-                      src={builder.heroMobileBg}
-                      alt="خلفية الموبايل 9:16"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <p className="text-[10px] text-[#475569] dark:text-[#94A3B8] font-bold text-center">
-                    تظهر بملء شاشة الموبايل كصفحة هبوط كاملة (9:16)
-                  </p>
-                  <label className="w-full py-2 px-3 rounded-xl bg-[#0C1427] text-[#FBBF24] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#1E293B]">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>رفع صورة موبايل (9:16)</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handleUploadHeroImage('mobile', e)}
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {/* Opacity & Grid Defaults */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8]">وضوح صورة الخلفية</label>
-                  <select
-                    value={String(
-                      builder.heroImageOpacity <= 0.35
-                        ? 0.75
-                        : builder.heroImageOpacity <= 0.48
-                        ? 0.9
-                        : [0.55, 0.75, 0.9, 1].includes(builder.heroImageOpacity)
-                        ? builder.heroImageOpacity
-                        : 0.9
-                    )}
-                    onChange={(e) => setBuilder((prev) => ({ ...prev, heroImageOpacity: parseFloat(e.target.value) }))}
-                    className="w-full h-9 px-2.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
-                  >
-                    <option value="0.55">ناعم (55%)</option>
-                    <option value="0.75">متوازن (75%)</option>
-                    <option value="0.9">واضح جداً (90% - موصى به)</option>
-                    <option value="1">كامل الوضوح (100%)</option>
-                  </select>
-                </div>
-
+            {/* Grid Matrix Defaults */}
+            <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8]">مصفوفة الديسكتوب</label>
                   <select
@@ -1621,53 +1558,101 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
 
               {builder.heroEnabled && (
                 heroPreviewDevice === 'mobile' ? (
-                  <div className="w-[215px] aspect-[9/16] mx-auto rounded-[28px] border-[4px] border-[#0C1427] dark:border-slate-700 overflow-hidden relative flex flex-col justify-end shadow-xl bg-[#0C1427]">
-                    <img
-                      src={builder.heroMobileBg}
-                      alt="معاينة موبايل 9:16"
-                      style={{
-                        opacity:
-                          builder.heroImageOpacity <= 0.2
-                            ? 0.82
-                            : builder.heroImageOpacity <= 0.48
-                            ? 0.9
-                            : builder.heroImageOpacity,
-                      }}
-                      className="absolute inset-0 w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/15" />
-                    <div className="relative z-10 p-3.5 pb-5 space-y-1.5 text-right text-white">
+                  <div
+                    className={`w-[215px] aspect-[9/16] mx-auto rounded-[28px] border-[4px] border-[#0C1427] dark:border-slate-700 overflow-hidden relative flex flex-col ${
+                      builder.heroVerticalAlign === 'top'
+                        ? 'justify-start'
+                        : builder.heroVerticalAlign === 'bottom'
+                        ? 'justify-end'
+                        : 'justify-center'
+                    } shadow-xl bg-[#0C1427]`}
+                  >
+                    {builder.heroImageVisible !== false && builder.heroMobileBg && (
+                      <>
+                        <img
+                          src={builder.heroMobileBg}
+                          alt="معاينة الموبايل بالطول"
+                          style={{ opacity: Math.max(0, Math.min(1, Number(builder.heroImageOpacity ?? 0.9))) }}
+                          className="absolute inset-0 w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-black/15" />
+                      </>
+                    )}
+                    <div
+                      style={
+                        builder.heroTextOffsetX || builder.heroTextOffsetY
+                          ? {
+                              transform: `translate(${Math.round((builder.heroTextOffsetX || 0) * 0.45)}px, ${Math.round((builder.heroTextOffsetY || 0) * 0.45)}px)`,
+                            }
+                          : undefined
+                      }
+                      className={`relative z-10 p-3.5 pb-5 flex flex-col gap-1.5 text-white ${
+                        builder.heroHorizontalAlign === 'center'
+                          ? 'items-center text-center'
+                          : builder.heroHorizontalAlign === 'left'
+                          ? 'items-end text-left'
+                          : 'items-start text-right'
+                      }`}
+                    >
                       <p className="text-[9px] font-black text-[#FDE68A]">{builder.heroEyebrow}</p>
                       <h3 className="text-sm font-black leading-snug">{builder.heroTitle}</h3>
                       <p className="text-[10px] text-white/85 line-clamp-2">{builder.heroSubtitle}</p>
-                      <span
-                        className={`inline-block mt-1 px-3 py-1.5 ${activeThemeMeta.buttonRadiusClass} text-[10px] font-black`}
-                        style={{ backgroundColor: activeThemeMeta.accentBg, color: activeThemeMeta.accentInk }}
-                      >
-                        {builder.heroCtaText}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1 pt-1">
+                        <span
+                          className={`inline-block px-3 py-1.5 ${activeThemeMeta.buttonRadiusClass} text-[10px] font-black`}
+                          style={{ backgroundColor: activeThemeMeta.accentBg, color: activeThemeMeta.accentInk }}
+                        >
+                          {builder.heroCtaText}
+                        </span>
+                        {(builder.heroExtraButtons || []).map((b) => (
+                          <span
+                            key={b.id}
+                            className="px-2 py-1 rounded-lg bg-white/20 border border-white/35 text-white text-[9px] font-black"
+                          >
+                            {b.label}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 ) : (
                   <div
-                    className={`relative w-full aspect-video ${activeThemeMeta.cardRadiusClass} overflow-hidden border flex items-center bg-[#0C1427]`}
+                    className={`relative w-full aspect-video ${activeThemeMeta.cardRadiusClass} overflow-hidden border flex flex-col ${
+                      builder.heroVerticalAlign === 'top'
+                        ? 'justify-start'
+                        : builder.heroVerticalAlign === 'bottom'
+                        ? 'justify-end'
+                        : 'justify-center'
+                    } bg-[#0C1427]`}
                     style={{ borderColor: activeThemeMeta.heroBorder }}
                   >
-                    <img
-                      src={builder.heroDesktopBg}
-                      alt="معاينة كمبيوتر 16:9"
-                      style={{
-                        opacity:
-                          builder.heroImageOpacity <= 0.2
-                            ? 0.82
-                            : builder.heroImageOpacity <= 0.48
-                            ? 0.9
-                            : builder.heroImageOpacity,
-                      }}
-                      className="absolute inset-0 w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-l from-black/80 via-black/40 to-black/10" />
-                    <div className="relative z-10 p-4 space-y-2 max-w-sm text-white">
+                    {builder.heroImageVisible !== false && builder.heroDesktopBg && (
+                      <>
+                        <img
+                          src={builder.heroDesktopBg}
+                          alt="معاينة الكمبيوتر بالعرض"
+                          style={{ opacity: Math.max(0, Math.min(1, Number(builder.heroImageOpacity ?? 0.9))) }}
+                          className="absolute inset-0 w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-l from-black/80 via-black/40 to-black/10" />
+                      </>
+                    )}
+                    <div
+                      style={
+                        builder.heroTextOffsetX || builder.heroTextOffsetY
+                          ? {
+                              transform: `translate(${Math.round((builder.heroTextOffsetX || 0) * 0.45)}px, ${Math.round((builder.heroTextOffsetY || 0) * 0.45)}px)`,
+                            }
+                          : undefined
+                      }
+                      className={`relative z-10 p-4 flex flex-col gap-2 max-w-sm text-white ${
+                        builder.heroHorizontalAlign === 'center'
+                          ? 'items-center text-center mx-auto'
+                          : builder.heroHorizontalAlign === 'left'
+                          ? 'items-end text-left mr-auto'
+                          : 'items-start text-right'
+                      }`}
+                    >
                       <p className="text-[10px] font-black text-[#FDE68A]">
                         {builder.heroEyebrow}
                       </p>
@@ -1677,12 +1662,22 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                       <p className="text-[11px] line-clamp-2 text-white/85">
                         {builder.heroSubtitle}
                       </p>
-                      <span
-                        className={`inline-block px-3 py-1.5 ${activeThemeMeta.buttonRadiusClass} text-[10px] font-black`}
-                        style={{ backgroundColor: activeThemeMeta.accentBg, color: activeThemeMeta.accentInk }}
-                      >
-                        {builder.heroCtaText}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-block px-3 py-1.5 ${activeThemeMeta.buttonRadiusClass} text-[10px] font-black`}
+                          style={{ backgroundColor: activeThemeMeta.accentBg, color: activeThemeMeta.accentInk }}
+                        >
+                          {builder.heroCtaText}
+                        </span>
+                        {(builder.heroExtraButtons || []).map((b) => (
+                          <span
+                            key={b.id}
+                            className="px-2.5 py-1.5 rounded-lg bg-white/20 border border-white/35 text-white text-[10px] font-black"
+                          >
+                            {b.label}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )

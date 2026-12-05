@@ -55,6 +55,7 @@ import {
   PublicLocaleCode,
 } from '../../lib/publicLocale';
 import { PublicLocaleCurrencyBar } from '../common/PublicLocaleCurrencyBar';
+import { DualLandingHeroSection } from '../common/DualLandingHeroSection';
 import {
   convertBetweenCurrencies,
   getCurrencyInfo,
@@ -725,20 +726,6 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
         </div>
       )}
 
-      {/* Theme Kinetic Marquee Strip */}
-      {isCustomSuppliersTheme && resolvedThemeSpec.showKineticTicker && (
-        <div
-          style={{
-            backgroundColor: resolvedThemeSpec.accentBg,
-            color: resolvedThemeSpec.accentInk,
-            borderColor: resolvedThemeSpec.borderColor,
-          }}
-          className="border-b py-1.5 px-4 text-center text-[11px] font-black tracking-wide overflow-hidden whitespace-nowrap"
-        >
-          ✦ {marketCfg.heroTitle || 'سوق موردين الشمساوية'} ✦ {resolvedThemeSpec.taglineAr} ✦
-        </div>
-      )}
-
       {/* Header */}
       <header
         style={supSurfaceStyle}
@@ -849,7 +836,49 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
+      {/* Full-Screen Dual Landing Hero when desktop or mobile background photo is configured */}
+      {marketCfg.heroEnabled && (marketCfg.heroDesktopBg || marketCfg.heroMobileBg) && (
+        <DualLandingHeroSection
+          desktopBg={marketCfg.heroDesktopBg}
+          mobileBg={marketCfg.heroMobileBg}
+          showBackgroundImage={marketCfg.heroImageVisible !== false}
+          imageOpacity={marketCfg.heroImageOpacity ?? 0.88}
+          verticalAlign={marketCfg.heroVerticalAlign || 'center'}
+          horizontalAlign={
+            marketCfg.heroHorizontalAlign || (isCenteredSupHero ? 'center' : 'right')
+          }
+          textOffsetY={marketCfg.heroTextOffsetY || 0}
+          textOffsetX={marketCfg.heroTextOffsetX || 0}
+          eyebrow={marketCfg.heroEyebrow}
+          title={marketCfg.heroTitle}
+          subtitle={marketCfg.heroSubtitle}
+          primaryCtaLabel={marketCfg.heroCtaText || 'تصفح الموردين والخامات'}
+          onPrimaryCtaClick={() => {
+            const el = document.getElementById('suppliers-market-catalog-anchor');
+            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          extraButtons={marketCfg.heroExtraButtons || []}
+          whatsappPhone={marketCfg.b2bPolicy?.whatsappSupportPhone}
+          onScrollToCatalog={() => {
+            const el = document.getElementById('suppliers-market-catalog-anchor');
+            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          scrollCueLabel="تصفح سوق الموردين"
+          accentBg={isCustomSuppliersTheme ? resolvedThemeSpec.accentBg : activeThemeMeta.accentBg || '#EA580C'}
+          accentInk={isCustomSuppliersTheme ? resolvedThemeSpec.accentInk : '#FFFFFF'}
+          heroBgColor={isCustomSuppliersTheme ? resolvedThemeSpec.heroBg : '#0C1427'}
+          buttonRadiusClass={isCustomSuppliersTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'}
+          headingFontFamily={
+            isCustomSuppliersTheme
+              ? buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont)
+              : undefined
+          }
+          showNoirTopBeam={isCustomSuppliersTheme && resolvedThemeSpec.heroLayout === 'noir_spotlight'}
+          fullViewport
+        />
+      )}
+
+      <main id="suppliers-market-catalog-anchor" className="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
         {marketCfg.marketStatus === 'maintenance' && (
           <section className="rounded-2xl bg-amber-500/15 border border-amber-500/40 p-4 text-center space-y-1">
             <p className="text-sm font-black text-amber-900 dark:text-amber-200">
@@ -861,7 +890,7 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
           </section>
         )}
 
-        {marketCfg.heroEnabled && (
+        {marketCfg.heroEnabled && !(marketCfg.heroDesktopBg || marketCfg.heroMobileBg) && (
           <section
             style={
               isCustomSuppliersTheme

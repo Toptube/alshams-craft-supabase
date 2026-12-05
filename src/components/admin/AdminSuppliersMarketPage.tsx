@@ -38,6 +38,7 @@ import {
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
+import { DualLandingHeroEditor } from '../common/DualLandingHeroEditor';
 import {
   WORLD_STOREFRONT_THEME_LIST,
   normalizeStorefrontThemeId,
@@ -883,8 +884,84 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                     className="w-full p-2.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
                   />
                 </div>
+                <div>
+                  <label className="text-[11px] font-bold block mb-1">نص الزر الرئيسي بالواجهة الترحيبية</label>
+                  <input
+                    type="text"
+                    value={builder.heroCtaText || ''}
+                    onChange={(e) => setBuilder((prev) => ({ ...prev, heroCtaText: e.target.value }))}
+                    placeholder="تصفح الموردين والخامات"
+                    className="w-full h-10 px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
+                  />
+                </div>
               </div>
             </div>
+
+            {/* Dual Desktop & Mobile Landing Hero Images + Controls */}
+            <DualLandingHeroEditor
+              title="صور واجهة سوق الموردين (شاشة الكمبيوتر وشاشة الموبايل) والشفافية والأزرار"
+              subtitle="ارفع صورة بالعرض للكمبيوتر وصورة بالطول للموبايل كصفحة هبوط ترحيبية — مع ضغط تلقائي وحذف الصورة القديمة فور التغيير."
+              value={{
+                heroEnabled: builder.heroEnabled,
+                heroImageVisible: builder.heroImageVisible !== false,
+                heroDesktopBg: builder.heroDesktopBg || '',
+                heroMobileBg: builder.heroMobileBg || '',
+                heroImageOpacity: builder.heroImageOpacity ?? 0.88,
+                heroVerticalAlign: builder.heroVerticalAlign || 'center',
+                heroHorizontalAlign: builder.heroHorizontalAlign || 'right',
+                heroTextOffsetY: builder.heroTextOffsetY || 0,
+                heroTextOffsetX: builder.heroTextOffsetX || 0,
+                heroExtraButtons: builder.heroExtraButtons || [],
+              }}
+              previewEyebrow={builder.heroEyebrow}
+              previewTitle={builder.heroTitle}
+              previewSubtitle={builder.heroSubtitle}
+              previewPrimaryCta={builder.heroCtaText || 'تصفح الموردين والخامات'}
+              accentBg={activeThemeMeta.accentBg}
+              accentInk={activeThemeMeta.accentInk}
+              storageFolder="covers"
+              filePrefix="suppliers-market-hero"
+              showHeroEnabledToggle
+              onChange={(nextHero) => {
+                setBuilder((prev) => ({
+                  ...prev,
+                  heroEnabled: nextHero.heroEnabled !== false,
+                  heroImageVisible: nextHero.heroImageVisible,
+                  heroDesktopBg: nextHero.heroDesktopBg,
+                  heroMobileBg: nextHero.heroMobileBg,
+                  heroImageOpacity: nextHero.heroImageOpacity,
+                  heroVerticalAlign: nextHero.heroVerticalAlign,
+                  heroHorizontalAlign: nextHero.heroHorizontalAlign,
+                  heroTextOffsetY: nextHero.heroTextOffsetY,
+                  heroTextOffsetX: nextHero.heroTextOffsetX,
+                  heroExtraButtons: nextHero.heroExtraButtons,
+                  pageBlocksOrder: prev.pageBlocksOrder.map((b) =>
+                    b.id === 'hero' ? { ...b, enabled: nextHero.heroEnabled !== false } : b
+                  ),
+                }));
+              }}
+              onAutoCloudSync={async (nextHero) => {
+                const nextCfg: SuppliersMarketBuilderConfig = {
+                  ...builder,
+                  heroEnabled: nextHero.heroEnabled !== false,
+                  heroImageVisible: nextHero.heroImageVisible,
+                  heroDesktopBg: nextHero.heroDesktopBg,
+                  heroMobileBg: nextHero.heroMobileBg,
+                  heroImageOpacity: nextHero.heroImageOpacity,
+                  heroVerticalAlign: nextHero.heroVerticalAlign,
+                  heroHorizontalAlign: nextHero.heroHorizontalAlign,
+                  heroTextOffsetY: nextHero.heroTextOffsetY,
+                  heroTextOffsetX: nextHero.heroTextOffsetX,
+                  heroExtraButtons: nextHero.heroExtraButtons,
+                  pageBlocksOrder: builder.pageBlocksOrder.map((b) =>
+                    b.id === 'hero' ? { ...b, enabled: nextHero.heroEnabled !== false } : b
+                  ),
+                };
+                await applyAndSaveBuilder(nextCfg);
+              }}
+              onNotifySuccess={onNotifySuccess}
+              onNotifyError={onNotifyError}
+            />
           </div>
 
           {/* Live Preview Column */}

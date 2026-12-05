@@ -57,6 +57,7 @@ import {
   localizeColorLabel,
 } from '../../lib/publicLocale';
 import { PublicLocaleCurrencyBar } from '../common/PublicLocaleCurrencyBar';
+import { DualLandingHeroSection } from '../common/DualLandingHeroSection';
 import {
   ShoppingBag,
   Store,
@@ -1433,7 +1434,10 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         ? 'bg-[#E9E2D4] text-[#0C1427] border-[#D4CCBC]'
         : 'bg-[#C2410C] text-white border-[#9A3412]';
 
-    const linkedCode = tk.showLinkedCoupon ? tk.linkedCouponCode?.trim() : '';
+    const linkedCode =
+      builderConfig.couponsEnabled !== false && tk.showLinkedCoupon
+        ? tk.linkedCouponCode?.trim()
+        : '';
 
     return (
       <div className={`border-b py-1.5 px-3 text-xs font-black ${bgCls}`}>
@@ -1471,7 +1475,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     const mins = Math.floor((totalSec % 3600) / 60);
     const secs = totalSec % 60;
     const pad = (n: number) => String(n).padStart(2, '0');
-    const flashCode = fo.couponCode?.trim().toUpperCase();
+    const flashCode =
+      builderConfig.couponsEnabled !== false ? fo.couponCode?.trim().toUpperCase() : '';
 
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3">
@@ -1784,19 +1789,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         </div>
       </header>
 
-      {/* Theme Kinetic Marquee Strip (for Pop / Kinetic Themes) */}
-      {isCustomTheme && resolvedThemeSpec.showKineticTicker && (
-        <div
-          style={{
-            backgroundColor: resolvedThemeSpec.accentBg,
-            color: resolvedThemeSpec.accentInk,
-            borderColor: resolvedThemeSpec.borderColor,
-          }}
-          className="border-b py-1.5 px-4 text-center text-[11px] font-black tracking-wide overflow-hidden whitespace-nowrap"
-        >
-          ✦ {builderConfig.heroTitle || 'سوق الشمساوية'} ✦ {resolvedThemeSpec.taglineAr} ✦
-        </div>
-      )}
+      {/* Running Ticker when configured above hero (strictly respects tickerBanner.enabled) */}
+      {!hasActiveFilters && builderConfig.tickerBanner?.position === 'above_hero' && renderRunningTicker()}
 
       {/* Dynamic Page Blocks Ordered by Super Admin No-Code Visual Builder */}
       {builderConfig.pageBlocksOrder.map((block) => {
@@ -1804,7 +1798,9 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
         if (block.id === 'promo' && builderConfig.promoBanner.enabled && builderConfig.promoBanner.text.trim()) {
           const promoCode =
-            builderConfig.promoBanner.showLinkedCoupon && builderConfig.promoBanner.linkedCouponCode?.trim()
+            builderConfig.couponsEnabled !== false &&
+            builderConfig.promoBanner.showLinkedCoupon &&
+            builderConfig.promoBanner.linkedCouponCode?.trim()
               ? builderConfig.promoBanner.linkedCouponCode.trim().toUpperCase()
               : '';
           return (
@@ -1832,164 +1828,45 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         }
 
         if (block.id === 'hero' && !hasActiveFilters && builderConfig.heroEnabled) {
-          const rawOpacity = Number(builderConfig.heroImageOpacity ?? 0.9);
-          // Upgrade legacy dim defaults (0.18 / 0.3 / 0.45) to vivid landing clarity while respecting explicit values
-          const resolvedPhotoOpacity =
-            rawOpacity <= 0.2
-              ? 0.82
-              : rawOpacity <= 0.35
-              ? 0.88
-              : rawOpacity <= 0.48
-              ? 0.94
-              : Math.min(1, Math.max(0.4, rawOpacity));
-
-          const desktopHeroSrc =
-            builderConfig.heroDesktopBg && !builderConfig.heroDesktopBg.includes('/assets/aistudio/')
-              ? builderConfig.heroDesktopBg
-              : '/images/landing/landing_hero_artisan_studio_1795374648503.jpg';
-          const mobileHeroSrc =
-            builderConfig.heroMobileBg && !builderConfig.heroMobileBg.includes('/assets/aistudio/')
-              ? builderConfig.heroMobileBg
-              : '/images/landing/landing_craft_gallery_1795374648333.jpg';
-
           return (
             <React.Fragment key="hero">
-              {builderConfig.tickerBanner?.position === 'above_hero' && renderRunningTicker()}
-              <section className="w-full relative overflow-hidden">
-                <div
-                  style={{
-                    backgroundColor: isCustomTheme ? resolvedThemeSpec.heroBg : '#0C1427',
-                  }}
-                  className={`relative w-full overflow-hidden min-h-[calc(100svh-64px)] md:min-h-[calc(100svh-72px)] md:max-h-[820px] flex flex-col justify-end md:justify-center ${
-                    isCenteredHero ? 'items-center text-center' : ''
-                  }`}
-                >
-                  {isCustomTheme && resolvedThemeSpec.heroLayout === 'noir_spotlight' && (
-                    <div
-                      aria-hidden="true"
-                      className="absolute top-0 inset-x-0 h-1 z-20"
-                      style={{
-                        background: `linear-gradient(90deg, transparent 5%, ${resolvedThemeSpec.accentBg} 50%, transparent 95%)`,
-                      }}
-                    />
-                  )}
-
-                  {/* Mobile 9:16 Portrait Full-Screen Hero Background (strictly reads heroMobileBg on <768px) */}
-                  <img
-                    src={mobileHeroSrc}
-                    alt=""
-                    aria-hidden="true"
-                    style={{ opacity: resolvedPhotoOpacity }}
-                    className="block md:hidden absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
-                  />
-
-                  {/* Desktop 16:9 Widescreen Full-Screen Hero Background (strictly reads heroDesktopBg on >=768px) */}
-                  <img
-                    src={desktopHeroSrc}
-                    alt=""
-                    aria-hidden="true"
-                    style={{ opacity: resolvedPhotoOpacity }}
-                    className="hidden md:block absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
-                  />
-
-                  {/* Adaptive Readability Scrim: Bottom-Up on Mobile Portrait, Directional on Desktop Widescreen */}
-                  <div
-                    aria-hidden="true"
-                    className="block md:hidden absolute inset-0 pointer-events-none bg-gradient-to-t from-black/85 via-black/35 to-black/15"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className={`hidden md:block absolute inset-0 pointer-events-none ${
-                      isCenteredHero
-                        ? 'bg-gradient-to-b from-black/50 via-black/45 to-black/65'
-                        : 'bg-gradient-to-l from-black/80 via-black/40 to-black/10'
-                    }`}
-                  />
-
-                  {/* Hero Foreground Content */}
-                  <div className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-8 lg:px-10 pt-16 pb-20 md:py-16">
-                    <div
-                      className={`flex flex-col justify-end md:justify-center gap-3.5 sm:gap-5 max-w-2xl ${
-                        isCenteredHero ? 'items-center text-center mx-auto' : 'items-start text-right'
-                      }`}
-                    >
-                      {builderConfig.heroEyebrow && (
-                        <p
-                          style={
-                            isCustomTheme
-                              ? {
-                                  backgroundColor: `${resolvedThemeSpec.accentBg}26`,
-                                  borderColor: `${resolvedThemeSpec.accentBg}66`,
-                                  color: '#FDE68A',
-                                }
-                              : undefined
-                          }
-                          className={`inline-flex items-center px-3 py-1 rounded-full text-xs sm:text-sm font-black border backdrop-blur-xs ${
-                            !isCustomTheme
-                              ? 'bg-[#EA580C]/20 border-[#FBBF24]/50 text-[#FDE68A]'
-                              : ''
-                          }`}
-                        >
-                          {builderConfig.heroEyebrow}
-                        </p>
-                      )}
-                      <h1
-                        style={
-                          isCustomTheme
-                            ? {
-                                fontFamily: buildThemeFontFamily(
-                                  resolvedThemeSpec.displayFont,
-                                  resolvedThemeSpec.enDisplayFont
-                                ),
-                              }
-                            : undefined
-                        }
-                        className="text-3xl sm:text-4xl lg:text-5xl font-black leading-[1.2] text-balance text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)]"
-                      >
-                        {builderConfig.heroTitle}
-                      </h1>
-                      {builderConfig.heroSubtitle && (
-                        <p className="text-sm sm:text-base lg:text-lg leading-relaxed max-w-xl font-medium text-white/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.45)]">
-                          {builderConfig.heroSubtitle}
-                        </p>
-                      )}
-                      <div className="pt-2 flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={scrollToCatalog}
-                          style={
-                            isCustomTheme
-                              ? {
-                                  backgroundColor: resolvedThemeSpec.accentBg,
-                                  color: resolvedThemeSpec.accentInk,
-                                }
-                              : undefined
-                          }
-                          className={`px-6 py-3 sm:px-7 sm:py-3.5 ${
-                            isCustomTheme
-                              ? `${resolvedThemeSpec.buttonRadiusClass} hover:opacity-90`
-                              : 'rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white'
-                          } font-black text-sm sm:text-base inline-flex items-center gap-2 transition cursor-pointer active:scale-95 whitespace-nowrap shadow-xl`}
-                        >
-                          <span>{builderConfig.heroCtaText || 'تصفح المعروضات'}</span>
-                          <ArrowLeft className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Subtle Scroll-Down Cue to Jump Straight Into the Market Catalog */}
-                  <button
-                    type="button"
-                    onClick={scrollToCatalog}
-                    aria-label="انزل لتصفح المعروضات"
-                    className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/45 hover:bg-black/65 text-white/90 border border-white/25 backdrop-blur-sm text-[11px] font-bold transition cursor-pointer"
-                  >
-                    <span>تصفح السوق</span>
-                    <ChevronDown className="w-3.5 h-3.5 animate-bounce" />
-                  </button>
-                </div>
-              </section>
+              <DualLandingHeroSection
+                desktopBg={builderConfig.heroDesktopBg}
+                mobileBg={builderConfig.heroMobileBg}
+                fallbackDesktopBg="/images/landing/landing_hero_artisan_studio_1795374648503.jpg"
+                fallbackMobileBg="/images/landing/landing_craft_gallery_1795374648333.jpg"
+                showBackgroundImage={builderConfig.heroImageVisible !== false}
+                imageOpacity={builderConfig.heroImageOpacity ?? 0.9}
+                verticalAlign={builderConfig.heroVerticalAlign || 'center'}
+                horizontalAlign={
+                  builderConfig.heroHorizontalAlign || (isCenteredHero ? 'center' : 'right')
+                }
+                textOffsetY={builderConfig.heroTextOffsetY || 0}
+                textOffsetX={builderConfig.heroTextOffsetX || 0}
+                eyebrow={builderConfig.heroEyebrow}
+                title={builderConfig.heroTitle}
+                subtitle={builderConfig.heroSubtitle}
+                primaryCtaLabel={builderConfig.heroCtaText || 'تصفح المعروضات'}
+                onPrimaryCtaClick={scrollToCatalog}
+                extraButtons={builderConfig.heroExtraButtons || []}
+                whatsappPhone={builderConfig.whatsappSupport?.phone}
+                onScrollToCatalog={scrollToCatalog}
+                scrollCueLabel="تصفح السوق"
+                accentBg={isCustomTheme ? resolvedThemeSpec.accentBg : '#EA580C'}
+                accentInk={isCustomTheme ? resolvedThemeSpec.accentInk : '#FFFFFF'}
+                heroBgColor={isCustomTheme ? resolvedThemeSpec.heroBg : '#0C1427'}
+                buttonRadiusClass={isCustomTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'}
+                headingFontFamily={
+                  isCustomTheme
+                    ? buildThemeFontFamily(
+                        resolvedThemeSpec.displayFont,
+                        resolvedThemeSpec.enDisplayFont
+                      )
+                    : undefined
+                }
+                showNoirTopBeam={isCustomTheme && resolvedThemeSpec.heroLayout === 'noir_spotlight'}
+                fullViewport
+              />
               {builderConfig.tickerBanner?.position === 'below_hero' && renderRunningTicker()}
               {renderFlashOfferBar()}
             </React.Fragment>
@@ -2423,8 +2300,9 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
               {/* 4. Global E-Commerce Product Grid */}
               <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-2 space-y-3">
-                {/* Compact Active Platform Motivational Offers & Points Strip */}
+                {/* Compact Active Platform Motivational Offers & Points Strip — strictly obeys BOTH Market Loyalty toggle and Global Loyalty toggle */}
                 {(() => {
+                  if (!builderConfig.loyalty?.enabled) return null;
                   const cfg = loadLoyaltyConfig();
                   const activePlatformOffers: PlatformPromotionalOffer[] = getActivePublicOffers().filter(
                     (o) => o.scope === 'platform'
