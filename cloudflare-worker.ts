@@ -1591,7 +1591,7 @@ async function handleNativeEdgeApi(
           status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            'Cache-Control': 'no-cache, must-revalidate',
             'X-Content-Type-Options': 'nosniff',
           },
         });
@@ -3285,18 +3285,12 @@ async function handleNativeEdgeApi(
       knowledge: entries,
     });
   }
-  if (path === '/api/shamousa/custom-libraries' && method === 'GET') {
-    return jsonResponse({ ok: true, libraries: [] });
-  }
   if (path === '/api/ai/global-memory' && method === 'GET') {
     const brain = await fetchSharedBrainChannel(env);
     return jsonResponse({ ok: true, memories: brain.memories });
   }
   if (path === '/api/ai/session') {
     return jsonResponse({ ok: true, messages: [] });
-  }
-  if (path === '/api/shamousa/knowledge/metrics-event' || path === '/api/shamousa/knowledge/unanswered') {
-    return jsonResponse({ ok: true });
   }
 
   // 9. Shamousa AI Chat (/api/shamousa/chat, /api/ai/shamousa/chat, /api/ai/shamousa)
@@ -6145,7 +6139,7 @@ async function handleEdgeUpdateSupplierProfile(
     pricing_modes: Array.isArray(body.pricingModes) && body.pricingModes.length > 0 ? body.pricingModes : supplier.pricing_modes,
     supply_sections: Array.isArray(body.supplySections) ? body.supplySections : supplier.supply_sections,
     supplied_materials: Array.isArray(body.suppliedMaterials) ? body.suppliedMaterials : supplier.supplied_materials,
-    store_config: {
+    store_config: stripSecretsFromWorkshopConfig({
       ...(supplier.store_config || {}),
       ...(body.socials && typeof body.socials === 'object'
         ? {
@@ -6157,7 +6151,7 @@ async function handleEdgeUpdateSupplierProfile(
                 : supplier.store_config?.whatsappNumber || supplier.phone || '',
           }
         : {}),
-    },
+    }),
     updated_at: nowIso,
   };
 

@@ -470,3 +470,30 @@ export function pruneLocalMaterialCodeMap(
   return cleaned;
 }
 
+/**
+ * اشتراك لحظي (Supabase Realtime) لتحديث الخامات والوحدات الموحدة فور أي تغيير سحابي
+ */
+export function subscribeUnifiedMaterialsRealtime(onChanged: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  const trigger = () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      onChanged();
+    }, 350);
+  };
+  const channel = supabase
+    .channel(`unified-materials-live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'unified_materials_master' }, trigger)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'unified_material_specs' }, trigger)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'unified_material_brands' }, trigger)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'unified_material_aliases' }, trigger)
+    .subscribe();
+
+  return () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    supabase.removeChannel(channel).catch(() => {});
+  };
+}
+
+

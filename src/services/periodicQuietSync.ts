@@ -190,6 +190,81 @@ export async function hydrateWorkshopIntoDexie(
       supabase.from('employees').select('*').eq('workshop_id', workshopId),
       supabase.from('work_orders').select('*').eq('workshop_id', workshopId),
     ]);
+    const [safeRes, expRes, supInvRes] = await Promise.all([
+      supabase.from('safe_transactions').select('*').eq('workshop_id', workshopId),
+      supabase.from('expenses').select('*').eq('workshop_id', workshopId),
+      supabase.from('supplier_invoices').select('*').eq('workshop_id', workshopId),
+    ]);
+
+    if (!safeRes.error && Array.isArray(safeRes.data)) {
+      for (const st of safeRes.data) {
+        try {
+          if (st?.id && !(await db.safeTransactions.get(st.id))) {
+            await db.safeTransactions.put({
+              id: st.id,
+              tenantId: workshopId,
+              workshopId,
+              safeType: (st.safe_type === 'sub' ? 'sub' : 'main') as any,
+              type: (st.type || 'deposit') as any,
+              amount: Number(st.amount || 0),
+              balanceAfter: Number(st.balance_after || 0),
+              description: st.description || '',
+              categoryName: st.category_name || '',
+              referenceId: st.reference_id || undefined,
+              date: st.date || (st.created_at ? String(st.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10)),
+              createdAt: st.created_at || new Date().toISOString(),
+            } as any);
+          }
+        } catch {}
+      }
+    }
+    if (!expRes.error && Array.isArray(expRes.data)) {
+      for (const ex of expRes.data) {
+        try {
+          if (ex?.id && !(await db.adminExpenses.get(ex.id))) {
+            await tenantStorage.addAdminCost(
+              {
+                id: ex.id,
+                tenantId: workshopId,
+                workshopId,
+                title: ex.title || ex.category || 'مصروف',
+                category: ex.category || 'general',
+                amount: Number(ex.amount || 0),
+                date: ex.date || new Date().toISOString().slice(0, 10),
+                paymentDate: ex.payment_date || ex.date || new Date().toISOString().slice(0, 10),
+                month: ex.month || String(ex.date || new Date().toISOString()).slice(0, 7),
+                notes: ex.notes || '',
+                createdAt: ex.created_at || new Date().toISOString(),
+              } as any,
+              { skipCloudQueue: true }
+            );
+          }
+        } catch {}
+      }
+    }
+    if (!supInvRes.error && Array.isArray(supInvRes.data)) {
+      for (const si of supInvRes.data) {
+        try {
+          if (si?.id && !(await db.supplierInvoices.get(si.id))) {
+            await db.supplierInvoices.put({
+              id: si.id,
+              tenantId: workshopId,
+              workshopId,
+              supplierId: si.supplier_id || '',
+              supplierName: si.supplier_name || '',
+              invoiceNumber: si.invoice_number || si.id,
+              totalAmount: Number(si.total_amount || 0),
+              paidAmount: Number(si.paid_amount || 0),
+              remainingAmount: Number(si.remaining_amount || 0),
+              date: si.date || new Date().toISOString().slice(0, 10),
+              notes: si.notes || '',
+              items: Array.isArray(si.items) ? si.items : [],
+              createdAt: si.created_at || new Date().toISOString(),
+            } as any);
+          }
+        } catch {}
+      }
+    }
 
     if (!pRes.error && Array.isArray(pRes.data) && pRes.data.length > 0) {
       const mergedP = new Map<string, any>();

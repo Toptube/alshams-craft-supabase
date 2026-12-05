@@ -266,11 +266,25 @@ export const WorkshopGrowthToolsModal: React.FC<WorkshopGrowthToolsModalProps> =
     passportTargetUrl
   )}`;
 
+  const escapePrintHtml = (raw: unknown): string =>
+    String(raw ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const handlePrintPassport = () => {
     playButtonClickSound();
     const win = window.open('', '_blank', 'width=680,height=520');
     if (!win) return;
-    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>بطاقة جواز سفر المنتج</title><style>body{font-family:system-ui,sans-serif;background:#F7F3EA;color:#0C1427;padding:24px;display:flex;justify-content:center}.card{width:460px;border:2px solid #EA580C;border-radius:20px;background:#fff;padding:24px;box-shadow:0 8px 24px rgba(0,0,0,.08)}.row{display:flex;justify-content:space-between;align-items:center;gap:16px}h2{margin:0 0 6px;font-size:20px;color:#0C1427}.brand{color:#C2410C;font-weight:900;font-size:13px}p{font-size:12px;line-height:1.7;color:#334155}img{border-radius:12px;border:1px solid #D4CCBC}</style></head><body><div class="card"><div class="row"><div><div class="brand">${profile.brandName} · ${profile.artistName}</div><h2>${passportPieceName || 'قطعة يدوية أصيلة'}</h2></div><img src="${qrImgUrl}" width="108" height="108"/></div><hr style="border:none;border-top:1px dashed #D4CCBC;margin:14px 0"/><p><strong>قصة القطعة:</strong> ${passportStory}</p><p><strong>تعليمات العناية:</strong> ${passportCare}</p><div style="margin-top:14px;font-size:11px;color:#64748B;text-align:center">امسح الباركود لزيارة متجرنا المعتمد على منظومة الشمساوية</div></div><script>window.onload=()=>window.print()</script></body></html>`);
+    const safeBrand = escapePrintHtml(profile.brandName);
+    const safeArtist = escapePrintHtml(profile.artistName);
+    const safePiece = escapePrintHtml(passportPieceName || 'قطعة يدوية أصيلة');
+    const safeStory = escapePrintHtml(passportStory);
+    const safeCare = escapePrintHtml(passportCare);
+    const safeQr = qrImgUrl.startsWith('https://') ? escapePrintHtml(qrImgUrl) : '';
+    win.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"/><title>بطاقة جواز سفر المنتج</title><style>body{font-family:system-ui,sans-serif;background:#F7F3EA;color:#0C1427;padding:24px;display:flex;justify-content:center}.card{width:460px;border:2px solid #EA580C;border-radius:20px;background:#fff;padding:24px;box-shadow:0 8px 24px rgba(0,0,0,.08)}.row{display:flex;justify-content:space-between;align-items:center;gap:16px}h2{margin:0 0 6px;font-size:20px;color:#0C1427}.brand{color:#C2410C;font-weight:900;font-size:13px}p{font-size:12px;line-height:1.7;color:#334155}img{border-radius:12px;border:1px solid #D4CCBC}</style></head><body><div class="card"><div class="row"><div><div class="brand">${safeBrand} · ${safeArtist}</div><h2>${safePiece}</h2></div>${safeQr ? `<img src="${safeQr}" width="108" height="108"/>` : ''}</div><hr style="border:none;border-top:1px dashed #D4CCBC;margin:14px 0"/><p><strong>قصة القطعة:</strong> ${safeStory}</p><p><strong>تعليمات العناية:</strong> ${safeCare}</p><div style="margin-top:14px;font-size:11px;color:#64748B;text-align:center">امسح الباركود لزيارة متجرنا المعتمد على منظومة الشمساوية</div></div><script>window.onload=()=>window.print()</script></body></html>`);
     win.document.close();
   };
 

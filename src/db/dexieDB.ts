@@ -881,12 +881,32 @@ export const tenantStorage = {
     return { mainSafe, subSafe };
   },
 
-  async recordSafeTransaction(tx: SafeTransaction): Promise<void> {
+  async recordSafeTransaction(tx: SafeTransaction, options?: { skipCloudQueue?: boolean }): Promise<void> {
     const tenantId = tx.tenantId || tx.workshopId || 'default';
     const balances = await this.getSafeBalances(tenantId);
     const current = tx.safeType === 'main' ? balances.mainSafe : balances.subSafe;
     tx.balanceAfter = current + tx.amount;
     await db.safeTransactions.put(tx);
+
+    if (!options?.skipCloudQueue && tenantId && tenantId !== 'default' && tenantId !== 'workshop_demo') {
+      enqueueOfflineMutation({
+        workshopId: tenantId,
+        type: 'safe_transaction_upsert',
+        payload: {
+          id: tx.id,
+          workshop_id: tenantId,
+          safe_type: tx.safeType || 'main',
+          type: tx.type || (tx.amount >= 0 ? 'deposit' : 'withdraw'),
+          amount: Number(tx.amount || 0),
+          balance_after: Number(tx.balanceAfter || 0),
+          description: tx.description || '',
+          category_name: (tx as any).categoryName || (tx as any).category || '',
+          reference_id: tx.referenceId || null,
+          date: tx.date || new Date().toISOString().slice(0, 10),
+          created_at: tx.createdAt || new Date().toISOString(),
+        },
+      });
+    }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('alshams_financials_updated', { detail: { tenantId } }));

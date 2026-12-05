@@ -26,7 +26,8 @@ export interface OfflineMutation {
     | 'employee_upsert'
     | 'work_order_upsert'
     | 'supplier_invoice_upsert'
-    | 'expense_upsert';
+    | 'expense_upsert'
+    | 'safe_transaction_upsert';
   payload: any;
   queuedAt: number;
   retryCount: number;
@@ -177,6 +178,7 @@ const MUTATION_PRIORITY: Record<OfflineMutation['type'], number> = {
   workshop_order_upsert: 5,
   supplier_invoice_upsert: 5,
   expense_upsert: 5,
+  safe_transaction_upsert: 5,
   marketplace_publish: 6,
   order_create: 6,
 };
@@ -348,6 +350,11 @@ export async function flushOfflineMutations(): Promise<{ synced: number; remaini
         } else if (item.type === 'expense_upsert') {
           const { error } = await supabase
             .from('expenses')
+            .upsert(item.payload, { onConflict: 'id' });
+          if (!error) success = true;
+        } else if (item.type === 'safe_transaction_upsert') {
+          const { error } = await supabase
+            .from('safe_transactions')
             .upsert(item.payload, { onConflict: 'id' });
           if (!error) success = true;
         } else if (item.type === 'material_upsert') {

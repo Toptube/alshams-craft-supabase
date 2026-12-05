@@ -15,6 +15,8 @@
  * - Announcement Receipts & Unified Materials Community Contributions
  */
 
+import { handleSupplierErpEdgeRoutes } from './cloudflare-supplier-erp-routes';
+
 export interface ExtraEdgeHelpers {
   env: Record<string, any>;
   ctx?: { waitUntil?: (p: Promise<any>) => void };
@@ -1632,11 +1634,6 @@ export async function handleExtraEdgeApiRoutes(
     return h.jsonResponse({ success: true, supplier: row });
   }
 
-  if (path === '/api/suppliers/offer-alerts' && method === 'GET') {
-    const val = await h.readSecretSetting(h.env, 'supplier_offer_alerts_v1');
-    return h.jsonResponse({ ok: true, alerts: Array.isArray(val?.alerts) ? val.alerts : [] });
-  }
-
   if (path === '/api/suppliers/offer-alerts' && method === 'POST') {
     const caller = await h.verifySupabaseUser(request, h.env);
     if (!caller) return h.jsonResponse({ error: 'يرجى تسجيل الدخول' }, 401);
@@ -2108,6 +2105,50 @@ export async function handleExtraEdgeApiRoutes(
     await h.writeSecretSetting(h.env, 'unified_materials_contributions_v1', { items });
     return h.jsonResponse({ ok: true });
   }
+
+  if (path === '/api/admin/system-report' && method === 'GET') {
+    const caller = await h.verifySupabaseUser(request, h.env);
+    if (!caller || !h.isSuperAdminEmail(caller.email)) {
+      return h.jsonResponse({ error: 'صلاحيات غير كافية: هذا التقرير مخصص حصرياً للسوبر أدمن' }, 403);
+    }
+    const [wsRows, prodRows, ordRows, mktOrdRows] = await Promise.all([
+      restJsonArray(h, 'workshops?select=id,brand_name,artist_name,email,phone_number,status,is_frozen,created_at&order=created_at.desc&limit=500'),
+      restJsonArray(h, 'products?select=id,workshop_id&limit=3000'),
+      restJsonArray(h, 'orders?select=id,workshop_id,total_amount&limit=3000'),
+      restJsonArray(h, 'marketplace_orders?select=id,workshop_id,total_amount&limit=3000'),
+    ]);
+    const prodCountByWs = new Map<string, number>();
+    for (const p of prodRows) {
+      const wid = String(p.workshop_id || '');
+      if (wid) prodCountByWs.set(wid, (prodCountByWs.get(wid) || 0) + 1);
+    }
+    const txByWs = new Map<string, number>();
+    for (const o of [...ordRows, ...mktOrdRows]) {
+      const wid = String(o.workshop_id || '');
+      if (wid) txByWs.set(wid, (txByWs.get(wid) || 0) + (Number(o.total_amount) || 0));
+    }
+    const report = wsRows.map((ws) => {
+      const wid = String(ws.id || '');
+      const rawStatus = ws.status || (ws.is_frozen ? 'suspended' : 'active');
+      const status = rawStatus === 'banned' ? 'محظورة' : rawStatus === 'suspended' ? 'موقوفة مؤقتاً' : 'نشطة';
+      return {
+        id: wid,
+        brandName: ws.brand_name || 'ورشة الشمساوية',
+        artistName: ws.artist_name || 'فنان',
+        email: ws.email || '',
+        phoneNumber: ws.phone_number || '',
+        status,
+        productsCount: prodCountByWs.get(wid) || 0,
+        transactionsTotal: Math.round((txByWs.get(wid) || 0) * 100) / 100,
+        createdAt: ws.created_at || null,
+      };
+    });
+    return h.jsonResponse({ success: true, report, generatedAt: new Date().toISOString() });
+  }
+
+  // Supplier Multi-Branch ERP, Accounting Tree, Inventory & POS Cashier
+  const erpRes = await handleSupplierErpEdgeRoutes(request, url, path, method, h);
+  if (erpRes) return erpRes;
 
   return null;
 }

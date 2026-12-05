@@ -39,6 +39,7 @@ import {
   syncUnifiedMaterialsToSupabaseApi,
   recalculateUnifiedMarketPricesApi,
   getSeededFallbackSnapshot,
+  subscribeUnifiedMaterialsRealtime,
 } from '../../db/unifiedMaterialsService';
 import {
   getDefaultMarketBasePrice,
@@ -167,6 +168,17 @@ export const AdminUnifiedMaterialsPage: React.FC<AdminUnifiedMaterialsPageProps>
 
   useEffect(() => {
     reloadData();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = subscribeUnifiedMaterialsRealtime(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void reloadData();
+      }, 400);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
   }, []);
 
   const allWorkshops = useMemo(() => {

@@ -154,22 +154,58 @@ export async function generateArtisanQuotationPDF(
   templateContainer.style.boxSizing = 'border-box';
   templateContainer.style.zIndex = '9999';
 
+  const escHtml = (raw: unknown): string =>
+    String(raw ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  const safeImgUrl = (u?: string): string => {
+    const s = String(u || '').trim();
+    if (!s) return '';
+    if (s.startsWith('https://') || s.startsWith('http://') || s.startsWith('/') || s.startsWith('data:image/')) {
+      return escHtml(s);
+    }
+    return '';
+  };
+
+  const safeWorkshopTitle = escHtml(workshopTitle);
+  const safePhone = escHtml(phone);
+  const safeAddress = escHtml(address);
+  const safeLogo = safeImgUrl(logo) || '/alshams_falcon_emblem.png';
+  const safeClientName = escHtml(data.clientName || 'عميلنا العزيز');
+  const safeQuotationNo = escHtml(data.quotationNumber);
+  const safeToday = escHtml(today);
+  const safeValidUntil = escHtml(validUntilDate);
+  const safeProdImg = safeImgUrl(data.imageUrl);
+  const safeProdName = escHtml(data.productName);
+  const safeCraftName = escHtml(data.craftName);
+  const safeDims = escHtml(dimensionsDisplay);
+  const safeRawMat = escHtml(data.specs?.rawMaterialName || 'خيوط منتقاة عالية الجودة');
+  const safeThickness = escHtml(data.specs?.cordThicknessMm);
+  const safeStitches = escHtml(data.specs?.stitchesText);
+  const safeBaseType = escHtml(data.specs?.baseType);
+  const safeWeight = escHtml(data.specs?.totalWeightKg);
+  const safeCurrency = escHtml(currency);
+  const safeEstDays = Number(data.estimatedProductionDays) || 3;
+
   templateContainer.innerHTML = `
     <div style="border: 2px solid #b45309; border-radius: 20px; padding: 28px; background: #fffdfa; position: relative;">
       
       <!-- الهيدر الرسمي وشعار الورشة -->
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px dashed #d97706; padding-bottom: 20px; margin-bottom: 20px;">
         <div style="text-align: right;">
-          <h1 style="margin: 0; font-size: 24px; font-weight: 900; color: #78350f;">${workshopTitle}</h1>
+          <h1 style="margin: 0; font-size: 24px; font-weight: 900; color: #78350f;">${safeWorkshopTitle}</h1>
           <p style="margin: 4px 0 0 0; font-size: 13px; color: #b45309; font-weight: bold;">مشغولات يدوية أصيلة بأيدي فنانين مصريين</p>
           <div style="margin-top: 8px; font-size: 11px; color: #57534e;">
-            ${phone ? `<span>📞 تليفون: <b>${phone}</b></span> &nbsp;|&nbsp; ` : ''}
-            <span>📍 ${address}</span>
+            ${phone ? `<span>📞 تليفون: <b>${safePhone}</b></span> &nbsp;|&nbsp; ` : ''}
+            <span>📍 ${safeAddress}</span>
           </div>
         </div>
 
         <div style="text-align: center;">
-          <img src="${logo}" style="width: 80px; height: 80px; object-fit: contain; border-radius: 16px; border: 1px solid #fde68a;" alt="Logo" />
+          <img src="${safeLogo}" style="width: 80px; height: 80px; object-fit: contain; border-radius: 16px; border: 1px solid #fde68a;" alt="Logo" />
           <span style="display: block; font-size: 10px; font-weight: bold; color: #92400e; margin-top: 4px;">عيلة الشمساوية</span>
         </div>
       </div>
@@ -178,12 +214,12 @@ export async function generateArtisanQuotationPDF(
       <div style="display: flex; justify-content: space-between; background: #fef3c7; border-radius: 12px; padding: 12px 18px; margin-bottom: 24px;">
         <div>
           <span style="font-size: 11px; color: #92400e; font-weight: bold;">مُوجَّه إلى العميل:</span>
-          <h3 style="margin: 2px 0 0 0; font-size: 16px; font-weight: 900; color: #78350f;">${data.clientName || 'عميلنا العزيز'}</h3>
+          <h3 style="margin: 2px 0 0 0; font-size: 16px; font-weight: 900; color: #78350f;">${safeClientName}</h3>
         </div>
         <div style="text-align: left;">
-          <div style="font-size: 12px; font-weight: bold; color: #78350f;">رقم العرض: <span style="font-family: monospace;">${data.quotationNumber}</span></div>
-          <div style="font-size: 11px; color: #57534e; margin-top: 2px;">تاريخ الإصدار: ${today}</div>
-          <div style="font-size: 11px; color: #b45309; font-weight: bold; margin-top: 2px;">ساري حتى: ${validUntilDate}</div>
+          <div style="font-size: 12px; font-weight: bold; color: #78350f;">رقم العرض: <span style="font-family: monospace;">${safeQuotationNo}</span></div>
+          <div style="font-size: 11px; color: #57534e; margin-top: 2px;">تاريخ الإصدار: ${safeToday}</div>
+          <div style="font-size: 11px; color: #b45309; font-weight: bold; margin-top: 2px;">ساري حتى: ${safeValidUntil}</div>
         </div>
       </div>
 
@@ -194,25 +230,25 @@ export async function generateArtisanQuotationPDF(
         </h4>
 
         <div style="display: flex; gap: 20px; align-items: flex-start; background: #ffffff; border: 1px solid #e7e5e4; border-radius: 14px; padding: 16px;">
-          ${data.imageUrl ? `
-            <img src="${data.imageUrl}" style="width: 130px; height: 130px; object-fit: cover; border-radius: 12px; border: 1px solid #d6d3d1; flex-shrink: 0;" alt="Product" />
+          ${safeProdImg ? `
+            <img src="${safeProdImg}" style="width: 130px; height: 130px; object-fit: cover; border-radius: 12px; border: 1px solid #d6d3d1; flex-shrink: 0;" alt="Product" />
           ` : `
             <div style="width: 130px; height: 130px; border-radius: 12px; background: #f5f5f4; display: flex; align-items: center; justify-content: center; font-size: 36px; flex-shrink: 0;">🧶</div>
           `}
 
           <div style="flex: 1;">
             <div style="display: flex; justify-content: space-between; align-items: baseline;">
-              <h2 style="margin: 0; font-size: 18px; font-weight: 900; color: #0c0a09;">${data.productName}</h2>
-              <span style="font-size: 11px; font-weight: bold; background: #e7e5e4; padding: 2px 8px; border-radius: 6px; color: #44403c;">${data.craftName}</span>
+              <h2 style="margin: 0; font-size: 18px; font-weight: 900; color: #0c0a09;">${safeProdName}</h2>
+              <span style="font-size: 11px; font-weight: bold; background: #e7e5e4; padding: 2px 8px; border-radius: 6px; color: #44403c;">${safeCraftName}</span>
             </div>
 
             <div style="margin-top: 12px; font-size: 12px; line-height: 1.8; color: #44403c;">
-              <div>• <b>الأبعاد الهندسية:</b> ${dimensionsDisplay}</div>
-              <div>• <b>الخامة الأساسية:</b> ${data.specs?.rawMaterialName || 'خيوط منتقاة عالية الجودة'} ${data.specs?.cordThicknessMm ? `(سُمك ${data.specs.cordThicknessMm} مم)` : ''}</div>
-              ${data.specs?.stitchesText ? `<div>• <b>توزيع الغرز المعتمد:</b> ${data.specs.stitchesText}</div>` : ''}
-              ${data.specs?.hasSolidBase ? `<div>• <b>نوع القاعدة:</b> قاعدة صلبة (${data.specs.baseType})</div>` : ''}
-              ${data.specs?.totalWeightKg ? `<div>• <b>الوزن التقديري الصافي:</b> ${data.specs.totalWeightKg} كجم تقريباً</div>` : ''}
-              <div>• <b>مدة التنفيذ المقدرة:</b> من ${data.estimatedProductionDays} إلى ${(data.estimatedProductionDays || 3) + 2} أيام عمل يدوي متقن</div>
+              <div>• <b>الأبعاد الهندسية:</b> ${safeDims}</div>
+              <div>• <b>الخامة الأساسية:</b> ${safeRawMat} ${data.specs?.cordThicknessMm ? `(سُمك ${safeThickness} مم)` : ''}</div>
+              ${data.specs?.stitchesText ? `<div>• <b>توزيع الغرز المعتمد:</b> ${safeStitches}</div>` : ''}
+              ${data.specs?.hasSolidBase ? `<div>• <b>نوع القاعدة:</b> قاعدة صلبة (${safeBaseType})</div>` : ''}
+              ${data.specs?.totalWeightKg ? `<div>• <b>الوزن التقديري الصافي:</b> ${safeWeight} كجم تقريباً</div>` : ''}
+              <div>• <b>مدة التنفيذ المقدرة:</b> من ${safeEstDays} إلى ${safeEstDays + 2} أيام عمل يدوي متقن</div>
             </div>
           </div>
         </div>
@@ -235,12 +271,12 @@ export async function generateArtisanQuotationPDF(
           <tbody>
             <tr style="border-bottom: 1px solid #e7e5e4;">
               <td style="padding: 12px 10px;">
-                <b>مشغولة ${data.productName}</b>
+                <b>مشغولة ${safeProdName}</b>
                 <div style="font-size: 11px; color: #78716c;">شاملة الخامات والملحقات والإعداد والتنفيذ اليدوي الكامل والتغليف</div>
               </td>
               <td style="padding: 12px 10px; text-align: center; font-weight: bold;">1 قطعة</td>
               <td style="padding: 12px 10px; text-align: left; font-weight: 900; font-size: 15px; color: #78350f;">
-                ${data.retailPrice.toLocaleString()} ${currency}
+                ${data.retailPrice.toLocaleString()} ${safeCurrency}
               </td>
             </tr>
           </tbody>
@@ -250,7 +286,7 @@ export async function generateArtisanQuotationPDF(
                 إجمالي الاستثمار النهائي المطلوب:
               </td>
               <td style="padding: 12px 10px; text-align: left; font-weight: 900; font-size: 18px; color: #b45309;">
-                ${data.retailPrice.toLocaleString()} ${currency}
+                ${data.retailPrice.toLocaleString()} ${safeCurrency}
               </td>
             </tr>
           </tfoot>
@@ -261,15 +297,15 @@ export async function generateArtisanQuotationPDF(
       <div style="background: #fafaf9; border: 1px solid #e7e5e4; border-radius: 12px; padding: 14px 18px; margin-bottom: 20px;">
         <h5 style="margin: 0 0 8px 0; font-size: 12px; font-weight: 900; color: #44403c;">شروط الحجز والتنفيذ والتسليم:</h5>
         <div style="font-size: 11px; line-height: 1.8; color: #57534e;">
-          <div>1. <b>العربون وتأكيد الطلب:</b> يتم سداد <b>50% (${depositAmount.toLocaleString()} ${currency})</b> كعربون لبدء شراء الخامات والتنفيذ.</div>
-          <div>2. <b>المتبقي عند الاستلام:</b> يتم سداد <b>50% (${remainingAmount.toLocaleString()} ${currency})</b> عند المعاينة والاستلام أو مع مندوب الشحن.</div>
+          <div>1. <b>العربون وتأكيد الطلب:</b> يتم سداد <b>50% (${depositAmount.toLocaleString()} ${safeCurrency})</b> كعربون لبدء شراء الخامات والتنفيذ.</div>
+          <div>2. <b>المتبقي عند الاستلام:</b> يتم سداد <b>50% (${remainingAmount.toLocaleString()} ${safeCurrency})</b> عند المعاينة والاستلام أو مع مندوب الشحن.</div>
           <div>3. <b>الشحن والتوصيل:</b> متاح التوصيل المباشر لباب المنزل في كافة المحافظات مع التغليف الآمن المتقن.</div>
           <div>4. <b>التعديلات الخاصة:</b> أي تعديل على المقاسات أو الألوان متاح خلال أول 24 ساعة من تأكيد الحجز.</div>
         </div>
       </div>
 
       <!-- خاتمة وشكر راقٍ -->
-      <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px dashed #d6d3d1; pt: 16px; margin-top: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px dashed #d6d3d1; padding-top: 16px; margin-top: 16px;">
         <div>
           <p style="margin: 0; font-size: 12px; font-weight: bold; color: #78350f;">
             شكراً لثقتكم الغالية ودعمكم الدائم للفن الحرفي اليدوي المصري ✨
@@ -279,7 +315,7 @@ export async function generateArtisanQuotationPDF(
 
         <div style="text-align: center; border-right: 1px solid #e7e5e4; padding-right: 16px;">
           <div style="font-size: 10px; font-weight: bold; color: #78716c; margin-bottom: 4px;">توقيع واعتماد الورشة</div>
-          <div style="font-family: serif; font-size: 16px; font-weight: bold; color: #b45309;">${workshopTitle}</div>
+          <div style="font-family: serif; font-size: 16px; font-weight: bold; color: #b45309;">${safeWorkshopTitle}</div>
         </div>
       </div>
 
