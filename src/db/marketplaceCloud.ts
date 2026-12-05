@@ -663,7 +663,7 @@ export async function fetchPublicStorefrontBySlug(slug: string): Promise<PublicW
   const cleanSlug = decodeURIComponent(slug).toLowerCase().trim().replace(/^@/, '');
 
   try {
-    const res = await fetch(`/api/store/${encodeURIComponent(cleanSlug)}`, { cache: 'no-store' });
+    const res = await fetch(`/api/store/${encodeURIComponent(cleanSlug)}?_t=${Date.now()}`, { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       if (data && data.workshop) {

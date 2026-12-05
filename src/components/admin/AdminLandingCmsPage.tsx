@@ -779,7 +779,26 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
           <AdminLandingThemeStudioPanel
             design={design}
             onUpdateDesign={updateDesign}
+            onSelectAndPublish={(updater) => {
+              hasDirtyChangesRef.current = true;
+              const currentDesign = cms.designConfig || {
+                ...DEFAULT_DESIGN_CONFIG,
+                injectedTemplate: { ...DEFAULT_DESIGN_CONFIG.injectedTemplate },
+              };
+              const nextCms: LandingCmsConfig = {
+                ...cms,
+                designConfig: updater(currentDesign),
+              };
+              setCms(nextCms);
+              handlePersist(nextCms, true);
+            }}
             onOpenPreview={() => setShowPreviewModal(true)}
+            onOpenLiveLanding={() => {
+              if (typeof window !== 'undefined') {
+                window.history.pushState({}, '', '/landing');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }
+            }}
           />
 
           {/* 2. استوديو حقن تصميم HTML / CSS جديد مع استيراد مباشر تلقائي لكل البيانات */}

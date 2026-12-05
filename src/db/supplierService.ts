@@ -911,7 +911,7 @@ export async function fetchPublicSupplierStore(slug: string): Promise<{
   suspensionReason?: string;
 } | null> {
   try {
-    const res = await fetch(`/api/public/supplier-store/${encodeURIComponent(slug)}`, { cache: 'no-store' });
+    const res = await fetch(`/api/public/supplier-store/${encodeURIComponent(slug)}?_t=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) return null;
     const json = await res.json();
     if (!json?.supplier) return null;

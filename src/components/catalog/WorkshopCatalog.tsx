@@ -13,6 +13,7 @@ import {
 } from '../../lib/socialPostDesigner';
 import { dispatchShamousaIntent } from '../../services/shamousaMarketingAndDecision';
 import { shouldShowShamousaUi, useUserSubscription } from '../../types/subscriptions';
+import { toEgpAmount } from '../../lib/currency';
 import {
   BookOpen,
   Search,
@@ -714,7 +715,24 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
     if (!editingRecord) return;
 
     try {
-      const nextRetailPrice = Number(editFormData.retailPrice) || editingRecord.retailPrice;
+      const prevBasePrice = Number(editingRecord.storePrice ?? editingRecord.retailPrice ?? 0);
+      const nextRetailPrice: number = Number(editFormData.retailPrice) || Number(editingRecord.retailPrice) || 0;
+      const srcCurr = editingRecord.sourceCurrency || 'EGP';
+      const syncedSizeVariants = Array.isArray(editingRecord.sizeVariants)
+        ? editingRecord.sizeVariants.map((v, _i, arr) => {
+            const rawV = Number(v.price) || nextRetailPrice;
+            const shouldFollow =
+              nextRetailPrice > 0 &&
+              nextRetailPrice !== prevBasePrice &&
+              (arr.length === 1 || (prevBasePrice > 0 && rawV === prevBasePrice));
+            const nextVPrice = shouldFollow ? nextRetailPrice : rawV;
+            return {
+              ...v,
+              price: nextVPrice,
+              egpPrice: toEgpAmount(nextVPrice, srcCurr),
+            };
+          })
+        : editingRecord.sizeVariants;
       const updated: SavedProductRecord = {
         ...editingRecord,
         productName: editFormData.productName.trim() || editingRecord.productName,
@@ -723,12 +741,19 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
         category: editFormData.category.trim() || editingRecord.category,
         retailPrice: nextRetailPrice,
         storePrice: nextRetailPrice,
+        sizeVariants: syncedSizeVariants,
         wholesalePrice: Number(editFormData.wholesalePrice) || editingRecord.wholesalePrice,
         costPrice: Number(editFormData.costPrice) || editingRecord.costPrice,
         imageUrl: editFormData.imageUrl.trim() || editingRecord.imageUrl,
         storeDescription:
           editFormData.marketingDescription.trim() || editingRecord.storeDescription || '',
         updatedAt: Date.now(),
+        output: editingRecord.output
+          ? {
+              ...editingRecord.output,
+              finalSellingPrice: nextRetailPrice,
+            }
+          : editingRecord.output,
         input: {
           ...editingRecord.input,
           productName: editFormData.productName.trim() || editingRecord.input?.productName,
@@ -740,6 +765,12 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
           productImageUrl: editFormData.imageUrl.trim() || editingRecord.input?.productImageUrl,
         },
       };
+      setStorePrices((prev) => {
+        if (prev[updated.id] === undefined) return prev;
+        const copy = { ...prev };
+        delete copy[updated.id];
+        return copy;
+      });
 
       // Attach custom specs fields
       (updated as any).materialsDescription = editFormData.materialsDescription.trim();
@@ -1003,15 +1034,39 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
     newDesc: string
   ) => {
     try {
+      const prevBasePrice = Number(p.storePrice ?? p.retailPrice ?? getRetailPrice(p) ?? 0);
       const resolvedPrice = Number(newPrice) > 0 ? Number(newPrice) : getRetailPrice(p);
+      const srcCurr = p.sourceCurrency || 'EGP';
+      const syncedSizeVariants = Array.isArray(p.sizeVariants)
+        ? p.sizeVariants.map((v, _i, arr) => {
+            const rawV = Number(v.price) || resolvedPrice;
+            const shouldFollow =
+              resolvedPrice > 0 &&
+              resolvedPrice !== prevBasePrice &&
+              (arr.length === 1 || (prevBasePrice > 0 && rawV === prevBasePrice));
+            const nextVPrice = shouldFollow ? resolvedPrice : rawV;
+            return {
+              ...v,
+              price: nextVPrice,
+              egpPrice: toEgpAmount(nextVPrice, srcCurr),
+            };
+          })
+        : p.sizeVariants;
       const wasApproved = Boolean(p.isMarketplaceApproved || marketStatusMap[p.id] === 'approved');
       const updated: SavedProductRecord = {
         ...p,
         storePrice: resolvedPrice,
         retailPrice: resolvedPrice,
+        sizeVariants: syncedSizeVariants,
         storeDescription: newDesc.trim(),
         isMarketplaceApproved: wasApproved ? true : p.isMarketplaceApproved,
         marketStatus: wasApproved ? 'approved' : p.marketStatus,
+        output: p.output
+          ? {
+              ...p.output,
+              finalSellingPrice: resolvedPrice,
+            }
+          : p.output,
         updatedAt: Date.now(),
       };
       await tenantStorage.mutateProduct(updated);
@@ -1027,6 +1082,12 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
         setMarketStatusMap((prev) => ({ ...prev, [p.id]: pubRes.status }));
       }
       setAllProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setStorePrices((prev) => {
+        if (prev[updated.id] === undefined) return prev;
+        const copy = { ...prev };
+        delete copy[updated.id];
+        return copy;
+      });
       if (pubRes?.cloudSynced) {
         playSuccessSound();
         setNotice(`✓ تم تحديث ومزامنة سعر وتفاصيل "${p.productName}" سحابياً في الكتالوج والمتجر والسوق!`);

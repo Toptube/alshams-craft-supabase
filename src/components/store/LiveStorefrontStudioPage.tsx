@@ -1826,16 +1826,18 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
         adminEmail={profile.email}
         onApplyTheme={async (id, nextOverrides) => {
           const spec = resolveStorefrontTheme(id);
+          const cleanOverrides = nextOverrides ?? {};
+          const themeCols = (spec.defaultLayoutCols || 2) as 1 | 2 | 3;
           setThemePreset(id);
-          if (nextOverrides !== undefined) {
-            setThemeOverrides(nextOverrides);
-          }
+          setThemeOverrides(cleanOverrides);
+          setLayoutCols(themeCols);
           setIsThemeStoreOpen(false);
           if (isSupplier) {
             const nextSupCfg: SupplierStoreConfig = {
               ...supplierConfig,
               themePreset: id,
-              ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
+              customThemeOverrides: cleanOverrides,
+              layoutCols: themeCols,
             };
             const supRes = await updateSupplierStoreConfig(nextSupCfg).catch((e: any) => ({
               success: false,
@@ -1846,6 +1848,7 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
                 setSupplierProfile((supRes as any).supplier);
               }
               setHasUnsavedChanges(false);
+              setPreviewRefreshKey((k) => k + 1);
               showToast('تمت المزامنة سحابياً ✅ — السمة الجديدة ظاهرة لعملائك الآن!');
             } else {
               setHasUnsavedChanges(true);
@@ -1855,18 +1858,18 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
             const nextArtCfg: ArtisanStoreConfig = {
               ...artisanConfig,
               themePreset: id,
-              ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
+              customThemeOverrides: cleanOverrides,
             };
-            setLayoutCols(spec.defaultLayoutCols || 2);
             saveStoredArtisanStoreConfig(tenantId, nextArtCfg);
             await saveWorkshopStoreLayout(
               tenantId,
-              spec.defaultLayoutCols || 2,
+              themeCols,
               productOrder,
               profile.email
             ).catch(() => {});
             const cfgRes = await saveArtisanStoreConfigCloud(tenantId, nextArtCfg, profile.email);
             setHasUnsavedChanges(!cfgRes?.cloudSynced);
+            setPreviewRefreshKey((k) => k + 1);
             showToast(
               cfgRes?.cloudSynced
                 ? 'تمت المزامنة سحابياً ✅ — السمة الجديدة ظاهرة لعملائك الآن!'

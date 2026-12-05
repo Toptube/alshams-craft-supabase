@@ -1589,27 +1589,60 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
             />
           </div>
 
-          <div
-            className={`grid gap-4 ${
-              themeSpec.cardLayout === 'horizontal_split'
-                ? 'grid-cols-1 md:grid-cols-2'
-                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-            }`}
-          >
+          {(() => {
+            const supCols = (activeSupplier.storeConfig?.layoutCols || themeSpec.defaultLayoutCols || 2) as 1 | 2 | 3;
+            const isMasonryGrid = themeSpec.architecture === 'gallery-masonry' && themeSpec.cardLayout !== 'horizontal_split';
+            const isMuseumGrid = themeSpec.cardLayout === 'horizontal_split' || themeSpec.architecture === 'museum-strip';
+            const gridContainerClass = isMasonryGrid
+              ? 'columns-2 lg:columns-3 gap-3 sm:gap-5 space-y-3 sm:space-y-5'
+              : `grid ${
+                  isMuseumGrid
+                    ? 'grid-cols-1 md:grid-cols-2 gap-4'
+                    : supCols === 1
+                    ? 'grid-cols-1 max-w-2xl mx-auto gap-4'
+                    : supCols === 2
+                    ? 'grid-cols-2 gap-2.5 sm:gap-5'
+                    : 'grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4'
+                }`;
+            return (
+          <div className={gridContainerClass}>
             {filteredItems.map((it, idx) => {
-              const isBentoHero = themeSpec.cardLayout === 'bento_featured' && idx === 0;
-              const isHorizontal = themeSpec.cardLayout === 'horizontal_split' || isBentoHero;
-              const isArch = themeSpec.cardLayout === 'arch_dome';
+              const isMuseum = themeSpec.architecture === 'museum-strip' || themeSpec.cardLayout === 'horizontal_split';
+              const isLookbook = themeSpec.architecture === 'lookbook-magazine' || themeSpec.cardLayout === 'editorial_tall';
+              const isDarkAtelier = themeSpec.architecture === 'dark-atelier';
+              const isMinimal = themeSpec.architecture === 'minimal-grid';
+              const isBentoHero =
+                (themeSpec.cardLayout === 'bento_featured' || themeSpec.architecture === 'bento-showcase') &&
+                idx === 0 &&
+                supCols >= 2;
+              const isHorizontal = isMuseum || isBentoHero;
+              const isArch = themeSpec.cardLayout === 'arch_dome' || themeSpec.architecture === 'heritage-souq';
               const isPolaroid = themeSpec.cardLayout === 'polaroid_pop';
               const offerMeta = getSupplierItemOfferMeta(it);
 
               return (
                 <article
                   key={it.id}
-                  style={surfaceStyle}
-                  className={`${themeSpec.cardRadiusClass} ${themeSpec.cardShadowClass} ${
-                    isPolaroid ? 'border-2 p-2.5' : 'border'
-                  } ${isBentoHero ? 'sm:col-span-2' : ''} overflow-hidden flex ${
+                  style={{
+                    ...surfaceStyle,
+                    backgroundColor: isMinimal ? 'transparent' : themeSpec.surfaceBg,
+                    borderColor: isMinimal
+                      ? 'transparent'
+                      : isDarkAtelier
+                      ? themeSpec.accentBg + '55'
+                      : themeSpec.borderColor,
+                  }}
+                  className={`${isMinimal ? 'rounded-none' : themeSpec.cardRadiusClass} ${
+                    isMinimal ? '' : themeSpec.cardShadowClass
+                  } ${isMasonryGrid ? 'break-inside-avoid mb-3 sm:mb-5 ' : ''}${
+                    isPolaroid
+                      ? 'border-2 p-2 sm:p-2.5 shadow-[4px_4px_0px_rgba(24,24,27,0.85)]'
+                      : isArch
+                      ? 'border-2 border-double'
+                      : isMinimal
+                      ? 'border-b pb-3'
+                      : 'border'
+                  } ${isBentoHero ? 'col-span-2' : ''} overflow-hidden flex ${
                     isHorizontal ? 'flex-row items-stretch' : 'flex-col justify-between'
                   } transition-all duration-200 hover:-translate-y-0.5`}
                 >
@@ -1622,7 +1655,15 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
                     <div
                       style={{ backgroundColor: themeSpec.softBg, borderColor: themeSpec.borderColor }}
                       className={`relative w-full ${
-                        isHorizontal ? 'h-full min-h-[140px]' : themeSpec.imageFrameClass
+                        isHorizontal
+                          ? 'h-full min-h-[140px]'
+                          : isMasonryGrid
+                          ? idx % 3 === 0
+                            ? 'aspect-[3/4]'
+                            : idx % 3 === 1
+                            ? 'aspect-square'
+                            : 'aspect-[4/5]'
+                          : themeSpec.imageFrameClass
                       } overflow-hidden ${
                         isArch
                           ? 'rounded-t-[999px] rounded-b-xl mx-auto mt-2 w-[calc(100%-16px)] border'
@@ -1639,6 +1680,26 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
                           className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded-md text-[10px] font-black shadow-xs"
                         >
                           {offerMeta.badgeText}
+                        </span>
+                      )}
+                      {(isDarkAtelier || isMuseum) && !offerMeta.badgeText && (
+                        <span
+                          style={
+                            isDarkAtelier
+                              ? { backgroundColor: themeSpec.accentBg, color: themeSpec.accentInk }
+                              : { backgroundColor: themeSpec.pageBg, color: themeSpec.inkColor, border: `1px solid ${themeSpec.borderColor}` }
+                          }
+                          className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded text-[10px] font-mono font-black tracking-widest"
+                        >
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                      )}
+                      {isBentoHero && !offerMeta.badgeText && (
+                        <span
+                          style={{ backgroundColor: themeSpec.accentBg, color: themeSpec.accentInk }}
+                          className="absolute top-2 right-2 z-10 px-2.5 py-0.5 rounded-full text-[10px] font-black"
+                        >
+                          الأبرز في المتجر
                         </span>
                       )}
                       <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5">
@@ -1735,23 +1796,57 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
                         alt={it.name}
                         className="w-full h-full object-cover"
                       />
+                      {isLookbook && !isHorizontal && (
+                        <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-3 pt-8 text-white pointer-events-none">
+                          <div className="flex items-end justify-between gap-2">
+                            <h3 className="text-xs sm:text-sm font-black line-clamp-1 leading-tight">
+                              {pickItemField(it, 'name')}
+                            </h3>
+                            <span
+                              style={{ backgroundColor: themeSpec.accentBg, color: themeSpec.accentInk }}
+                              className="px-2 py-0.5 rounded-md font-mono font-black text-[11px] shrink-0"
+                            >
+                              {fmtMoney(offerMeta.finalRetail)}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
+                  {isLookbook && !isHorizontal ? (
+                    <div
+                      className="px-2.5 py-2 flex items-center justify-between gap-2 border-t"
+                      style={{ borderColor: themeSpec.borderColor }}
+                    >
+                      <span style={{ color: themeSpec.mutedColor }} className="text-[10px] font-bold truncate">
+                        {it.wholesalePrice > 0 ? `جملة: ${fmtMoney(it.wholesalePrice)}` : it.unit}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => addToCart(it, 1)}
+                        style={accentBtnStyle}
+                        className={`px-3 py-1.5 text-[11px] font-black ${themeSpec.buttonRadiusClass} inline-flex items-center gap-1 cursor-pointer shrink-0 hover:opacity-90 transition`}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{t('add_to_cart')}</span>
+                      </button>
+                    </div>
+                  ) : (
                   <div className={`flex-1 flex flex-col justify-between min-w-0 ${isArch ? 'text-center' : ''}`}>
-                    <div onClick={() => setSelectedItem(it)} className="p-4 space-y-2 cursor-pointer">
-                      <h3 className={`text-sm ${themeSpec.titleWeightClass}`}>{pickItemField(it, 'name')}</h3>
+                    <div onClick={() => setSelectedItem(it)} className="p-3 sm:p-4 space-y-2 cursor-pointer">
+                      <h3 className={`text-xs sm:text-sm ${themeSpec.titleWeightClass}`}>{pickItemField(it, 'name')}</h3>
                       {it.description && (
                         <p style={{ color: themeSpec.mutedColor }} className="text-[11px] line-clamp-2">
                           {pickItemField(it, 'description')}
                         </p>
                       )}
-                      <div className="grid grid-cols-2 gap-2 font-mono tabular-nums text-xs pt-1">
+                      <div className="grid grid-cols-2 gap-1.5 sm:gap-2 font-mono tabular-nums text-[11px] sm:text-xs pt-1">
                         <div
                           style={{ backgroundColor: themeSpec.softBg, borderColor: themeSpec.borderColor }}
-                          className={`p-2 ${themeSpec.buttonRadiusClass} border`}
+                          className={`p-1.5 sm:p-2 ${themeSpec.buttonRadiusClass} border`}
                         >
-                          <span style={{ color: themeSpec.mutedColor }} className="block text-[10px] font-sans">
+                          <span style={{ color: themeSpec.mutedColor }} className="block text-[9px] sm:text-[10px] font-sans">
                             {t('retail_price')}
                           </span>
                           <div className="flex items-baseline gap-1 flex-wrap">
@@ -1770,9 +1865,9 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
                             backgroundColor: themeSpec.heroSubtleTint,
                             borderColor: themeSpec.heroBorder,
                           }}
-                          className={`p-2 ${themeSpec.buttonRadiusClass} border`}
+                          className={`p-1.5 sm:p-2 ${themeSpec.buttonRadiusClass} border`}
                         >
-                          <span style={{ color: themeSpec.accentText }} className="block text-[10px] font-sans font-bold">
+                          <span style={{ color: themeSpec.accentText }} className="block text-[9px] sm:text-[10px] font-sans font-bold">
                             {t('wholesale_price')} (×{it.minWholesaleQty})
                           </span>
                           <span style={{ color: themeSpec.accentText }} className="font-black">
@@ -1783,7 +1878,7 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
                         </div>
                       </div>
                       {(offerMeta.bogoLabel || offerMeta.couponRequiredCode) && (
-                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        <div className={`flex flex-wrap items-center gap-1 pt-0.5 ${isArch ? 'justify-center' : ''}`}>
                           {offerMeta.bogoLabel && (
                             <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-black">
                               🎁 {offerMeta.bogoLabel}
@@ -1798,24 +1893,35 @@ export const SupplierPublicStoreView: React.FC<SupplierPublicStoreViewProps> = (
                         </div>
                       )}
                     </div>
-                    <div className="px-4 pb-4">
+                    <div className="px-3 sm:px-4 pb-3 sm:pb-4">
                       <button
                         type="button"
                         onClick={() => addToCart(it, 1)}
-                        style={accentBtnStyle}
-                        className={`w-full py-2.5 ${themeSpec.buttonRadiusClass} ${
+                        style={
+                          isMinimal
+                            ? {
+                                backgroundColor: 'transparent',
+                                color: themeSpec.inkColor,
+                                border: `1px solid ${themeSpec.inkColor}`,
+                              }
+                            : accentBtnStyle
+                        }
+                        className={`w-full py-2 sm:py-2.5 ${themeSpec.buttonRadiusClass} ${
                           isPolaroid ? 'border-2 border-[#18181B]' : ''
-                        } text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-90 transition`}
+                        } text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-90 transition`}
                       >
                         <Plus className="w-4 h-4" />
                         <span>{t('add_to_cart')}</span>
                       </button>
                     </div>
                   </div>
+                  )}
                 </article>
               );
             })}
           </div>
+            );
+          })()}
           </div>
         )}
 

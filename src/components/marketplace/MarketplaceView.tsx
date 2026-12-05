@@ -934,6 +934,24 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   };
 
   const getGridColsClass = (desktopCols: 2 | 3 | 4 = 4, mobileCols: 1 | 2 = 2) => {
+    if (isCustomTheme) {
+      if (
+        resolvedThemeSpec.architecture === 'gallery-masonry' &&
+        resolvedThemeSpec.cardLayout !== 'horizontal_split'
+      ) {
+        return 'columns-2 lg:columns-3 gap-3 sm:gap-5 space-y-3 sm:space-y-5';
+      }
+      if (
+        resolvedThemeSpec.architecture === 'museum-strip' ||
+        resolvedThemeSpec.cardLayout === 'horizontal_split'
+      ) {
+        return 'grid grid-cols-1 md:grid-cols-2 gap-4';
+      }
+      const themeCols = resolvedThemeSpec.defaultLayoutCols;
+      if (themeCols === 1) return 'grid grid-cols-1 max-w-2xl mx-auto gap-4';
+      if (themeCols === 2) return 'grid grid-cols-2 gap-2.5 sm:gap-5';
+      if (themeCols === 3) return 'grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4 lg:gap-5';
+    }
     const mob = mobileCols === 1 ? 'grid-cols-1' : 'grid-cols-2';
     const desk =
       desktopCols === 2
@@ -951,7 +969,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     return 'bg-[#0C1427] text-[#FBBF24] border-[#EA580C]/40';
   };
 
-  const renderProductCard = (p: MarketplaceProductRecord) => {
+  const renderProductCard = (p: MarketplaceProductRecord, idx = 0) => {
     const hasStock = (p.currentStock || 0) > 0;
     const pricing = resolveProductOfferPricing(
       p,
@@ -970,8 +988,31 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     // Strict max 1 badge per card image corner (prioritize artisan's active limited-time/discount badge)
     const displayBadge = pricing.badgeText || adminBadge;
 
-    const isHorizontalCard = isCustomTheme && resolvedThemeSpec.cardLayout === 'horizontal_split';
-    const isArchCard = isCustomTheme && resolvedThemeSpec.cardLayout === 'arch_dome';
+    const isMasonryCard =
+      isCustomTheme &&
+      resolvedThemeSpec.architecture === 'gallery-masonry' &&
+      resolvedThemeSpec.cardLayout !== 'horizontal_split';
+    const isMuseumCard =
+      isCustomTheme &&
+      (resolvedThemeSpec.architecture === 'museum-strip' ||
+        resolvedThemeSpec.cardLayout === 'horizontal_split');
+    const isLookbookCard =
+      isCustomTheme &&
+      (resolvedThemeSpec.architecture === 'lookbook-magazine' ||
+        resolvedThemeSpec.cardLayout === 'editorial_tall');
+    const isDarkAtelier = isCustomTheme && resolvedThemeSpec.architecture === 'dark-atelier';
+    const isMinimalLuxury = isCustomTheme && resolvedThemeSpec.architecture === 'minimal-grid';
+    const isBentoHero =
+      isCustomTheme &&
+      (resolvedThemeSpec.architecture === 'bento-showcase' ||
+        resolvedThemeSpec.cardLayout === 'bento_featured') &&
+      idx === 0;
+    const isHorizontalCard = isMuseumCard || isBentoHero;
+    const isArchCard =
+      isCustomTheme &&
+      (resolvedThemeSpec.architecture === 'heritage-souq' ||
+        resolvedThemeSpec.cardLayout === 'arch_dome');
+    const isPolaroidCard = isCustomTheme && resolvedThemeSpec.cardLayout === 'polaroid_pop';
 
     return (
       <article
@@ -980,21 +1021,35 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         style={
           isCustomTheme
             ? {
-                backgroundColor: resolvedThemeSpec.surfaceBg,
-                borderColor: resolvedThemeSpec.borderColor,
+                backgroundColor: isMinimalLuxury ? 'transparent' : resolvedThemeSpec.surfaceBg,
+                borderColor: isMinimalLuxury
+                  ? 'transparent'
+                  : isDarkAtelier
+                  ? resolvedThemeSpec.accentBg + '55'
+                  : resolvedThemeSpec.borderColor,
                 color: resolvedThemeSpec.inkColor,
               }
             : undefined
         }
         className={`${
           isCustomTheme
-            ? `${resolvedThemeSpec.cardRadiusClass} ${resolvedThemeSpec.cardShadowClass}`
+            ? `${isMinimalLuxury ? 'rounded-none' : resolvedThemeSpec.cardRadiusClass} ${
+                isMinimalLuxury ? '' : resolvedThemeSpec.cardShadowClass
+              }`
             : 'rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]/60 dark:hover:border-[#FBBF24]/50 hover:shadow-lg'
-        } border overflow-hidden transition-all duration-200 flex ${
+        } ${isMasonryCard ? 'break-inside-avoid mb-3 sm:mb-5 ' : ''}${
+          isPolaroidCard
+            ? 'border-2 p-2 sm:p-2.5 shadow-[4px_4px_0px_rgba(24,24,27,0.85)]'
+            : isArchCard
+            ? 'border-2 border-double'
+            : isMinimalLuxury
+            ? 'border-b pb-3'
+            : 'border'
+        } ${isBentoHero ? 'col-span-2' : ''} overflow-hidden transition-all duration-200 flex ${
           isHorizontalCard ? 'flex-row items-stretch' : 'flex-col justify-between'
         } cursor-pointer group hover:-translate-y-0.5 min-w-0`}
       >
-        <div className={isHorizontalCard ? 'w-32 sm:w-44 shrink-0 min-w-0' : 'min-w-0'}>
+        <div className={isHorizontalCard ? 'w-32 sm:w-48 shrink-0 min-w-0' : 'min-w-0'}>
           <div
             style={
               isCustomTheme
@@ -1007,8 +1062,16 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             className={`relative w-full ${
               isHorizontalCard
                 ? 'h-full min-h-[140px] border-l'
-                : `${isCustomTheme ? resolvedThemeSpec.imageFrameClass : 'aspect-[4/3]'} border-b ${
-                    isArchCard ? 'rounded-t-[100px] m-2 w-[calc(100%-1rem)] border' : ''
+                : isMasonryCard
+                ? `${
+                    idx % 3 === 0 ? 'aspect-[3/4]' : idx % 3 === 1 ? 'aspect-square' : 'aspect-[4/5]'
+                  } border-b`
+                : `${isCustomTheme ? resolvedThemeSpec.imageFrameClass : 'aspect-[4/3]'} ${
+                    isArchCard
+                      ? 'rounded-t-[999px] rounded-b-xl mx-auto mt-2 w-[calc(100%-16px)] border'
+                      : isPolaroidCard
+                      ? 'rounded-xl border-2'
+                      : 'border-b'
                   }`
             } ${
               !isCustomTheme ? 'bg-[#E9E2D4] dark:bg-[#132040] border-[#D4CCBC]/70 dark:border-[#22355E]' : ''
@@ -1033,6 +1096,26 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 }`}
               >
                 {displayBadge}
+              </span>
+            )}
+            {(isDarkAtelier || isMuseumCard) && !displayBadge && (
+              <span
+                style={
+                  isDarkAtelier
+                    ? { backgroundColor: resolvedThemeSpec.accentBg, color: resolvedThemeSpec.accentInk }
+                    : { backgroundColor: resolvedThemeSpec.pageBg, color: resolvedThemeSpec.inkColor, border: `1px solid ${resolvedThemeSpec.borderColor}` }
+                }
+                className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded text-[10px] font-mono font-black tracking-widest pointer-events-none"
+              >
+                {String(idx + 1).padStart(2, '0')}
+              </span>
+            )}
+            {isBentoHero && !displayBadge && (
+              <span
+                style={{ backgroundColor: resolvedThemeSpec.accentBg, color: resolvedThemeSpec.accentInk }}
+                className="absolute top-2 right-2 z-10 px-2.5 py-0.5 rounded-full text-[10px] font-black pointer-events-none"
+              >
+                الأبرز في المتجر
               </span>
             )}
             <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5">
@@ -1111,13 +1194,31 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 (e.target as HTMLImageElement).src = '/alshams_falcon_emblem.png';
               }}
             />
+            {isLookbookCard && !isHorizontalCard && (
+              <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-3 pt-8 text-white pointer-events-none">
+                <p className="text-[10px] text-white/75 truncate">
+                  {localizeCraftTerm(p.craftName || String(p.category || ''), locale)}
+                </p>
+                <div className="flex items-end justify-between gap-2 mt-0.5">
+                  <h3 className="text-xs sm:text-sm font-black line-clamp-1 leading-tight">
+                    {pickMarketProductField(p, 'name')}
+                  </h3>
+                  <span
+                    style={{ backgroundColor: resolvedThemeSpec.accentBg, color: resolvedThemeSpec.accentInk }}
+                    className="px-2 py-0.5 rounded-md font-mono font-black text-[11px] shrink-0"
+                  >
+                    {pricing.finalPrice.toLocaleString('ar-EG')} {pricing.displaySymbol}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
-          {!isHorizontalCard && (
-            <div className="p-2.5 sm:p-4 space-y-1.5 sm:space-y-2">
+          {!isHorizontalCard && !isLookbookCard && (
+            <div className={`p-2.5 sm:p-4 space-y-1.5 sm:space-y-2 ${isArchCard ? 'text-center' : ''}`}>
               <div
                 style={isCustomTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
-                className={`flex items-center justify-between gap-1.5 text-[10px] sm:text-xs ${
+                className={`flex items-center ${isArchCard ? 'justify-center' : 'justify-between'} gap-1.5 text-[10px] sm:text-xs ${
                   !isCustomTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''
                 }`}
               >
@@ -1180,12 +1281,38 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           )}
         </div>
 
+        {isLookbookCard && !isHorizontalCard ? (
+          <div
+            className="px-2.5 py-2 flex items-center justify-between gap-2 border-t"
+            style={{ borderColor: resolvedThemeSpec.borderColor }}
+          >
+            <span style={{ color: resolvedThemeSpec.mutedColor }} className="text-[10px] sm:text-xs font-bold truncate">
+              {hasStock ? t('in_stock') : isRtl ? 'بالطلب' : 'Made to order'}
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleAddToCart(p, 1);
+              }}
+              style={{
+                backgroundColor: resolvedThemeSpec.accentBg,
+                color: resolvedThemeSpec.accentInk,
+              }}
+              className={`px-3 py-1.5 text-[11px] font-black ${resolvedThemeSpec.buttonRadiusClass} inline-flex items-center gap-1 cursor-pointer shrink-0 hover:opacity-90 active:scale-95 transition`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('add_to_cart')}</span>
+            </button>
+          </div>
+        ) : (
         <div
           className={
             isHorizontalCard
               ? 'flex-1 p-3 sm:p-4 flex flex-col justify-between gap-2 min-w-0'
-              : 'px-2.5 pb-2.5 sm:px-4 sm:pb-4 pt-1 space-y-2 sm:space-y-3'
+              : `px-2.5 pb-2.5 sm:px-4 sm:pb-4 pt-1 space-y-2 sm:space-y-3 ${isDarkAtelier ? 'border-t pt-2.5' : ''}`
           }
+          style={isDarkAtelier ? { borderColor: resolvedThemeSpec.borderColor } : undefined}
         >
           {isHorizontalCard && (
             <div className="space-y-1">
@@ -1218,8 +1345,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             </div>
           )}
 
-          <div className="space-y-2">
-            <div className="flex items-baseline gap-1.5 font-mono tabular-nums flex-wrap">
+          <div className={isDarkAtelier || isHorizontalCard ? 'flex items-center justify-between gap-2 flex-wrap' : 'space-y-2'}>
+            <div className={`flex items-baseline gap-1.5 font-mono tabular-nums flex-wrap ${isArchCard ? 'justify-center' : ''}`}>
               <span
                 style={isCustomTheme ? { color: resolvedThemeSpec.priceColor } : undefined}
                 className={`text-sm sm:text-lg font-black ${
@@ -1255,24 +1382,31 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 handleAddToCart(p, 1);
               }}
               style={
-                isCustomTheme
+                isMinimalLuxury
+                  ? {
+                      backgroundColor: 'transparent',
+                      color: resolvedThemeSpec.inkColor,
+                      border: `1px solid ${resolvedThemeSpec.inkColor}`,
+                    }
+                  : isCustomTheme
                   ? {
                       backgroundColor: resolvedThemeSpec.accentBg,
                       color: resolvedThemeSpec.accentInk,
                     }
                   : undefined
               }
-              className={`w-full py-2 px-2.5 sm:py-2.5 sm:px-4 ${
+              className={`${isDarkAtelier || isHorizontalCard ? 'px-3 py-1.5 shrink-0' : 'w-full py-2 px-2.5 sm:py-2.5 sm:px-4'} ${
                 isCustomTheme
                   ? `${resolvedThemeSpec.buttonRadiusClass} hover:opacity-90`
                   : 'rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white'
-              } font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition active:scale-95 cursor-pointer`}
+              } ${isPolaroidCard ? 'border-2 border-[#18181B]' : ''} font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition active:scale-95 cursor-pointer`}
             >
               <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span className="truncate">{t('add_to_cart')}</span>
             </button>
           </div>
         </div>
+        )}
       </article>
     );
   };
@@ -1875,7 +2009,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                       </div>
                     </div>
                     <div className={getGridColsClass(mat.desktopCols, mat.mobileCols)}>
-                      {sliced.map((p) => renderProductCard(p))}
+                      {sliced.map((p, idx) => renderProductCard(p, idx))}
                     </div>
                   </div>
                 );
@@ -2365,7 +2499,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   </div>
                 ) : (
                   <div className={getGridColsClass(builderConfig.defaultDesktopCols, builderConfig.defaultMobileCols)}>
-                    {filteredProducts.map((p) => renderProductCard(p))}
+                    {filteredProducts.map((p, idx) => renderProductCard(p, idx))}
                   </div>
                 )}
               </main>

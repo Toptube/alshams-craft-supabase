@@ -7147,8 +7147,7 @@ app.post('/api/marketplace/publish', requireAuth, async (req: AuthenticatedReque
           .from('products')
           .update({
             product_name: supaRow.product_name,
-            retail_price: supaRow.retail_price,
-            store_price: supaRow.store_price,
+            retail_price: supaRow.store_price ?? supaRow.retail_price,
             wholesale_price: supaRow.wholesale_price,
             image_url: supaRow.image_url,
             updated_at: nowIso,
@@ -10479,6 +10478,7 @@ app.post('/api/admin/storage/migrate-existing', requireAuth, async (req: Authent
 
 // Public API for dedicated shareable Product Landing Page
 app.get('/api/public/product/:id', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
     const found = await findPublicProductById(req.params.id);
     if (!found) {

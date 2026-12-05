@@ -138,7 +138,9 @@ export const PublicProductLandingView: React.FC<PublicProductLandingViewProps> =
     setLoading(true);
     setError(null);
 
-    fetch(`/api/public/product/${encodeURIComponent(productId)}`)
+    fetch(`/api/public/product/${encodeURIComponent(productId)}?_t=${Date.now()}`, {
+      cache: 'no-store',
+    })
       .then(async (res) => {
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json?.success || !json?.product) {

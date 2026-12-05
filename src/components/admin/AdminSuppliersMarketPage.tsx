@@ -37,6 +37,7 @@ import {
 } from '../../types/marketplaceBuilder';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
+import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 import {
   WORLD_STOREFRONT_THEME_LIST,
   normalizeStorefrontThemeId,
@@ -181,22 +182,6 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
     () => resolveStorefrontTheme(builder.themePreset, builder.customThemeOverrides),
     [builder.themePreset, builder.customThemeOverrides]
   );
-
-  const quickThemeIds = useMemo<MarketThemePresetId[]>(() => {
-    const base: MarketThemePresetId[] = [
-      'shams_sand',
-      'arch_boutique',
-      'bento_studio',
-      'cinema_lookbook',
-      'pop_atelier',
-      'emerald_linen',
-    ];
-    const current = normalizeStorefrontThemeId(builder.themePreset);
-    if (current && !base.includes(current)) {
-      return [current, ...base.slice(0, 5)];
-    }
-    return base;
-  }, [builder.themePreset]);
 
   const toggleFeaturedSupplier = (supplierId: string) => {
     setBuilder((prev) => {
@@ -602,66 +587,31 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {quickThemeIds.map((presetId) => {
-                  const t = resolveStorefrontTheme(presetId);
-                  const isSelected = normalizeStorefrontThemeId(builder.themePreset) === t.id;
-                  return (
-                    <button
-                      key={presetId}
-                      type="button"
-                      onClick={() => {
-                        const nextBuilder: SuppliersMarketBuilderConfig = {
-                          ...builder,
-                          themePreset: t.id as MarketThemePresetId,
-                        };
-                        void applyAndSaveBuilder(nextBuilder);
-                      }}
-                      className={`p-2.5 rounded-xl border text-right transition cursor-pointer flex flex-col gap-2 ${
-                        isSelected
-                          ? 'border-[#EA580C] ring-2 ring-[#EA580C]/25 bg-[#EFE9DC] dark:bg-[#132040]'
-                          : 'border-[#D4CCBC] dark:border-[#22355E] bg-[#EFE9DC]/60 dark:bg-[#132040]/50 hover:border-[#EA580C]/60'
-                      }`}
-                    >
-                      <div
-                        className="w-full h-14 rounded-lg border p-1.5 flex flex-col justify-between overflow-hidden"
-                        style={{ backgroundColor: t.pageBg, borderColor: t.borderColor }}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="h-2 w-10 rounded-sm" style={{ backgroundColor: t.inkColor }} />
-                          <span className="h-2.5 w-6 rounded-sm" style={{ backgroundColor: t.accentBg }} />
-                        </div>
-                        <div className="grid grid-cols-3 gap-1">
-                          <div
-                            className={`h-6 border ${t.cardLayout === 'arch_dome' ? 'rounded-t-full rounded-b-sm' : 'rounded'}`}
-                            style={{ backgroundColor: t.surfaceBg, borderColor: t.borderColor }}
-                          />
-                          <div
-                            className={`h-6 border ${t.cardLayout === 'arch_dome' ? 'rounded-t-full rounded-b-sm' : 'rounded'}`}
-                            style={{ backgroundColor: t.surfaceBg, borderColor: t.borderColor }}
-                          />
-                          <div
-                            className={`h-6 border ${t.cardLayout === 'arch_dome' ? 'rounded-t-full rounded-b-sm' : 'rounded'}`}
-                            style={{ backgroundColor: t.heroBg, borderColor: t.heroBorder }}
-                          />
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between gap-1">
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-black truncate">{t.nameAr}</p>
-                          <p className="text-[9px] text-[#475569] dark:text-[#94A3B8] truncate">
-                            {t.architectureTagAr || t.taglineAr}
-                          </p>
-                        </div>
-                        {isSelected && (
-                          <span className="w-5 h-5 rounded-full bg-[#EA580C] text-white flex items-center justify-center shrink-0">
-                            <Check className="w-3 h-3" />
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
+              <div className="p-3 rounded-2xl bg-[#EFE9DC]/70 dark:bg-[#060B18] border border-[#D4CCBC] dark:border-[#22355E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-28 aspect-[16/10] rounded-xl overflow-hidden border border-[#D4CCBC] dark:border-[#22355E] shrink-0">
+                    <ThemeArchitectureThumbnail theme={activeThemeMeta} storeName="سوق الموردين" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black text-[#EA580C] dark:text-amber-400 block">
+                      السمة المفعّلة حالياً · {activeThemeMeta.craftCategory}
+                    </span>
+                    <h3 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+                      {activeThemeMeta.nameAr}
+                    </h3>
+                    <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                      {activeThemeMeta.architectureTagAr} · تطبّق ألوانها وأعمدتها 100% على سوق الموردين فوراً ثم خصّص ما تشاء
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsThemeStoreOpen(true)}
+                  className="h-10 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-sm whitespace-nowrap"
+                >
+                  <Palette className="w-4 h-4" />
+                  <span>تبديل من الـ {WORLD_STOREFRONT_THEME_LIST.length} سمة</span>
+                </button>
               </div>
 
               {showProCustomizer && (
@@ -689,7 +639,7 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                   const nextBuilder: SuppliersMarketBuilderConfig = {
                     ...builder,
                     themePreset: id as MarketThemePresetId,
-                    ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
+                    customThemeOverrides: nextOverrides ?? {},
                   };
                   setBuilder(nextBuilder);
                   setIsThemeStoreOpen(false);

@@ -38,6 +38,8 @@ import {
   buildAuthUrl,
 } from './lib/appRoutes';
 import { getCurrentSupplierFromSupabase, updateSupplierStoreConfig } from './db/supplierService';
+import { getLocalWorkshopStoreLayout, saveWorkshopStoreLayout } from './db/marketplaceCloud';
+import { resolveStorefrontTheme } from './lib/storefrontThemes';
 import { getMainSectionForCraft } from './registry/craftsRegistry';
 import type { StructuredCalculatorExport } from './components/ai/FalconAIAgent';
 import type { ExecutiveTab } from './components/admin/AdminDashboard';
@@ -2624,6 +2626,7 @@ export const App: React.FC = () => {
   const parseAppRoute = (): {
     type:
       | 'app'
+      | 'landing'
       | 'market'
       | 'store'
       | 'product'
@@ -2642,12 +2645,22 @@ export const App: React.FC = () => {
     if (typeof window === 'undefined') return { type: 'app' };
     const pathname = window.location.pathname || '';
     const hash = window.location.hash || '';
+    const rawSearch = window.location.search || '';
 
-    // 000. Dedicated About Us / Our Story Page (/about, /about-us, /our-story, /story, /من-نحن)
+    // 0000. Explicit Public Landing Page Route (/landing, /welcome, /صفحة-الهبوط, ?landing=1, #/landing)
     let decodedPath = pathname;
     try {
       decodedPath = decodeURIComponent(pathname);
     } catch {}
+    if (
+      /^\/(?:landing|home-landing|welcome|صفحة-الهبوط)(?:\/|$)/i.test(decodedPath) ||
+      /^#\/?(?:landing|home-landing|welcome)(?:\/|$)/i.test(hash) ||
+      /[?&]landing=1(?:&|$)/i.test(rawSearch)
+    ) {
+      return { type: 'landing' };
+    }
+
+    // 000. Dedicated About Us / Our Story Page (/about, /about-us, /our-story, /story, /من-نحن)
     if (
       /^\/(?:about|about-us|our-story|story|من-نحن)(?:\/|$)/i.test(decodedPath) ||
       /^#\/?(?:about|about-us|our-story|story)(?:\/|$)/i.test(hash)
@@ -2884,6 +2897,9 @@ export const App: React.FC = () => {
   ) => {
     if (!profile) return;
     const isSup = (profile as any)?.accountRole === 'supplier';
+    const spec = resolveStorefrontTheme(nextThemeId);
+    const cleanOverrides = options?.overrides ?? {};
+    const themeCols = (spec.defaultLayoutCols || 2) as 1 | 2 | 3;
     try {
       let cloudSynced = false;
       let syncError = '';
@@ -2896,13 +2912,15 @@ export const App: React.FC = () => {
         const nextStoreConfig = {
           ...(supObj?.storeConfig || (profile as any)?.storeConfig || {}),
           themePreset: nextThemeId,
-          ...(options?.overrides !== undefined ? { customThemeOverrides: options.overrides } : {}),
+          customThemeOverrides: cleanOverrides,
+          layoutCols: themeCols,
         };
         const res = await updateSupplierStoreConfig(nextStoreConfig);
         cloudSynced = Boolean(res.success && res.supplier);
         syncError = res.error || '';
         if (res.success && res.supplier) {
           localStorage.setItem('alshams_supplier_profile', JSON.stringify(res.supplier));
+          window.dispatchEvent(new CustomEvent('alshams_supplier_profile_updated', { detail: res.supplier }));
         }
       } else {
         const wid = profile.tenantId || profile.workshopId || profile.id || '';
@@ -2910,9 +2928,13 @@ export const App: React.FC = () => {
         const nextCfg = {
           ...currentCfg,
           themePreset: nextThemeId,
-          ...(options?.overrides !== undefined ? { customThemeOverrides: options.overrides } : {}),
+          customThemeOverrides: cleanOverrides,
         };
         saveStoredArtisanStoreConfig(wid, nextCfg);
+        try {
+          const curLayout = getLocalWorkshopStoreLayout(wid);
+          await saveWorkshopStoreLayout(wid, themeCols, curLayout.productOrder || [], profile.email);
+        } catch {}
         const res = await saveArtisanStoreConfigCloud(wid, nextCfg, profile.email);
         cloudSynced = Boolean(res.cloudSynced);
         syncError = res.error || '';
@@ -3097,6 +3119,77 @@ export const App: React.FC = () => {
           }}
           onOpenAbout={() => openFunnelPathCleanly('/about')}
           onOpenFunnelPath={openFunnelPathCleanly}
+        />
+      </Suspense>
+    );
+  }
+
+  // Render Live Public Landing Page explicitly via /landing (accessible even while signed in!)
+  if (activeRoute.type === 'landing') {
+    return (
+      <Suspense fallback={<AppScreenFallback />}>
+        <LandingPage
+          onOpenLogin={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthRegisterRole('artisan');
+            setAuthGatewayMode('login');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/login');
+            setActiveRoute({ type: 'app' });
+          }}
+          onOpenRegister={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthRegisterRole('artisan');
+            setAuthGatewayMode('signup');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/signup');
+            setActiveRoute({ type: 'app' });
+          }}
+          onOpenRegisterSupplier={() => {
+            if (profile) {
+              navigateCleanPath('/');
+              setActiveRoute({ type: 'app' });
+              setActiveView('home');
+              return;
+            }
+            setAuthRegisterRole('supplier');
+            setAuthGatewayMode('signup');
+            setPortalAuthSlug(undefined);
+            setShowAuthGateway(true);
+            navigateCleanPath('/signup/supplier');
+            setActiveRoute({ type: 'app' });
+          }}
+          onOpenMarketplace={() => {
+            navigateCleanPath('/market');
+            setActiveRoute({ type: 'market' });
+          }}
+          onOpenSuppliersMarket={() => {
+            navigateCleanPath('/suppliers-market');
+            setActiveRoute({ type: 'suppliers_market' });
+          }}
+          onOpenAbout={() => openFunnelPathCleanly('/about')}
+          onOpenStore={(slug) => {
+            navigateCleanPath(`/store/${encodeURIComponent(slug)}`);
+            setActiveRoute({ type: 'store', slug });
+          }}
+          onOpenSupplierStore={(slug) => {
+            navigateCleanPath(`/supplier/${encodeURIComponent(slug)}`);
+            setActiveRoute({ type: 'supplier_store', slug });
+          }}
+          isDarkMode={isDarkMode}
+          onToggleTheme={handleToggleTheme}
         />
       </Suspense>
     );

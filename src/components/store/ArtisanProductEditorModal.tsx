@@ -272,15 +272,21 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
     try {
       const prevBasePrice = Number(product.storePrice ?? product.retailPrice ?? 0);
       const nextBasePrice = Number(storePrice) || 0;
+      const origVariantPrices = Array.isArray(product.sizeVariants)
+        ? product.sizeVariants.map((v) => Number(v.price) || 0)
+        : [];
       const normalizedVariants = sizeVariants
         .filter((v) => v.label.trim())
         .map((v, idx, arr) => {
           const rawVPrice = Number(v.price) || nextBasePrice;
-          // If only 1 variant exists and its price matched the old base price, follow the new storePrice automatically
-          const syncedVPrice =
-            arr.length === 1 && prevBasePrice > 0 && rawVPrice === prevBasePrice && nextBasePrice > 0
-              ? nextBasePrice
-              : rawVPrice;
+          const origVPrice = origVariantPrices[idx];
+          const priceChangedByUser = nextBasePrice > 0 && nextBasePrice !== prevBasePrice;
+          const variantUneditedInSession = origVPrice !== undefined && rawVPrice === origVPrice;
+          const shouldFollowNewBase =
+            priceChangedByUser &&
+            ((arr.length === 1 && variantUneditedInSession) ||
+              (prevBasePrice > 0 && rawVPrice === prevBasePrice));
+          const syncedVPrice = shouldFollowNewBase ? nextBasePrice : rawVPrice;
           return {
             ...v,
             label: v.label.trim(),
@@ -327,6 +333,12 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
             : product.availableSizes || [],
         productDiscount: discount,
         translations: productTranslations,
+        output: product.output
+          ? {
+              ...product.output,
+              finalSellingPrice: nextBasePrice || product.output.finalSellingPrice,
+            }
+          : product.output,
         updatedAt: Date.now(),
       };
       await onSave(updated, {

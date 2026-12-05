@@ -322,34 +322,46 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
   const buildCurrentConfig = (
     themeOverride?: StorefrontThemeId,
     overridesParam?: StoreThemeOverrides
-  ): SupplierStoreConfig => ({
-    ...initialCfg,
-    tagline: tagline.trim(),
-    description: description.trim(),
-    themePreset: themeOverride || themePreset,
-    customThemeOverrides: overridesParam !== undefined ? overridesParam : customThemeOverrides,
-    sectionOrder,
-    hiddenSections,
-    layoutCols,
-    coverImageUrl,
-    whatsappNumber: whatsappNumber.trim(),
-    telegramBotToken: telegramBotToken.trim(),
-    telegramChatId: telegramChatId.trim(),
-    instagramUrl: instagramUrl.trim(),
-    facebookUrl: facebookUrl.trim(),
-    shippingNote: shippingNote.trim(),
-    freeShippingAbove: Number(freeShippingAbove || 0),
-    showWholesalePricesPublicly,
-    coupons: toLegacyCoupons(richCoupons),
-    richCoupons,
-    promoBanner,
-    productOrderIds,
-    enabledLanguages,
-    defaultLanguage,
-    logoArUrl,
-    logoEnUrl,
-    translations: translations as any,
-  });
+  ): SupplierStoreConfig => {
+    const resolvedOverrideSpec = themeOverride ? resolveStorefrontTheme(themeOverride) : null;
+    const effectiveOverrides =
+      overridesParam !== undefined
+        ? overridesParam
+        : themeOverride
+        ? {}
+        : customThemeOverrides;
+    const effectiveCols = resolvedOverrideSpec
+      ? ((resolvedOverrideSpec.defaultLayoutCols || 2) as 1 | 2 | 3)
+      : layoutCols;
+    return {
+      ...initialCfg,
+      tagline: tagline.trim(),
+      description: description.trim(),
+      themePreset: themeOverride || themePreset,
+      customThemeOverrides: effectiveOverrides,
+      sectionOrder,
+      hiddenSections,
+      layoutCols: effectiveCols,
+      coverImageUrl,
+      whatsappNumber: whatsappNumber.trim(),
+      telegramBotToken: telegramBotToken.trim(),
+      telegramChatId: telegramChatId.trim(),
+      instagramUrl: instagramUrl.trim(),
+      facebookUrl: facebookUrl.trim(),
+      shippingNote: shippingNote.trim(),
+      freeShippingAbove: Number(freeShippingAbove || 0),
+      showWholesalePricesPublicly,
+      coupons: toLegacyCoupons(richCoupons),
+      richCoupons,
+      promoBanner,
+      productOrderIds,
+      enabledLanguages,
+      defaultLanguage,
+      logoArUrl,
+      logoEnUrl,
+      translations: translations as any,
+    };
+  };
 
   const handleSave = async (
     themeOverride?: StorefrontThemeId,
@@ -374,8 +386,10 @@ export const SupplierStorefrontModal: React.FC<SupplierStorefrontModalProps> = (
 
     if (themeOverride) {
       setThemePreset(themeOverride);
-    }
-    if (overridesParam !== undefined) {
+      setCustomThemeOverrides(overridesParam ?? {});
+      const themeSpec = resolveStorefrontTheme(themeOverride);
+      setLayoutCols((themeSpec.defaultLayoutCols || 2) as 1 | 2 | 3);
+    } else if (overridesParam !== undefined) {
       setCustomThemeOverrides(overridesParam);
     }
 

@@ -502,8 +502,13 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
 
             const finalProducts = Array.from(mergedMap.values());
             const localLayout = getLocalWorkshopStoreLayout(targetWorkshopId);
+            const fetchedThemeSpec = resolveStorefrontTheme(
+              previewThemeOverride || data.workshop.storeConfig?.themePreset,
+              data.workshop.storeConfig?.customThemeOverrides
+            );
             const resolvedCols = (
               initialLayoutCols ||
+              fetchedThemeSpec.defaultLayoutCols ||
               data.workshop.storeLayoutCols ||
               localLayout.layoutCols ||
               2
@@ -853,6 +858,18 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       ),
     [previewThemeOverride, effectiveConfig.themePreset, effectiveConfig.customThemeOverrides]
   );
+
+  // Always adopt the active theme's architectural column count whenever the theme switches
+  const lastSyncedThemeIdRef = useRef<string>('');
+  useEffect(() => {
+    if (!themeSpec?.id) return;
+    if (lastSyncedThemeIdRef.current && lastSyncedThemeIdRef.current !== themeSpec.id) {
+      const targetCols = (themeSpec.defaultLayoutCols || 2) as 1 | 2 | 3;
+      setLayoutCols(targetCols === 1 ? 1 : targetCols === 3 ? 3 : 2);
+    }
+    lastSyncedThemeIdRef.current = themeSpec.id;
+  }, [themeSpec.id, themeSpec.defaultLayoutCols]);
+
   const isCenteredHero =
     themeSpec.heroLayout === 'centered_maison' ||
     themeSpec.heroLayout === 'noir_spotlight' ||
@@ -2427,12 +2444,12 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
           />
         </div>
 
-        {/* Clean Products Grid — Dynamically Adapts Architecture to Selected Theme */}
+        {/* Clean Products Grid — Dynamically Adapts Architecture 1:1 to Selected Theme Thumbnail */}
         {!loading && filteredProducts.length > 0 && (
           <div
             className={
               themeSpec.architecture === 'gallery-masonry' && themeSpec.cardLayout !== 'horizontal_split'
-                ? 'columns-1 sm:columns-2 lg:columns-3 gap-4 sm:gap-5 space-y-4 sm:space-y-5'
+                ? 'columns-2 lg:columns-3 gap-3 sm:gap-5 space-y-3 sm:space-y-5'
                 : `grid ${
                     themeSpec.cardLayout === 'horizontal_split' || themeSpec.architecture === 'museum-strip'
                       ? 'grid-cols-1 md:grid-cols-2 gap-4'
@@ -2520,10 +2537,12 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                   className={`group ${isMinimalLuxury ? 'rounded-none' : themeSpec.cardRadiusClass} ${
                     isMinimalLuxury ? '' : themeSpec.cardShadowClass
                   } ${
-                    themeSpec.architecture === 'gallery-masonry' ? 'break-inside-avoid ' : ''
+                    themeSpec.architecture === 'gallery-masonry' ? 'break-inside-avoid mb-3 sm:mb-5 ' : ''
                   }${
                     isPolaroidCard
                       ? 'border-2 p-2 sm:p-2.5 shadow-[4px_4px_0px_rgba(24,24,27,0.85)]'
+                      : isArchCard
+                      ? 'border-2 border-double'
                       : isMinimalLuxury
                       ? 'border-b pb-3'
                       : 'border'
@@ -2623,6 +2642,12 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                       className={`relative w-full ${
                         isHorizontalCard
                           ? 'h-full min-h-[135px]'
+                          : themeSpec.architecture === 'gallery-masonry'
+                          ? idx % 3 === 0
+                            ? 'aspect-[3/4]'
+                            : idx % 3 === 1
+                            ? 'aspect-square'
+                            : 'aspect-[4/5]'
                           : isCompact3Col
                           ? 'aspect-square sm:' + themeSpec.imageFrameClass
                           : themeSpec.imageFrameClass
@@ -2750,11 +2775,15 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                         }}
                       />
 
-                      {/* Dark Atelier Editorial Numbering Stamp */}
-                      {isDarkAtelier && !pricing.badgeText && (
+                      {/* Dark Atelier & Museum Strip Editorial Numbering Stamp */}
+                      {(isDarkAtelier || isMuseumStrip) && !pricing.badgeText && (
                         <span
-                          style={{ backgroundColor: themeSpec.accentBg, color: themeSpec.accentInk }}
-                          className="absolute top-2 right-2 z-10 px-2 py-0.5 text-[10px] font-mono font-black tracking-widest"
+                          style={
+                            isDarkAtelier
+                              ? { backgroundColor: themeSpec.accentBg, color: themeSpec.accentInk }
+                              : { backgroundColor: themeSpec.pageBg, color: themeSpec.inkColor, border: `1px solid ${themeSpec.borderColor}` }
+                          }
+                          className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded text-[10px] font-mono font-black tracking-widest"
                         >
                           {String(idx + 1).padStart(2, '0')}
                         </span>

@@ -8,8 +8,10 @@ import {
   LandingCmsConfig,
   DEFAULT_LANDING_MEDIA,
   getStoredLandingCmsConfig,
+  saveStoredLandingCmsConfig,
   normalizeLandingMediaUrl,
 } from '../../types/landingCms';
+import { syncPlatformSettingsFromCloud } from '../../services/marketplaceCartService';
 import { useFeatureFlags } from '../../types/featureFlags';
 import { supabase } from '../../lib/supabase';
 import { AlShamsWelcomeGate } from './AlShamsWelcomeGate';
@@ -201,9 +203,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   useEffect(() => {
     if (previewCmsOverride) return;
+    let active = true;
     const onCmsUpdated = () => setLiveCms(getStoredLandingCmsConfig());
     window.addEventListener('alshams_landing_cms_updated', onCmsUpdated);
-    return () => window.removeEventListener('alshams_landing_cms_updated', onCmsUpdated);
+
+    // Always pull the latest cloud landing CMS + active theme on mount (never rely solely on stale localStorage)
+    syncPlatformSettingsFromCloud()
+      .then(() => {
+        if (active) setLiveCms(getStoredLandingCmsConfig());
+      })
+      .catch(() => {});
+
+    fetch(`/api/platform-settings?_t=${Date.now()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active) return;
+        const cloudCms = json?.settings?.landingCms || json?.landingCms;
+        if (cloudCms && typeof cloudCms === 'object') {
+          saveStoredLandingCmsConfig(cloudCms);
+          setLiveCms(getStoredLandingCmsConfig());
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      window.removeEventListener('alshams_landing_cms_updated', onCmsUpdated);
+    };
   }, [previewCmsOverride]);
 
   useEffect(() => {

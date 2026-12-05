@@ -3027,7 +3027,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
             const nextCfg: ArtisanStoreConfig = {
               ...storeConfig,
               themePreset: chosenId,
-              customThemeOverrides: overrides ?? storeConfig.customThemeOverrides,
+              customThemeOverrides: overrides ?? {},
             };
             setStoreConfig(nextCfg);
             saveStoredArtisanStoreConfig(tenantId, nextCfg);
@@ -3037,7 +3037,8 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
               await saveWorkshopStoreLayout(
                 tenantId,
                 spec.defaultLayoutCols || 2,
-                curLayout.productOrder || []
+                curLayout.productOrder || [],
+                profile.email
               );
             } catch {}
             await handleSaveStoreConfigCloud(nextCfg);

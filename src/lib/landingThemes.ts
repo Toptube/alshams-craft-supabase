@@ -1400,36 +1400,20 @@ export function resolveWorldLandingTheme(
     };
   }
 
-  // لو السمة نهارية والزائر فعّل الوضع الليلي يدوياً، نمنحه نسخة ليلية متناسقة عالية التباين
-  if (forceDarkMode && !base.isDarkTheme) {
-    return {
-      ...base,
-      isDarkTheme: true,
-      pageBg: '#070B14',
-      surfaceBg: '#0E1628',
-      softSurfaceBg: '#16223C',
-      borderColor: '#24355B',
-      inkColor: '#F8FAFC',
-      mutedColor: '#E2E8F0',
-      accentText: '#FBBF24',
-      cardShadow: 'shadow-lg shadow-black/25',
-    };
-  }
-
-  // ضمان تباين قراءة قوي وواضح للنصوص الفرعية في الوضع النهاري (كحلي غامق للعناوين وأسود/فحمي واضح للنصوص بدل الرصاصي الباهت)
+  // نحتفظ بالهوية اللونية الأصيلة لكل سمة (سواء نهارية أو ليلية) حتى تظهر مطابقة تماماً لصورتها المصغرة
+  // ولا يتم طمس السمات الفاتحة إلى خلفية كحلية موحدة عند تفعيل الوضع الليلي العام للتطبيق.
   if (!base.isDarkTheme && !(customColors && customColors.mutedColor)) {
     return {
       ...base,
-      inkColor: customColors?.inkColor || '#0B152B',
-      mutedColor: '#111827',
+      inkColor: customColors?.inkColor || base.inkColor || '#0B152B',
+      mutedColor: base.mutedColor || '#334155',
     };
   }
 
-  // في السمات الليلية الأصلية نرفع وضوح النص الفرعي أيضاً
   if (base.isDarkTheme && !(customColors && customColors.mutedColor)) {
     return {
       ...base,
-      mutedColor: '#E2E8F0',
+      mutedColor: base.mutedColor || '#CBD5E1',
     };
   }
 

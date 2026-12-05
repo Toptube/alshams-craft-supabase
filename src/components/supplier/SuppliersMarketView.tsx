@@ -1465,19 +1465,139 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
             لا توجد خامات مطابقة لخيارات التصفية الحالية.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {flatMaterials.map(({ item, supplier }) => (
+          (() => {
+            const mCols = resolvedThemeSpec.defaultLayoutCols || 3;
+            const isMasonryGrid =
+              isCustomSuppliersTheme &&
+              resolvedThemeSpec.architecture === 'gallery-masonry' &&
+              resolvedThemeSpec.cardLayout !== 'horizontal_split';
+            const isMuseumGrid =
+              isCustomSuppliersTheme &&
+              (resolvedThemeSpec.architecture === 'museum-strip' ||
+                resolvedThemeSpec.cardLayout === 'horizontal_split');
+            const containerClass = isMasonryGrid
+              ? 'columns-2 lg:columns-3 gap-3 sm:gap-5 space-y-3 sm:space-y-5'
+              : `grid ${
+                  isMuseumGrid
+                    ? 'grid-cols-1 md:grid-cols-2 gap-4'
+                    : isCustomSuppliersTheme
+                    ? mCols === 1
+                      ? 'grid-cols-1 max-w-2xl mx-auto gap-4'
+                      : mCols === 2
+                      ? 'grid-cols-2 gap-2.5 sm:gap-5'
+                      : 'grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4'
+                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'
+                }`;
+            return (
+          <div className={containerClass}>
+            {flatMaterials.map(({ item, supplier }, idx) => {
+              const isMuseum =
+                isCustomSuppliersTheme &&
+                (resolvedThemeSpec.architecture === 'museum-strip' ||
+                  resolvedThemeSpec.cardLayout === 'horizontal_split');
+              const isLookbook =
+                isCustomSuppliersTheme &&
+                (resolvedThemeSpec.architecture === 'lookbook-magazine' ||
+                  resolvedThemeSpec.cardLayout === 'editorial_tall');
+              const isDarkAtelier = isCustomSuppliersTheme && resolvedThemeSpec.architecture === 'dark-atelier';
+              const isMinimal = isCustomSuppliersTheme && resolvedThemeSpec.architecture === 'minimal-grid';
+              const isBentoHero =
+                isCustomSuppliersTheme &&
+                (resolvedThemeSpec.architecture === 'bento-showcase' ||
+                  resolvedThemeSpec.cardLayout === 'bento_featured') &&
+                idx === 0 &&
+                mCols >= 2;
+              const isHorizontal = isMuseum || isBentoHero;
+              const isArch =
+                isCustomSuppliersTheme &&
+                (resolvedThemeSpec.architecture === 'heritage-souq' ||
+                  resolvedThemeSpec.cardLayout === 'arch_dome');
+              const isPolaroid =
+                isCustomSuppliersTheme && resolvedThemeSpec.cardLayout === 'polaroid_pop';
+
+              return (
               <article
                 key={item.id}
-                style={supSurfaceStyle}
+                style={
+                  isCustomSuppliersTheme
+                    ? {
+                        ...supSurfaceStyle,
+                        backgroundColor: isMinimal ? 'transparent' : resolvedThemeSpec.surfaceBg,
+                        borderColor: isMinimal
+                          ? 'transparent'
+                          : isDarkAtelier
+                          ? resolvedThemeSpec.accentBg + '55'
+                          : resolvedThemeSpec.borderColor,
+                      }
+                    : supSurfaceStyle
+                }
                 className={`${
                   isCustomSuppliersTheme
-                    ? `${resolvedThemeSpec.cardRadiusClass} ${resolvedThemeSpec.cardShadowClass}`
+                    ? `${isMinimal ? 'rounded-none' : resolvedThemeSpec.cardRadiusClass} ${
+                        isMinimal ? '' : resolvedThemeSpec.cardShadowClass
+                      }`
                     : 'rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E]'
-                } border overflow-hidden flex flex-col justify-between`}
+                } ${isMasonryGrid ? 'break-inside-avoid mb-3 sm:mb-5 ' : ''}${
+                  isPolaroid
+                    ? 'border-2 p-2 sm:p-2.5 shadow-[4px_4px_0px_rgba(24,24,27,0.85)]'
+                    : isArch
+                    ? 'border-2 border-double'
+                    : isMinimal
+                    ? 'border-b pb-3'
+                    : 'border'
+                } ${isBentoHero ? 'col-span-2' : ''} overflow-hidden flex ${
+                  isHorizontal ? 'flex-row items-stretch' : 'flex-col justify-between'
+                } transition-all duration-200 hover:-translate-y-0.5`}
               >
-                <div>
-                  <div className="relative">
+                <div className={isHorizontal ? 'w-32 sm:w-44 shrink-0' : 'w-full'}>
+                  <div
+                    style={
+                      isCustomSuppliersTheme
+                        ? { backgroundColor: resolvedThemeSpec.softBg, borderColor: resolvedThemeSpec.borderColor }
+                        : undefined
+                    }
+                    className={`relative w-full ${
+                      isHorizontal
+                        ? 'h-full min-h-[140px]'
+                        : isMasonryGrid
+                        ? idx % 3 === 0
+                          ? 'aspect-[3/4]'
+                          : idx % 3 === 1
+                          ? 'aspect-square'
+                          : 'aspect-[4/5]'
+                        : isCustomSuppliersTheme
+                        ? resolvedThemeSpec.imageFrameClass
+                        : 'aspect-[4/3]'
+                    } overflow-hidden ${
+                      isArch
+                        ? 'rounded-t-[999px] rounded-b-xl mx-auto mt-2 w-[calc(100%-16px)] border'
+                        : isPolaroid
+                        ? 'rounded-xl border-2'
+                        : isHorizontal
+                        ? 'border-l'
+                        : 'border-b'
+                    } ${!isCustomSuppliersTheme ? 'border-[#D4CCBC] dark:border-[#22355E]' : ''}`}
+                  >
+                    {(isDarkAtelier || isMuseum) && (
+                      <span
+                        style={
+                          isDarkAtelier
+                            ? { backgroundColor: resolvedThemeSpec.accentBg, color: resolvedThemeSpec.accentInk }
+                            : { backgroundColor: resolvedThemeSpec.pageBg, color: resolvedThemeSpec.inkColor, border: `1px solid ${resolvedThemeSpec.borderColor}` }
+                        }
+                        className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded text-[10px] font-mono font-black tracking-widest"
+                      >
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                    )}
+                    {isBentoHero && (
+                      <span
+                        style={{ backgroundColor: resolvedThemeSpec.accentBg, color: resolvedThemeSpec.accentInk }}
+                        className="absolute top-2 right-2 z-10 px-2.5 py-0.5 rounded-full text-[10px] font-black"
+                      >
+                        الأبرز في السوق
+                      </span>
+                    )}
                     <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5">
                       <button
                         type="button"
@@ -1519,14 +1639,49 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                     <img
                       src={item.images?.[0] || '/alshams_falcon_emblem.png'}
                       alt={item.name}
-                      style={isCustomSuppliersTheme ? { borderColor: resolvedThemeSpec.borderColor } : undefined}
-                      className={`w-full aspect-[4/3] object-cover border-b ${
-                        !isCustomSuppliersTheme ? 'border-[#D4CCBC] dark:border-[#22355E]' : ''
-                      }`}
+                      className="w-full h-full object-cover"
                     />
+                    {isLookbook && !isHorizontal && (
+                      <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-3 pt-8 text-white pointer-events-none">
+                        <p className="text-[10px] text-white/75 truncate">{supplier.brandName}</p>
+                        <div className="flex items-end justify-between gap-2 mt-0.5">
+                          <h3 className="text-xs sm:text-sm font-black line-clamp-1 leading-tight">{item.name}</h3>
+                          <span
+                            style={{ backgroundColor: resolvedThemeSpec.accentBg, color: resolvedThemeSpec.accentInk }}
+                            className="px-2 py-0.5 rounded-md font-mono font-black text-[11px] shrink-0"
+                          >
+                            {item.retailPrice.toLocaleString('ar-EG')} {supplier.currencySymbol}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
+                </div>
+
+                {isLookbook && !isHorizontal ? (
+                  <div
+                    className="px-2.5 py-2 flex items-center justify-between gap-2 border-t"
+                    style={{ borderColor: resolvedThemeSpec.borderColor }}
+                  >
+                    <span style={{ color: resolvedThemeSpec.mutedColor }} className="text-[10px] font-bold truncate">
+                      {item.wholesalePrice > 0
+                        ? `جملة: ${item.wholesalePrice.toLocaleString('ar-EG')} ${supplier.currencySymbol}`
+                        : `/ ${item.unit}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => addToB2BCart(item, supplier, 1)}
+                      style={supAccentStyle}
+                      className={`px-3 py-1.5 text-[11px] font-black ${resolvedThemeSpec.buttonRadiusClass} inline-flex items-center gap-1 cursor-pointer shrink-0 hover:opacity-90 transition`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>أضف</span>
+                    </button>
+                  </div>
+                ) : (
+                <div className={`flex-1 flex flex-col justify-between min-w-0 ${isArch ? 'text-center' : ''}`}>
+                  <div className="p-3 sm:p-4 space-y-2">
+                    <div className={`flex items-start gap-2 ${isArch ? 'justify-center' : 'justify-between'}`}>
                       <h3
                         style={
                           isCustomSuppliersTheme
@@ -1536,13 +1691,13 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                               }
                             : undefined
                         }
-                        className="text-sm font-black line-clamp-2"
+                        className="text-xs sm:text-sm font-black line-clamp-2"
                       >
                         {item.name}
                       </h3>
                       <span
                         style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
-                        className={`text-[11px] font-bold shrink-0 ${
+                        className={`text-[10px] sm:text-[11px] font-bold shrink-0 ${
                           !isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''
                         }`}
                       >
@@ -1551,7 +1706,7 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                     </div>
                     <p
                       style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.accentText } : undefined}
-                      className={`text-[11px] font-bold ${!isCustomSuppliersTheme ? 'text-[#C2410C] dark:text-[#FBBF24]' : ''}`}
+                      className={`text-[10px] sm:text-[11px] font-bold ${!isCustomSuppliersTheme ? 'text-[#C2410C] dark:text-[#FBBF24]' : ''}`}
                     >
                       المورد: {supplier.brandName} · {supplier.governorate || supplier.country}
                     </p>
@@ -1564,14 +1719,14 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                       </p>
                     )}
 
-                    <div className="grid grid-cols-2 gap-2 pt-1 font-mono tabular-nums text-xs">
+                    <div className="grid grid-cols-2 gap-1.5 sm:gap-2 pt-1 font-mono tabular-nums text-[11px] sm:text-xs">
                       <div
                         style={supSoftStyle}
-                        className={`p-2 rounded-xl ${!isCustomSuppliersTheme ? 'bg-[#EFE9DC] dark:bg-[#132040]' : 'border'}`}
+                        className={`p-1.5 sm:p-2 rounded-xl ${!isCustomSuppliersTheme ? 'bg-[#EFE9DC] dark:bg-[#132040]' : 'border'}`}
                       >
                         <span
                           style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
-                          className={`block text-[10px] font-sans ${!isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''}`}
+                          className={`block text-[9px] sm:text-[10px] font-sans ${!isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''}`}
                         >
                           سعر القطاعي
                         </span>
@@ -1582,8 +1737,8 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                           {item.retailPrice.toLocaleString('ar-EG')} {supplier.currencySymbol}
                         </span>
                       </div>
-                      <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
-                        <span className="block text-[10px] font-sans text-emerald-800 dark:text-emerald-300">
+                      <div className="p-1.5 sm:p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+                        <span className="block text-[9px] sm:text-[10px] font-sans text-emerald-800 dark:text-emerald-300">
                           جملة (من {item.minWholesaleQty} {item.unit})
                         </span>
                         <span className="font-black text-emerald-700 dark:text-emerald-300">
@@ -1594,18 +1749,25 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                       </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="px-4 pb-4 flex items-center gap-2">
+                <div className="px-3 sm:px-4 pb-3 sm:pb-4 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => addToB2BCart(item, supplier, 1)}
-                    style={supAccentStyle}
-                    className={`flex-1 py-2.5 px-3 ${
+                    style={
+                      isMinimal
+                        ? {
+                            backgroundColor: 'transparent',
+                            color: resolvedThemeSpec.inkColor,
+                            border: `1px solid ${resolvedThemeSpec.inkColor}`,
+                          }
+                        : supAccentStyle
+                    }
+                    className={`flex-1 py-2 sm:py-2.5 px-2.5 sm:px-3 ${
                       isCustomSuppliersTheme
                         ? `${resolvedThemeSpec.buttonRadiusClass} hover:opacity-90`
                         : 'rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] text-white'
-                    } text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer`}
+                    } ${isPolaroid ? 'border-2 border-[#18181B]' : ''} text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer`}
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>إضافة لطلب التوريد</span>
@@ -1614,18 +1776,23 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                     <button
                       type="button"
                       onClick={() => addToB2BCart(item, supplier, item.minWholesaleQty)}
-                      className={`py-2.5 px-3 ${
+                      className={`py-2 sm:py-2.5 px-2.5 sm:px-3 ${
                         isCustomSuppliersTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'
-                      } bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer`}
+                      } bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] sm:text-[11px] font-black cursor-pointer`}
                       title={`إضافة كمية الجملة (${item.minWholesaleQty})`}
                     >
                       جملة ×{item.minWholesaleQty}
                     </button>
                   )}
                 </div>
+                </div>
+                )}
               </article>
-            ))}
+              );
+            })}
           </div>
+            );
+          })()
         )}
       </main>
 

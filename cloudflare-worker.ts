@@ -1746,9 +1746,10 @@ async function handleNativeEdgeApi(
       ? (p.dimensions as any).__artisanExt.size_variants
       : [];
 
-    return jsonResponse({
-      success: true,
-      product: {
+    return jsonResponse(
+      {
+        success: true,
+        product: {
         id: p.id,
         productName: p.product_name || p.name || 'منتج حرفي مميز',
         craftName: p.craft_name || p.category || (isSupplierItem ? 'خامات ومستلزمات حرفية' : 'مشغولات يدوية'),
@@ -5029,8 +5030,7 @@ async function handleEdgePublishMarketplaceProduct(
       headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({
         product_name: supaRow.product_name,
-        retail_price: supaRow.retail_price,
-        store_price: supaRow.store_price,
+        retail_price: supaRow.store_price ?? supaRow.retail_price,
         wholesale_price: supaRow.wholesale_price,
         image_url: supaRow.image_url,
         updated_at: nowIso,

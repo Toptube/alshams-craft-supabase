@@ -39,7 +39,9 @@ import {
 interface AdminLandingThemeStudioPanelProps {
   design: LandingDesignConfig;
   onUpdateDesign: (updater: (prev: LandingDesignConfig) => LandingDesignConfig) => void;
+  onSelectAndPublish?: (updater: (prev: LandingDesignConfig) => LandingDesignConfig) => void;
   onOpenPreview: () => void;
+  onOpenLiveLanding?: () => void;
 }
 
 type StudioSectionTab = 'themes' | 'colors' | 'typography' | 'backdrop_video' | 'offer';
@@ -60,7 +62,9 @@ const DEFAULT_LANDING_OFFER: WelcomeOfferPopupConfig = {
 export const AdminLandingThemeStudioPanel: React.FC<AdminLandingThemeStudioPanelProps> = ({
   design,
   onUpdateDesign,
+  onSelectAndPublish,
   onOpenPreview,
+  onOpenLiveLanding,
 }) => {
   const [sectionTab, setSectionTab] = useState<StudioSectionTab>('themes');
   const [catFilter, setCatFilter] = useState<'all' | LandingThemeCategory>('all');
@@ -163,6 +167,16 @@ export const AdminLandingThemeStudioPanel: React.FC<AdminLandingThemeStudioPanel
             <Eye className="w-3.5 h-3.5" />
             <span>معاينة حية لصفحة الهبوط</span>
           </button>
+          {onOpenLiveLanding && (
+            <button
+              type="button"
+              onClick={onOpenLiveLanding}
+              className="px-4 py-2 rounded-xl bg-[#0C1427] hover:bg-[#1E293B] text-[#FBBF24] border border-[#FBBF24]/40 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>فتح صفحة الهبوط (/landing)</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -287,7 +301,7 @@ export const AdminLandingThemeStudioPanel: React.FC<AdminLandingThemeStudioPanel
                 theme={themeItem}
                 isSelected={design.activePreset === themeItem.id && !design.injectedTemplate?.enabled}
                 onSelect={() =>
-                  onUpdateDesign((d) => ({
+                  (onSelectAndPublish || onUpdateDesign)((d) => ({
                     ...d,
                     activePreset: themeItem.id,
                     paletteId: undefined,
@@ -324,7 +338,7 @@ export const AdminLandingThemeStudioPanel: React.FC<AdminLandingThemeStudioPanel
             <button
               type="button"
               onClick={() =>
-                onUpdateDesign((d) => ({
+                (onSelectAndPublish || onUpdateDesign)((d) => ({
                   ...d,
                   activePreset: 'custom_injected',
                   injectedTemplate: {
