@@ -970,20 +970,66 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     // Strict max 1 badge per card image corner (prioritize artisan's active limited-time/discount badge)
     const displayBadge = pricing.badgeText || adminBadge;
 
+    const isHorizontalCard = isCustomTheme && resolvedThemeSpec.cardLayout === 'horizontal_split';
+    const isArchCard = isCustomTheme && resolvedThemeSpec.cardLayout === 'arch_dome';
+
     return (
       <article
         key={p.id}
         onClick={() => handleOpenProductDetails(p)}
-        className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] overflow-hidden hover:border-[#EA580C]/60 dark:hover:border-[#FBBF24]/50 transition-all duration-200 flex flex-col justify-between cursor-pointer group hover:-translate-y-0.5 hover:shadow-lg min-w-0"
+        style={
+          isCustomTheme
+            ? {
+                backgroundColor: resolvedThemeSpec.surfaceBg,
+                borderColor: resolvedThemeSpec.borderColor,
+                color: resolvedThemeSpec.inkColor,
+              }
+            : undefined
+        }
+        className={`${
+          isCustomTheme
+            ? `${resolvedThemeSpec.cardRadiusClass} ${resolvedThemeSpec.cardShadowClass}`
+            : 'rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]/60 dark:hover:border-[#FBBF24]/50 hover:shadow-lg'
+        } border overflow-hidden transition-all duration-200 flex ${
+          isHorizontalCard ? 'flex-row items-stretch' : 'flex-col justify-between'
+        } cursor-pointer group hover:-translate-y-0.5 min-w-0`}
       >
-        <div className="min-w-0">
-          <div className="relative w-full aspect-[4/3] bg-[#E9E2D4] dark:bg-[#132040] overflow-hidden border-b border-[#D4CCBC]/70 dark:border-[#22355E]">
+        <div className={isHorizontalCard ? 'w-32 sm:w-44 shrink-0 min-w-0' : 'min-w-0'}>
+          <div
+            style={
+              isCustomTheme
+                ? {
+                    backgroundColor: resolvedThemeSpec.softBg,
+                    borderColor: resolvedThemeSpec.borderColor,
+                  }
+                : undefined
+            }
+            className={`relative w-full ${
+              isHorizontalCard
+                ? 'h-full min-h-[140px] border-l'
+                : `${isCustomTheme ? resolvedThemeSpec.imageFrameClass : 'aspect-[4/3]'} border-b ${
+                    isArchCard ? 'rounded-t-[100px] m-2 w-[calc(100%-1rem)] border' : ''
+                  }`
+            } ${
+              !isCustomTheme ? 'bg-[#E9E2D4] dark:bg-[#132040] border-[#D4CCBC]/70 dark:border-[#22355E]' : ''
+            } overflow-hidden`}
+          >
             {displayBadge && (
               <span
+                style={
+                  isCustomTheme
+                    ? {
+                        backgroundColor: resolvedThemeSpec.badgeBg,
+                        color: resolvedThemeSpec.badgeInk,
+                      }
+                    : undefined
+                }
                 className={`absolute top-2 right-2 z-10 px-2 py-0.5 rounded-md text-[10px] font-black shadow-xs pointer-events-none ${
-                  pricing.badgeText
-                    ? 'bg-[#C2410C] text-white'
-                    : 'bg-[#0C1427]/90 text-[#FBBF24]'
+                  !isCustomTheme
+                    ? pricing.badgeText
+                      ? 'bg-[#C2410C] text-white'
+                      : 'bg-[#0C1427]/90 text-[#FBBF24]'
+                    : ''
                 }`}
               >
                 {displayBadge}
@@ -998,12 +1044,27 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 }}
                 aria-label={wishlistIds.has(p.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
                 title={wishlistIds.has(p.id) ? 'إزالة من المفضلة' : 'أضف للمفضلة'}
-                className="w-8 h-8 rounded-full bg-[#F7F3EA]/92 dark:bg-[#0C1427]/88 border border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-center shadow-xs hover:scale-105 active:scale-95 transition cursor-pointer"
+                style={
+                  isCustomTheme
+                    ? {
+                        backgroundColor: resolvedThemeSpec.surfaceBg,
+                        borderColor: resolvedThemeSpec.borderColor,
+                      }
+                    : undefined
+                }
+                className={`w-8 h-8 rounded-full border flex items-center justify-center shadow-xs hover:scale-105 active:scale-95 transition cursor-pointer ${
+                  !isCustomTheme ? 'bg-[#F7F3EA]/92 dark:bg-[#0C1427]/88 border-[#D4CCBC] dark:border-[#22355E]' : ''
+                }`}
               >
                 <Heart
                   className={`w-4 h-4 transition ${
-                    wishlistIds.has(p.id) ? 'fill-rose-500 text-rose-500' : 'text-[#334155] dark:text-[#CBD5E1]'
+                    wishlistIds.has(p.id)
+                      ? 'fill-rose-500 text-rose-500'
+                      : !isCustomTheme
+                      ? 'text-[#334155] dark:text-[#CBD5E1]'
+                      : ''
                   }`}
+                  style={isCustomTheme && !wishlistIds.has(p.id) ? { color: resolvedThemeSpec.inkColor } : undefined}
                 />
               </button>
               <button
@@ -1014,10 +1075,27 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 }}
                 aria-label={compareIds.has(p.id) ? 'إزالة من المقارنة' : 'أضف للمقارنة'}
                 title={compareIds.has(p.id) ? 'في قائمة المقارنة (اضغط للإزالة)' : 'أضف للمقارنة ⚖️'}
+                style={
+                  isCustomTheme
+                    ? compareIds.has(p.id)
+                      ? {
+                          backgroundColor: resolvedThemeSpec.accentBg,
+                          borderColor: resolvedThemeSpec.accentBg,
+                          color: resolvedThemeSpec.accentInk,
+                        }
+                      : {
+                          backgroundColor: resolvedThemeSpec.surfaceBg,
+                          borderColor: resolvedThemeSpec.borderColor,
+                          color: resolvedThemeSpec.inkColor,
+                        }
+                    : undefined
+                }
                 className={`w-8 h-8 rounded-full border flex items-center justify-center shadow-xs hover:scale-105 active:scale-95 transition cursor-pointer ${
-                  compareIds.has(p.id)
-                    ? 'bg-[#EA580C] border-[#EA580C] text-white'
-                    : 'bg-[#F7F3EA]/92 dark:bg-[#0C1427]/88 border-[#D4CCBC] dark:border-[#22355E] text-[#334155] dark:text-[#CBD5E1]'
+                  !isCustomTheme
+                    ? compareIds.has(p.id)
+                      ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                      : 'bg-[#F7F3EA]/92 dark:bg-[#0C1427]/88 border-[#D4CCBC] dark:border-[#22355E] text-[#334155] dark:text-[#CBD5E1]'
+                    : ''
                 }`}
               >
                 <Scale className="w-3.5 h-3.5" />
@@ -1035,68 +1113,165 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             />
           </div>
 
-          <div className="p-2.5 sm:p-4 space-y-1.5 sm:space-y-2">
-            <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-xs text-[#475569] dark:text-[#94A3B8]">
-              <span className="truncate font-medium">
-                {localizeCraftTerm(p.craftName || String(p.category || ''), locale)} ·{' '}
-                {hasStock ? t('in_stock') : isRtl ? 'بالطلب' : 'Made to order'}
-              </span>
-              <span className="flex items-center gap-0.5 sm:gap-1 font-mono tabular-nums text-[#0C1427] dark:text-[#F7F3EA] font-bold shrink-0">
-                <Star className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                <span>{avgRating}</span>
-              </span>
+          {!isHorizontalCard && (
+            <div className="p-2.5 sm:p-4 space-y-1.5 sm:space-y-2">
+              <div
+                style={isCustomTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                className={`flex items-center justify-between gap-1.5 text-[10px] sm:text-xs ${
+                  !isCustomTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''
+                }`}
+              >
+                <span className="truncate font-medium">
+                  {localizeCraftTerm(p.craftName || String(p.category || ''), locale)} ·{' '}
+                  {hasStock ? t('in_stock') : isRtl ? 'بالطلب' : 'Made to order'}
+                </span>
+                <span
+                  style={isCustomTheme ? { color: resolvedThemeSpec.inkColor } : undefined}
+                  className={`flex items-center gap-0.5 sm:gap-1 font-mono tabular-nums font-bold shrink-0 ${
+                    !isCustomTheme ? 'text-[#0C1427] dark:text-[#F7F3EA]' : ''
+                  }`}
+                >
+                  <Star className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                  <span>{avgRating}</span>
+                </span>
+              </div>
+
+              <h3
+                style={
+                  isCustomTheme
+                    ? {
+                        color: resolvedThemeSpec.inkColor,
+                        fontFamily: buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont),
+                      }
+                    : undefined
+                }
+                className={`font-bold text-xs sm:text-base line-clamp-2 leading-snug transition-colors ${
+                  !isCustomTheme
+                    ? 'text-[#0C1427] dark:text-[#F7F3EA] group-hover:text-[#C2410C] dark:group-hover:text-[#FBBF24]'
+                    : ''
+                }`}
+              >
+                {pickMarketProductField(p, 'name')}
+              </h3>
+
+              {p.storeDescription && (
+                <p
+                  style={isCustomTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                  className={`text-[11px] sm:text-xs line-clamp-1 ${
+                    !isCustomTheme ? 'text-[#334155] dark:text-[#CBD5E1]' : ''
+                  }`}
+                >
+                  {pickMarketProductField(p, 'description')}
+                </p>
+              )}
+
+              {(isSuperAdmin || builderConfig.showWorkshopOnCards) && (
+                <p
+                  style={isCustomTheme ? { color: resolvedThemeSpec.accentText } : undefined}
+                  className={`text-[10px] sm:text-[11px] font-bold truncate pt-0.5 ${
+                    !isCustomTheme ? 'text-[#C2410C] dark:text-[#FBBF24]' : ''
+                  }`}
+                >
+                  الورشة: {p.brandName || 'الشمساوية'}
+                  {isSuperAdmin && p.artistName ? ` · ${p.artistName}` : ''}
+                </p>
+              )}
             </div>
-
-            <h3 className="font-bold text-xs sm:text-base text-[#0C1427] dark:text-[#F7F3EA] line-clamp-2 leading-snug group-hover:text-[#C2410C] dark:group-hover:text-[#FBBF24] transition-colors">
-              {pickMarketProductField(p, 'name')}
-            </h3>
-
-            {p.storeDescription && (
-              <p className="text-[11px] sm:text-xs text-[#334155] dark:text-[#CBD5E1] line-clamp-1">
-                {pickMarketProductField(p, 'description')}
-              </p>
-            )}
-
-            {(isSuperAdmin || builderConfig.showWorkshopOnCards) && (
-              <p className="text-[10px] sm:text-[11px] font-bold text-[#C2410C] dark:text-[#FBBF24] truncate pt-0.5">
-                الورشة: {p.brandName || 'الشمساوية'}
-                {isSuperAdmin && p.artistName ? ` · ${p.artistName}` : ''}
-              </p>
-            )}
-          </div>
+          )}
         </div>
 
-        <div className="px-2.5 pb-2.5 sm:px-4 sm:pb-4 pt-1 space-y-2 sm:space-y-3">
-          <div className="flex items-baseline gap-1.5 font-mono tabular-nums flex-wrap">
-            <span className="text-sm sm:text-lg font-black text-[#0C1427] dark:text-[#F7F3EA]">
-              {pricing.finalPrice.toLocaleString('ar-EG')}
-            </span>
-            <span className="text-[10px] sm:text-xs font-bold text-[#475569] dark:text-[#94A3B8]">
-              {pricing.displaySymbol}
-            </span>
-            {pricing.hasDiscount && (
-              <span className="text-[10px] sm:text-xs line-through text-[#64748B] dark:text-[#94A3B8]">
-                {pricing.originalPrice.toLocaleString('ar-EG')}
-              </span>
-            )}
-          </div>
+        <div
+          className={
+            isHorizontalCard
+              ? 'flex-1 p-3 sm:p-4 flex flex-col justify-between gap-2 min-w-0'
+              : 'px-2.5 pb-2.5 sm:px-4 sm:pb-4 pt-1 space-y-2 sm:space-y-3'
+          }
+        >
+          {isHorizontalCard && (
+            <div className="space-y-1">
+              <div
+                style={{ color: resolvedThemeSpec.mutedColor }}
+                className="flex items-center justify-between gap-1 text-[10px]"
+              >
+                <span className="truncate font-medium">
+                  {localizeCraftTerm(p.craftName || String(p.category || ''), locale)}
+                </span>
+                <span style={{ color: resolvedThemeSpec.inkColor }} className="flex items-center gap-0.5 font-mono font-bold">
+                  <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]" />
+                  <span>{avgRating}</span>
+                </span>
+              </div>
+              <h3
+                style={{
+                  color: resolvedThemeSpec.inkColor,
+                  fontFamily: buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont),
+                }}
+                className="font-bold text-xs sm:text-base line-clamp-2 leading-snug"
+              >
+                {pickMarketProductField(p, 'name')}
+              </h3>
+              {p.storeDescription && (
+                <p style={{ color: resolvedThemeSpec.mutedColor }} className="text-[11px] line-clamp-2">
+                  {pickMarketProductField(p, 'description')}
+                </p>
+              )}
+            </div>
+          )}
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleAddToCart(p, 1);
-            }}
-            style={
-              isCustomTheme
-                ? { background: `linear-gradient(to right, ${themeMeta.accentBg}, ${themeMeta.accentHover})` }
-                : undefined
-            }
-            className="w-full py-2 px-2.5 sm:py-2.5 sm:px-4 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition active:scale-95 cursor-pointer"
-          >
-            <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="truncate">{t('add_to_cart')}</span>
-          </button>
+          <div className="space-y-2">
+            <div className="flex items-baseline gap-1.5 font-mono tabular-nums flex-wrap">
+              <span
+                style={isCustomTheme ? { color: resolvedThemeSpec.priceColor } : undefined}
+                className={`text-sm sm:text-lg font-black ${
+                  !isCustomTheme ? 'text-[#0C1427] dark:text-[#F7F3EA]' : ''
+                }`}
+              >
+                {pricing.finalPrice.toLocaleString('ar-EG')}
+              </span>
+              <span
+                style={isCustomTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                className={`text-[10px] sm:text-xs font-bold ${
+                  !isCustomTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''
+                }`}
+              >
+                {pricing.displaySymbol}
+              </span>
+              {pricing.hasDiscount && (
+                <span
+                  style={isCustomTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                  className={`text-[10px] sm:text-xs line-through ${
+                    !isCustomTheme ? 'text-[#64748B] dark:text-[#94A3B8]' : ''
+                  }`}
+                >
+                  {pricing.originalPrice.toLocaleString('ar-EG')}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleAddToCart(p, 1);
+              }}
+              style={
+                isCustomTheme
+                  ? {
+                      backgroundColor: resolvedThemeSpec.accentBg,
+                      color: resolvedThemeSpec.accentInk,
+                    }
+                  : undefined
+              }
+              className={`w-full py-2 px-2.5 sm:py-2.5 sm:px-4 ${
+                isCustomTheme
+                  ? `${resolvedThemeSpec.buttonRadiusClass} hover:opacity-90`
+                  : 'rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white'
+              } font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition active:scale-95 cursor-pointer`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">{t('add_to_cart')}</span>
+            </button>
+          </div>
         </div>
       </article>
     );
@@ -1211,12 +1386,14 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   const containerStyle: React.CSSProperties | undefined =
     isCustomTheme || builderConfig.marketBgColor || builderConfig.customThemeOverrides
       ? {
-          ...(isCustomTheme || builderConfig.marketBgColor
+          ...(isCustomTheme
             ? {
-                backgroundColor:
-                  builderConfig.marketBgColor ||
-                  (isDarkTheme ? themeMeta.pageBgDark : themeMeta.pageBgLight),
-                color: isDarkTheme ? themeMeta.inkDark : themeMeta.inkLight,
+                backgroundColor: resolvedThemeSpec.pageBg,
+                color: resolvedThemeSpec.inkColor,
+              }
+            : builderConfig.marketBgColor
+            ? {
+                backgroundColor: builderConfig.marketBgColor,
               }
             : {}),
           fontFamily: buildThemeFontFamily(resolvedThemeSpec.bodyFont, resolvedThemeSpec.enBodyFont),
@@ -1225,16 +1402,34 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
   const headerStyle: React.CSSProperties | undefined = isCustomTheme
     ? {
-        backgroundColor: isDarkTheme ? themeMeta.surfaceDark : themeMeta.surfaceLight,
-        borderColor: isDarkTheme ? themeMeta.borderDark : themeMeta.borderLight,
+        backgroundColor: resolvedThemeSpec.surfaceBg,
+        borderColor: resolvedThemeSpec.borderColor,
+        color: resolvedThemeSpec.inkColor,
       }
     : undefined;
+
+  const themedSoftBtnStyle: React.CSSProperties | undefined = isCustomTheme
+    ? {
+        backgroundColor: resolvedThemeSpec.softBg,
+        borderColor: resolvedThemeSpec.borderColor,
+        color: resolvedThemeSpec.inkColor,
+      }
+    : undefined;
+
+  const isCenteredHero =
+    isCustomTheme &&
+    (resolvedThemeSpec.heroLayout === 'centered_maison' ||
+      resolvedThemeSpec.heroLayout === 'noir_spotlight' ||
+      resolvedThemeSpec.heroLayout === 'arch_crest' ||
+      resolvedThemeSpec.heroLayout === 'swiss_minimal');
 
   return (
     <div
       data-alshams-scope="central-marketplace"
       style={containerStyle}
-      className="min-h-screen bg-[#F2ECE1] text-[#0C1427] dark:bg-[#060B18] dark:text-[#F7F3EA] font-sans pb-16 w-full max-w-full overflow-x-clip transition-colors duration-200"
+      className={`min-h-screen ${
+        !isCustomTheme ? 'bg-[#F2ECE1] text-[#0C1427] dark:bg-[#060B18] dark:text-[#F7F3EA]' : ''
+      } font-sans pb-16 w-full max-w-full overflow-x-clip transition-colors duration-200`}
       dir={dir}
     >
       <StorefrontThemeEffectsLayer
@@ -1255,7 +1450,11 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       {/* 1. Unified Clean Top Navigation Header */}
       <header
         style={headerStyle}
-        className="sticky top-0 z-40 bg-[#F7F3EA]/95 dark:bg-[#0D162E]/95 backdrop-blur-md border-b border-[#D4CCBC] dark:border-[#22355E] px-3 sm:px-6 py-2.5 sm:py-3"
+        className={`sticky top-0 z-40 ${
+          !isCustomTheme
+            ? 'bg-[#F7F3EA]/95 dark:bg-[#0D162E]/95 border-[#D4CCBC] dark:border-[#22355E]'
+            : ''
+        } backdrop-blur-md border-b px-3 sm:px-6 py-2.5 sm:py-3`}
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-8">
           {/* Zone 1: Brand Wordmark (single line, zero descriptor clutter) */}
@@ -1266,7 +1465,19 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             title={t('central_market_title')}
           >
             <AlShamsBrandIcon size="sm" />
-            <span className="text-sm sm:text-lg font-black text-[#0C1427] dark:text-[#F7F3EA] whitespace-nowrap">
+            <span
+              style={
+                isCustomTheme
+                  ? {
+                      color: resolvedThemeSpec.inkColor,
+                      fontFamily: buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont),
+                    }
+                  : undefined
+              }
+              className={`text-sm sm:text-lg font-black whitespace-nowrap ${
+                !isCustomTheme ? 'text-[#0C1427] dark:text-[#F7F3EA]' : ''
+              }`}
+            >
               {locale === 'ar' ? 'سوق الشمساوية' : t('central_market_title')}
             </span>
           </button>
@@ -1278,13 +1489,32 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('search_products')}
-              className="w-full h-10 pr-10 pl-14 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] placeholder-[#475569] dark:placeholder-[#94A3B8] text-sm font-medium outline-none focus:border-[#EA580C] dark:focus:border-[#FBBF24] transition-colors"
+              style={
+                isCustomTheme
+                  ? {
+                      backgroundColor: resolvedThemeSpec.softBg,
+                      borderColor: resolvedThemeSpec.borderColor,
+                      color: resolvedThemeSpec.inkColor,
+                    }
+                  : undefined
+              }
+              className={`w-full h-10 pr-10 pl-14 ${
+                isCustomTheme
+                  ? resolvedThemeSpec.inputRadiusClass
+                  : 'rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] placeholder-[#475569] dark:placeholder-[#94A3B8] focus:border-[#EA580C] dark:focus:border-[#FBBF24]'
+              } border text-sm font-medium outline-none transition-colors`}
             />
-            <Search className="w-4 h-4 text-[#475569] dark:text-[#94A3B8] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search
+              style={isCustomTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+              className={`w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
+                !isCustomTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''
+              }`}
+            />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
+                style={isCustomTheme ? { color: resolvedThemeSpec.accentText } : undefined}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#C2410C] dark:text-[#FBBF24] font-bold cursor-pointer"
               >
                 ×
@@ -1393,7 +1623,19 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             <button
               type="button"
               onClick={() => setIsCartOpen(true)}
-              className="relative px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white font-bold text-xs flex items-center gap-2 transition active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+              style={
+                isCustomTheme
+                  ? {
+                      backgroundColor: resolvedThemeSpec.accentBg,
+                      color: resolvedThemeSpec.accentInk,
+                    }
+                  : undefined
+              }
+              className={`relative px-3.5 sm:px-4 py-2 ${
+                isCustomTheme
+                  ? `${resolvedThemeSpec.buttonRadiusClass} hover:opacity-90`
+                  : 'rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white'
+              } font-bold text-xs flex items-center gap-2 transition active:scale-95 cursor-pointer whitespace-nowrap shrink-0`}
               title={t('cart')}
             >
               <ShoppingBag className="w-4 h-4" />
@@ -1407,6 +1649,20 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           </div>
         </div>
       </header>
+
+      {/* Theme Kinetic Marquee Strip (for Pop / Kinetic Themes) */}
+      {isCustomTheme && resolvedThemeSpec.showKineticTicker && (
+        <div
+          style={{
+            backgroundColor: resolvedThemeSpec.accentBg,
+            color: resolvedThemeSpec.accentInk,
+            borderColor: resolvedThemeSpec.borderColor,
+          }}
+          className="border-b py-1.5 px-4 text-center text-[11px] font-black tracking-wide overflow-hidden whitespace-nowrap"
+        >
+          ✦ {builderConfig.heroTitle || 'سوق الشمساوية'} ✦ {resolvedThemeSpec.taglineAr} ✦
+        </div>
+      )}
 
       {/* Dynamic Page Blocks Ordered by Super Admin No-Code Visual Builder */}
       {builderConfig.pageBlocksOrder.map((block) => {
@@ -1457,13 +1713,29 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   style={
                     isCustomTheme
                       ? {
-                          backgroundColor: isDarkTheme ? themeMeta.surfaceDark : themeMeta.surfaceLight,
-                          borderColor: isDarkTheme ? themeMeta.borderDark : themeMeta.borderLight,
+                          backgroundColor: resolvedThemeSpec.heroBg,
+                          borderColor: resolvedThemeSpec.heroBorder,
+                          color: resolvedThemeSpec.inkColor,
                         }
                       : undefined
                   }
-                  className="relative rounded-2xl overflow-hidden bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] min-h-[340px] sm:min-h-[270px] lg:min-h-[340px] flex items-center"
+                  className={`relative overflow-hidden border min-h-[300px] sm:min-h-[270px] lg:min-h-[340px] flex items-center ${
+                    isCenteredHero ? 'justify-center text-center' : ''
+                  } ${
+                    isCustomTheme
+                      ? `${resolvedThemeSpec.cardRadiusClass} ${resolvedThemeSpec.cardShadowClass}`
+                      : 'rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E]'
+                  }`}
                 >
+                  {isCustomTheme && resolvedThemeSpec.heroLayout === 'noir_spotlight' && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-0 inset-x-0 h-1 z-20"
+                      style={{
+                        background: `linear-gradient(90deg, transparent 5%, ${resolvedThemeSpec.accentBg} 50%, transparent 95%)`,
+                      }}
+                    />
+                  )}
                   <picture className="contents pointer-events-none select-none">
                     <source
                       media="(min-width: 640px), (orientation: landscape)"
@@ -1486,23 +1758,57 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   </picture>
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-l from-[#F7F3EA]/80 via-[#F7F3EA]/45 to-transparent dark:from-[#0D162E]/85 dark:via-[#0D162E]/55 dark:to-transparent pointer-events-none"
+                    style={
+                      isCustomTheme
+                        ? {
+                            background: isCenteredHero
+                              ? `radial-gradient(circle at center, ${resolvedThemeSpec.heroBg}E6 0%, ${resolvedThemeSpec.heroBg}99 70%, ${resolvedThemeSpec.heroBg}66 100%)`
+                              : `linear-gradient(to left, ${resolvedThemeSpec.heroBg}EC 0%, ${resolvedThemeSpec.heroBg}99 55%, transparent 100%)`,
+                          }
+                        : undefined
+                    }
+                    className={`absolute inset-0 pointer-events-none ${
+                      !isCustomTheme
+                        ? 'bg-gradient-to-l from-[#F7F3EA]/80 via-[#F7F3EA]/45 to-transparent dark:from-[#0D162E]/85 dark:via-[#0D162E]/55 dark:to-transparent'
+                        : ''
+                    }`}
                   />
 
-                  <div className="relative z-10 p-6 sm:p-8 lg:p-10 flex flex-col justify-center gap-3.5 sm:gap-4 text-right max-w-2xl">
+                  <div
+                    className={`relative z-10 p-6 sm:p-8 lg:p-10 flex flex-col justify-center gap-3.5 sm:gap-4 max-w-2xl ${
+                      isCenteredHero ? 'items-center text-center mx-auto' : 'text-right'
+                    }`}
+                  >
                     {builderConfig.heroEyebrow && (
                       <p
-                        style={isCustomTheme ? { color: isDarkTheme ? themeMeta.accentTextDark : themeMeta.accentTextLight } : undefined}
-                        className="text-xs font-bold text-[#C2410C] dark:text-[#FBBF24]"
+                        style={isCustomTheme ? { color: resolvedThemeSpec.accentText } : undefined}
+                        className={`text-xs font-bold ${!isCustomTheme ? 'text-[#C2410C] dark:text-[#FBBF24]' : ''}`}
                       >
                         {builderConfig.heroEyebrow}
                       </p>
                     )}
-                    <h1 className="text-2xl sm:text-3xl font-black leading-tight text-[#0C1427] dark:text-[#F7F3EA] text-balance">
+                    <h1
+                      style={
+                        isCustomTheme
+                          ? {
+                              color: resolvedThemeSpec.inkColor,
+                              fontFamily: buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont),
+                            }
+                          : undefined
+                      }
+                      className={`text-2xl sm:text-3xl font-black leading-tight text-balance ${
+                        !isCustomTheme ? 'text-[#0C1427] dark:text-[#F7F3EA]' : ''
+                      }`}
+                    >
                       {builderConfig.heroTitle}
                     </h1>
                     {builderConfig.heroSubtitle && (
-                      <p className="text-sm text-[#334155] dark:text-[#CBD5E1] leading-relaxed max-w-md font-medium">
+                      <p
+                        style={isCustomTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                        className={`text-sm leading-relaxed max-w-md font-medium ${
+                          !isCustomTheme ? 'text-[#334155] dark:text-[#CBD5E1]' : ''
+                        }`}
+                      >
                         {builderConfig.heroSubtitle}
                       </p>
                     )}
@@ -1512,10 +1818,17 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                         onClick={scrollToCatalog}
                         style={
                           isCustomTheme
-                            ? { background: `linear-gradient(to right, ${themeMeta.accentBg}, ${themeMeta.accentHover})` }
+                            ? {
+                                backgroundColor: resolvedThemeSpec.accentBg,
+                                color: resolvedThemeSpec.accentInk,
+                              }
                             : undefined
                         }
-                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white font-bold text-sm inline-flex items-center gap-2 transition cursor-pointer active:scale-95 whitespace-nowrap shadow-sm"
+                        className={`px-5 py-2.5 ${
+                          isCustomTheme
+                            ? `${resolvedThemeSpec.buttonRadiusClass} hover:opacity-90`
+                            : 'rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white'
+                        } font-bold text-sm inline-flex items-center gap-2 transition cursor-pointer active:scale-95 whitespace-nowrap shadow-sm`}
                       >
                         <span>{builderConfig.heroCtaText || 'تصفح المعروضات'}</span>
                         <ArrowLeft className="w-4 h-4" />
@@ -1577,10 +1890,29 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               {/* Loyalty & Free Shipping Slim Incentive Strip */}
               {(builderConfig.loyalty?.enabled || builderConfig.freeShippingThresholdEnabled) && (
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3">
-                  <div className="rounded-xl bg-[#EFE9DC] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs font-bold">
+                  <div
+                    style={
+                      isCustomTheme
+                        ? {
+                            backgroundColor: resolvedThemeSpec.surfaceBg,
+                            borderColor: resolvedThemeSpec.borderColor,
+                            color: resolvedThemeSpec.inkColor,
+                          }
+                        : undefined
+                    }
+                    className={`${
+                      isCustomTheme ? resolvedThemeSpec.cardRadiusClass : 'rounded-xl bg-[#EFE9DC] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E]'
+                    } border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs font-bold`}
+                  >
                     {builderConfig.loyalty?.enabled && (
-                      <span className="flex items-center gap-1.5 text-[#0C1427] dark:text-[#F7F3EA]">
-                        <Coins className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24] shrink-0" />
+                      <span
+                        style={isCustomTheme ? { color: resolvedThemeSpec.inkColor } : undefined}
+                        className={`flex items-center gap-1.5 ${!isCustomTheme ? 'text-[#0C1427] dark:text-[#F7F3EA]' : ''}`}
+                      >
+                        <Coins
+                          style={isCustomTheme ? { color: resolvedThemeSpec.accentText } : undefined}
+                          className={`w-3.5 h-3.5 shrink-0 ${!isCustomTheme ? 'text-[#EA580C] dark:text-[#FBBF24]' : ''}`}
+                        />
                         <span>{builderConfig.loyalty.bannerText}</span>
                       </span>
                     )}
@@ -1611,13 +1943,32 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="ابحث عن مشغولة يدوية أو حرفة..."
-                    className="w-full h-11 pr-10 pl-14 rounded-xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] placeholder-[#475569] dark:placeholder-[#94A3B8] text-sm font-medium outline-none focus:border-[#EA580C]"
+                    style={
+                      isCustomTheme
+                        ? {
+                            backgroundColor: resolvedThemeSpec.surfaceBg,
+                            borderColor: resolvedThemeSpec.borderColor,
+                            color: resolvedThemeSpec.inkColor,
+                          }
+                        : undefined
+                    }
+                    className={`w-full h-11 pr-10 pl-14 ${
+                      isCustomTheme
+                        ? resolvedThemeSpec.inputRadiusClass
+                        : 'rounded-xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] placeholder-[#475569] dark:placeholder-[#94A3B8] focus:border-[#EA580C]'
+                    } border text-sm font-medium outline-none`}
                   />
-                  <Search className="w-4 h-4 text-[#475569] dark:text-[#94A3B8] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search
+                    style={isCustomTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                    className={`w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
+                      !isCustomTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''
+                    }`}
+                  />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
+                      style={isCustomTheme ? { color: resolvedThemeSpec.accentText } : undefined}
                       className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-[#C2410C] dark:text-[#FBBF24] font-bold cursor-pointer"
                     >
                       مسح
@@ -1634,10 +1985,33 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                         key={cat.id}
                         type="button"
                         onClick={() => setSelectedDecorCategory(cat.id)}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer shrink-0 border ${
-                          active
-                            ? 'bg-[#0C1427] text-[#F7F3EA] border-[#0C1427] dark:bg-[#EA580C] dark:text-white dark:border-[#EA580C]'
-                            : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#334155] dark:text-[#CBD5E1] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]/60'
+                        style={
+                          isCustomTheme
+                            ? active
+                              ? {
+                                  backgroundColor: resolvedThemeSpec.accentBg,
+                                  color: resolvedThemeSpec.accentInk,
+                                  borderColor: resolvedThemeSpec.accentBg,
+                                }
+                              : {
+                                  backgroundColor: resolvedThemeSpec.surfaceBg,
+                                  color: resolvedThemeSpec.inkColor,
+                                  borderColor: resolvedThemeSpec.borderColor,
+                                }
+                            : undefined
+                        }
+                        className={`px-4 py-2 ${
+                          isCustomTheme
+                            ? resolvedThemeSpec.categoryLayout === 'circular_medallions'
+                              ? 'rounded-full'
+                              : resolvedThemeSpec.buttonRadiusClass
+                            : 'rounded-xl'
+                        } text-xs font-bold whitespace-nowrap transition cursor-pointer shrink-0 border ${
+                          !isCustomTheme
+                            ? active
+                              ? 'bg-[#0C1427] text-[#F7F3EA] border-[#0C1427] dark:bg-[#EA580C] dark:text-white dark:border-[#EA580C]'
+                              : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#334155] dark:text-[#CBD5E1] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]/60'
+                            : ''
                         }`}
                       >
                         {cat.id === 'all' ? t('all_categories') : localizeCraftTerm(cat.nameAr, locale)}
@@ -1654,14 +2028,22 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               <button
                 type="button"
                 onClick={() => setOpenDropdown((prev) => (prev === 'section' ? null : 'section'))}
-                className={`w-full h-10 px-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer whitespace-nowrap ${
-                  selectedMainSections.length > 0
-                    ? 'bg-[#EA580C]/10 border-[#EA580C] text-[#C2410C] dark:text-[#FBBF24]'
-                    : 'bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C]/60'
+                style={themedSoftBtnStyle}
+                className={`w-full h-10 px-3 ${
+                  isCustomTheme ? resolvedThemeSpec.inputRadiusClass : 'rounded-xl'
+                } border text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer whitespace-nowrap ${
+                  !isCustomTheme
+                    ? selectedMainSections.length > 0
+                      ? 'bg-[#EA580C]/10 border-[#EA580C] text-[#C2410C] dark:text-[#FBBF24]'
+                      : 'bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] hover:border-[#EA580C]/60'
+                    : ''
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">
-                  <Layers className="w-3.5 h-3.5 text-[#C2410C] dark:text-[#FBBF24] shrink-0" />
+                  <Layers
+                    style={isCustomTheme ? { color: resolvedThemeSpec.accentText } : undefined}
+                    className={`w-3.5 h-3.5 shrink-0 ${!isCustomTheme ? 'text-[#C2410C] dark:text-[#FBBF24]' : ''}`}
+                  />
                   <span className="truncate">{sectionButtonLabel}</span>
                 </span>
                 <ChevronDown

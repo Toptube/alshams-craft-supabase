@@ -644,6 +644,33 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
     }
   };
 
+  const supSurfaceStyle: React.CSSProperties | undefined = isCustomSuppliersTheme
+    ? {
+        backgroundColor: resolvedThemeSpec.surfaceBg,
+        borderColor: resolvedThemeSpec.borderColor,
+        color: resolvedThemeSpec.inkColor,
+      }
+    : undefined;
+  const supSoftStyle: React.CSSProperties | undefined = isCustomSuppliersTheme
+    ? {
+        backgroundColor: resolvedThemeSpec.softBg,
+        borderColor: resolvedThemeSpec.borderColor,
+        color: resolvedThemeSpec.inkColor,
+      }
+    : undefined;
+  const supAccentStyle: React.CSSProperties | undefined = isCustomSuppliersTheme
+    ? {
+        backgroundColor: resolvedThemeSpec.accentBg,
+        color: resolvedThemeSpec.accentInk,
+      }
+    : undefined;
+  const isCenteredSupHero =
+    isCustomSuppliersTheme &&
+    (resolvedThemeSpec.heroLayout === 'centered_maison' ||
+      resolvedThemeSpec.heroLayout === 'noir_spotlight' ||
+      resolvedThemeSpec.heroLayout === 'arch_crest' ||
+      resolvedThemeSpec.heroLayout === 'swiss_minimal');
+
   return (
     <div
       data-alshams-scope="suppliers-marketplace"
@@ -652,15 +679,17 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
           ? {
               ...(isCustomSuppliersTheme
                 ? {
-                    backgroundColor: isDarkTheme ? activeThemeMeta.pageBgDark : activeThemeMeta.pageBgLight,
-                    color: isDarkTheme ? activeThemeMeta.inkDark : activeThemeMeta.inkLight,
+                    backgroundColor: resolvedThemeSpec.pageBg,
+                    color: resolvedThemeSpec.inkColor,
                   }
                 : {}),
               fontFamily: buildThemeFontFamily(resolvedThemeSpec.bodyFont, resolvedThemeSpec.enBodyFont),
             }
           : undefined
       }
-      className="min-h-screen bg-[#F2ECE1] dark:bg-[#060B18] text-[#0C1427] dark:text-[#F7F3EA] pb-20 transition-colors duration-200"
+      className={`min-h-screen ${
+        !isCustomSuppliersTheme ? 'bg-[#F2ECE1] dark:bg-[#060B18] text-[#0C1427] dark:text-[#F7F3EA]' : ''
+      } pb-20 transition-colors duration-200`}
       dir={dir}
     >
       <StorefrontThemeEffectsLayer
@@ -696,17 +725,26 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
         </div>
       )}
 
+      {/* Theme Kinetic Marquee Strip */}
+      {isCustomSuppliersTheme && resolvedThemeSpec.showKineticTicker && (
+        <div
+          style={{
+            backgroundColor: resolvedThemeSpec.accentBg,
+            color: resolvedThemeSpec.accentInk,
+            borderColor: resolvedThemeSpec.borderColor,
+          }}
+          className="border-b py-1.5 px-4 text-center text-[11px] font-black tracking-wide overflow-hidden whitespace-nowrap"
+        >
+          ✦ {marketCfg.heroTitle || 'سوق موردين الشمساوية'} ✦ {resolvedThemeSpec.taglineAr} ✦
+        </div>
+      )}
+
       {/* Header */}
       <header
-        style={
-          isCustomSuppliersTheme
-            ? {
-                backgroundColor: isDarkTheme ? activeThemeMeta.surfaceDark : activeThemeMeta.surfaceLight,
-                borderColor: isDarkTheme ? activeThemeMeta.borderDark : activeThemeMeta.borderLight,
-              }
-            : undefined
-        }
-        className="sticky top-0 z-30 bg-[#F7F3EA]/95 dark:bg-[#0D162E]/95 backdrop-blur-md border-b border-[#D4CCBC] dark:border-[#22355E] px-3 sm:px-6 py-3"
+        style={supSurfaceStyle}
+        className={`sticky top-0 z-30 ${
+          !isCustomSuppliersTheme ? 'bg-[#F7F3EA]/95 dark:bg-[#0D162E]/95 border-[#D4CCBC] dark:border-[#22355E]' : ''
+        } backdrop-blur-md border-b px-3 sm:px-6 py-3`}
       >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
@@ -834,16 +872,48 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
         )}
 
         {marketCfg.heroEnabled && (
-          <section className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <section
+            style={
+              isCustomSuppliersTheme
+                ? {
+                    backgroundColor: resolvedThemeSpec.heroBg,
+                    borderColor: resolvedThemeSpec.heroBorder,
+                    color: resolvedThemeSpec.inkColor,
+                  }
+                : undefined
+            }
+            className={`${
+              isCustomSuppliersTheme
+                ? `${resolvedThemeSpec.cardRadiusClass} ${resolvedThemeSpec.cardShadowClass}`
+                : 'rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E]'
+            } border p-4 sm:p-5 flex flex-wrap items-center ${
+              isCenteredSupHero ? 'justify-center text-center' : 'justify-between'
+            } gap-3`}
+          >
             <div className="space-y-1">
               <p
                 className="text-[11px] font-black"
-                style={{ color: activeThemeMeta.accentTextLight }}
+                style={{ color: isCustomSuppliersTheme ? resolvedThemeSpec.accentText : activeThemeMeta.accentTextLight }}
               >
                 {marketCfg.heroEyebrow}
               </p>
-              <h2 className="text-base sm:text-lg font-black">{marketCfg.heroTitle}</h2>
-              <p className="text-xs text-[#475569] dark:text-[#94A3B8] max-w-2xl">
+              <h2
+                style={
+                  isCustomSuppliersTheme
+                    ? {
+                        color: resolvedThemeSpec.inkColor,
+                        fontFamily: buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont),
+                      }
+                    : undefined
+                }
+                className="text-base sm:text-lg font-black"
+              >
+                {marketCfg.heroTitle}
+              </h2>
+              <p
+                style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                className={`text-xs max-w-2xl ${!isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''}`}
+              >
                 {marketCfg.heroSubtitle}
               </p>
             </div>
@@ -867,16 +937,33 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
         />
 
         {/* Filter & Search Bar */}
-        <section className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 space-y-3">
+        <section
+          style={supSurfaceStyle}
+          className={`${
+            isCustomSuppliersTheme
+              ? `${resolvedThemeSpec.cardRadiusClass} ${resolvedThemeSpec.cardShadowClass}`
+              : 'rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E]'
+          } border p-4 space-y-3`}
+        >
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
             <div className="md:col-span-5 relative">
-              <Search className="w-4 h-4 text-[#475569] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search
+                style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                className={`w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
+                  !isCustomSuppliersTheme ? 'text-[#475569]' : ''
+                }`}
+              />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t('search_supplies')}
-                className="w-full h-10 pr-10 pl-8 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold outline-none focus:border-[#EA580C]"
+                style={supSoftStyle}
+                className={`w-full h-10 pr-10 pl-8 ${
+                  isCustomSuppliersTheme
+                    ? resolvedThemeSpec.inputRadiusClass
+                    : 'rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E] focus:border-[#EA580C]'
+                } border text-xs font-bold outline-none`}
               />
               {searchQuery && (
                 <button
@@ -893,7 +980,12 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
               <select
                 value={sectionFilter}
                 onChange={(e) => setSectionFilter(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
+                style={supSoftStyle}
+                className={`w-full h-10 px-3 ${
+                  isCustomSuppliersTheme
+                    ? resolvedThemeSpec.inputRadiusClass
+                    : 'rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E]'
+                } border text-xs font-bold`}
               >
                 <option value="all">كافة أقسام الخامات</option>
                 {activeSections.map((sec) => (
@@ -908,7 +1000,12 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
               <select
                 value={governorateFilter}
                 onChange={(e) => setGovernorateFilter(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-bold"
+                style={supSoftStyle}
+                className={`w-full h-10 px-3 ${
+                  isCustomSuppliersTheme
+                    ? resolvedThemeSpec.inputRadiusClass
+                    : 'rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E]'
+                } border text-xs font-bold`}
               >
                 <option value="all">كل المحافظات</option>
                 {governorates.map((g) => (
@@ -923,10 +1020,15 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
               <button
                 type="button"
                 onClick={() => setWholesaleOnly((v) => !v)}
-                className={`w-full h-10 px-3 rounded-xl border text-xs font-black cursor-pointer transition ${
-                  wholesaleOnly
-                    ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                    : 'bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E]'
+                style={wholesaleOnly ? supAccentStyle : supSoftStyle}
+                className={`w-full h-10 px-3 ${
+                  isCustomSuppliersTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'
+                } border text-xs font-black cursor-pointer transition ${
+                  !isCustomSuppliersTheme
+                    ? wholesaleOnly
+                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                      : 'bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E]'
+                    : ''
                 }`}
               >
                 {wholesaleOnly ? 'جملة فقط ✓' : 'أسعار الجملة'}
@@ -934,15 +1036,25 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D4CCBC]/70 dark:border-[#22355E]">
+          <div
+            style={isCustomSuppliersTheme ? { borderColor: resolvedThemeSpec.borderColor } : undefined}
+            className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t ${
+              !isCustomSuppliersTheme ? 'border-[#D4CCBC]/70 dark:border-[#22355E]' : ''
+            }`}
+          >
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setViewMode('suppliers')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1.5 ${
-                  viewMode === 'suppliers'
-                    ? 'bg-[#0C1427] text-[#F7F3EA] dark:bg-[#F7F3EA] dark:text-[#0C1427]'
-                    : 'bg-[#EFE9DC] dark:bg-[#132040]'
+                style={viewMode === 'suppliers' ? supAccentStyle : supSoftStyle}
+                className={`px-3.5 py-1.5 ${
+                  isCustomSuppliersTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'
+                } text-xs font-black cursor-pointer flex items-center gap-1.5 ${
+                  !isCustomSuppliersTheme
+                    ? viewMode === 'suppliers'
+                      ? 'bg-[#0C1427] text-[#F7F3EA] dark:bg-[#F7F3EA] dark:text-[#0C1427]'
+                      : 'bg-[#EFE9DC] dark:bg-[#132040]'
+                    : ''
                 }`}
               >
                 <Store className="w-3.5 h-3.5" />
@@ -951,10 +1063,15 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('materials')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1.5 ${
-                  viewMode === 'materials'
-                    ? 'bg-[#0C1427] text-[#F7F3EA] dark:bg-[#F7F3EA] dark:text-[#0C1427]'
-                    : 'bg-[#EFE9DC] dark:bg-[#132040]'
+                style={viewMode === 'materials' ? supAccentStyle : supSoftStyle}
+                className={`px-3.5 py-1.5 ${
+                  isCustomSuppliersTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'
+                } text-xs font-black cursor-pointer flex items-center gap-1.5 ${
+                  !isCustomSuppliersTheme
+                    ? viewMode === 'materials'
+                      ? 'bg-[#0C1427] text-[#F7F3EA] dark:bg-[#F7F3EA] dark:text-[#0C1427]'
+                      : 'bg-[#EFE9DC] dark:bg-[#132040]'
+                    : ''
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -964,10 +1081,15 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('compare')}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1.5 ${
-                    viewMode === 'compare'
-                      ? 'bg-[#EA580C] text-white'
-                      : 'bg-amber-500/15 text-[#9A3412] dark:text-amber-200 border border-amber-500/30'
+                  style={viewMode === 'compare' ? supAccentStyle : supSoftStyle}
+                  className={`px-3.5 py-1.5 ${
+                    isCustomSuppliersTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'
+                  } text-xs font-black cursor-pointer flex items-center gap-1.5 ${
+                    !isCustomSuppliersTheme
+                      ? viewMode === 'compare'
+                        ? 'bg-[#EA580C] text-white'
+                        : 'bg-amber-500/15 text-[#9A3412] dark:text-amber-200 border border-amber-500/30'
+                      : ''
                   }`}
                 >
                   <Scale className="w-3.5 h-3.5" />
@@ -980,6 +1102,7 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
               <button
                 type="button"
                 onClick={resetFilters}
+                style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.accentText } : undefined}
                 className="text-xs font-bold text-[#C2410C] dark:text-[#FBBF24] hover:underline cursor-pointer"
               >
                 إعادة ضبط الفلاتر
@@ -1054,7 +1177,12 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                 return (
                   <article
                     key={supplier.id}
-                    className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 flex flex-col justify-between gap-4 hover:border-[#EA580C] transition"
+                    style={supSurfaceStyle}
+                    className={`${
+                      isCustomSuppliersTheme
+                        ? `${resolvedThemeSpec.cardRadiusClass} ${resolvedThemeSpec.cardShadowClass}`
+                        : 'rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
+                    } border p-4 flex flex-col justify-between gap-4 transition`}
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-3">
@@ -1067,18 +1195,39 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                               locale
                             )}
                             alt={pickSupplierBrand(supplier)}
-                            className="w-12 h-12 rounded-xl object-contain bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] p-1 shrink-0"
+                            style={supSoftStyle}
+                            className={`w-12 h-12 rounded-xl object-contain border p-1 shrink-0 ${
+                              !isCustomSuppliersTheme ? 'bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E]' : ''
+                            }`}
                           />
                           <div className="min-w-0">
-                            <h2 className="text-sm font-black truncate flex items-center gap-1.5">
+                            <h2
+                              style={
+                                isCustomSuppliersTheme
+                                  ? {
+                                      color: resolvedThemeSpec.inkColor,
+                                      fontFamily: buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont),
+                                    }
+                                  : undefined
+                              }
+                              className="text-sm font-black truncate flex items-center gap-1.5"
+                            >
                               <span>{pickSupplierBrand(supplier)}</span>
                               {marketCfg.featuredSupplierIds?.includes(supplier.id) && (
-                                <span className="text-[10px] font-black text-[#EA580C] dark:text-[#FBBF24] shrink-0">
+                                <span
+                                  style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.accentText } : undefined}
+                                  className="text-[10px] font-black text-[#EA580C] dark:text-[#FBBF24] shrink-0"
+                                >
                                   ★ مميز
                                 </span>
                               )}
                             </h2>
-                            <p className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8] truncate">
+                            <p
+                              style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                              className={`text-[11px] font-bold truncate ${
+                                !isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''
+                              }`}
+                            >
                               {bizLabels} · {supplier.governorate || supplier.country}
                             </p>
                             {marketCfg.featureToggles?.showWorkshopReviews !== false && (
@@ -1094,19 +1243,40 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                             )}
                           </div>
                         </div>
-                        <span className="font-mono tabular-nums text-[11px] font-black text-[#C2410C] dark:text-[#FBBF24] shrink-0">
+                        <span
+                          style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.accentText } : undefined}
+                          className={`font-mono tabular-nums text-[11px] font-black shrink-0 ${
+                            !isCustomSuppliersTheme ? 'text-[#C2410C] dark:text-[#FBBF24]' : ''
+                          }`}
+                        >
                           {items.length} {t('products_count')}
                         </span>
                       </div>
 
                       {/* Specialization Summary */}
-                      <div className="p-2.5 rounded-xl bg-[#EFE9DC]/75 dark:bg-[#132040]/80 border border-[#D4CCBC]/70 dark:border-[#22355E] space-y-1 text-[11px]">
-                        <div className="font-bold text-[#334155] dark:text-[#CBD5E1]">
-                          <span className="text-[#475569] dark:text-[#94A3B8]">{locale === 'ar' ? 'التخصص: ' : 'Specialty: '}</span>
+                      <div
+                        style={supSoftStyle}
+                        className={`p-2.5 rounded-xl border space-y-1 text-[11px] ${
+                          !isCustomSuppliersTheme ? 'bg-[#EFE9DC]/75 dark:bg-[#132040]/80 border-[#D4CCBC]/70 dark:border-[#22355E]' : ''
+                        }`}
+                      >
+                        <div
+                          style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.inkColor } : undefined}
+                          className={`font-bold ${!isCustomSuppliersTheme ? 'text-[#334155] dark:text-[#CBD5E1]' : ''}`}
+                        >
+                          <span
+                            style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                            className={!isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''}
+                          >
+                            {locale === 'ar' ? 'التخصص: ' : 'Specialty: '}
+                          </span>
                           {secNames.length > 0 ? secNames.join('، ') : 'خامات هاند ميد'}
                         </div>
                         {supplier.suppliedMaterials.length > 0 && (
-                          <p className="text-[#475569] dark:text-[#94A3B8] line-clamp-2">
+                          <p
+                            style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                            className={`line-clamp-2 ${!isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''}`}
+                          >
                             {locale === 'ar' ? 'أبرز الخامات: ' : 'Materials: '}{supplier.suppliedMaterials.slice(0, 4).join('، ')}
                           </p>
                         )}
@@ -1114,11 +1284,20 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
 
                       {/* Transparent Price Range */}
                       <div className="grid grid-cols-2 gap-2 text-center font-mono tabular-nums">
-                        <div className="p-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040]">
-                          <span className="block text-[10px] font-sans text-[#475569] dark:text-[#94A3B8]">
+                        <div
+                          style={supSoftStyle}
+                          className={`p-2 rounded-xl ${!isCustomSuppliersTheme ? 'bg-[#EFE9DC] dark:bg-[#132040]' : 'border'}`}
+                        >
+                          <span
+                            style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                            className={`block text-[10px] font-sans ${!isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''}`}
+                          >
                             {t('retail_price')}
                           </span>
-                          <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                          <span
+                            style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.priceColor } : undefined}
+                            className={`text-xs font-black ${!isCustomSuppliersTheme ? 'text-[#0C1427] dark:text-[#F7F3EA]' : ''}`}
+                          >
                             {entry.minRetailPrice > 0
                               ? fmtMarketMoney(entry.minRetailPrice, supplier.currency)
                               : '—'}
@@ -1137,13 +1316,26 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#D4CCBC]/70 dark:border-[#22355E]">
+                    <div
+                      style={isCustomSuppliersTheme ? { borderColor: resolvedThemeSpec.borderColor } : undefined}
+                      className={`flex flex-wrap items-center gap-2 pt-2 border-t ${
+                        !isCustomSuppliersTheme ? 'border-[#D4CCBC]/70 dark:border-[#22355E]' : ''
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={() => openSupplierModal(entry, 'prices')}
-                        className="flex-1 py-2 px-3 rounded-xl bg-[#0C1427] hover:bg-[#1E293B] dark:bg-[#1A2B54] text-[#F7F3EA] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                        style={supSoftStyle}
+                        className={`flex-1 py-2 px-3 ${
+                          isCustomSuppliersTheme
+                            ? `${resolvedThemeSpec.buttonRadiusClass} border`
+                            : 'rounded-xl bg-[#0C1427] hover:bg-[#1E293B] dark:bg-[#1A2B54] text-[#F7F3EA]'
+                        } text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer`}
                       >
-                        <Table2 className="w-3.5 h-3.5 text-[#FBBF24]" />
+                        <Table2
+                          style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.accentText } : undefined}
+                          className={`w-3.5 h-3.5 ${!isCustomSuppliersTheme ? 'text-[#FBBF24]' : ''}`}
+                        />
                         <span>{locale === 'ar' ? 'الأسعار والتقييمات' : t('view_details')}</span>
                       </button>
 
@@ -1153,7 +1345,12 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                           if (onOpenSupplierStore) onOpenSupplierStore(slug);
                           else window.location.href = `/supplier/${encodeURIComponent(slug)}`;
                         }}
-                        className="py-2 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+                        style={supAccentStyle}
+                        className={`py-2 px-3 ${
+                          isCustomSuppliersTheme
+                            ? `${resolvedThemeSpec.buttonRadiusClass} hover:opacity-90`
+                            : 'rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white'
+                        } text-xs font-black flex items-center gap-1 cursor-pointer`}
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         <span>{locale === 'ar' ? 'المتجر' : t('open_store')}</span>
@@ -1165,7 +1362,14 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
             </div>
           )
         ) : viewMode === 'compare' ? (
-          <section className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 space-y-3">
+          <section
+            style={supSurfaceStyle}
+            className={`${
+              isCustomSuppliersTheme
+                ? `${resolvedThemeSpec.cardRadiusClass} ${resolvedThemeSpec.cardShadowClass}`
+                : 'rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E]'
+            } border p-4 space-y-3`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D4CCBC] dark:border-[#22355E]">
               <div>
                 <h2 className="text-sm sm:text-base font-black flex items-center gap-2">
@@ -1265,7 +1469,12 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
             {flatMaterials.map(({ item, supplier }) => (
               <article
                 key={item.id}
-                className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] overflow-hidden flex flex-col justify-between"
+                style={supSurfaceStyle}
+                className={`${
+                  isCustomSuppliersTheme
+                    ? `${resolvedThemeSpec.cardRadiusClass} ${resolvedThemeSpec.cardShadowClass}`
+                    : 'rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-[#D4CCBC] dark:border-[#22355E]'
+                } border overflow-hidden flex flex-col justify-between`}
               >
                 <div>
                   <div className="relative">
@@ -1275,11 +1484,18 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                         onClick={() => handleToggleWishlistMaterial(item, supplier)}
                         aria-label={wishlistIds.has(item.id) ? 'إزالة من المفضلة' : 'أضف للمفضلة'}
                         title={wishlistIds.has(item.id) ? 'في المفضلة' : 'أضف للمفضلة ❤️'}
-                        className="w-8 h-8 rounded-full bg-[#F7F3EA]/92 dark:bg-[#0C1427]/88 border border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-center shadow-xs hover:scale-105 transition cursor-pointer"
+                        style={supSurfaceStyle}
+                        className={`w-8 h-8 rounded-full border flex items-center justify-center shadow-xs hover:scale-105 transition cursor-pointer ${
+                          !isCustomSuppliersTheme ? 'bg-[#F7F3EA]/92 dark:bg-[#0C1427]/88 border-[#D4CCBC] dark:border-[#22355E]' : ''
+                        }`}
                       >
                         <Heart
                           className={`w-4 h-4 ${
-                            wishlistIds.has(item.id) ? 'fill-rose-500 text-rose-500' : 'text-[#334155] dark:text-[#CBD5E1]'
+                            wishlistIds.has(item.id)
+                              ? 'fill-rose-500 text-rose-500'
+                              : !isCustomSuppliersTheme
+                              ? 'text-[#334155] dark:text-[#CBD5E1]'
+                              : ''
                           }`}
                         />
                       </button>
@@ -1288,10 +1504,13 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                         onClick={() => handleToggleCompareMaterial(item, supplier)}
                         aria-label={compareIds.has(item.id) ? 'إزالة من المقارنة' : 'أضف للمقارنة'}
                         title={compareIds.has(item.id) ? 'في المقارنة' : 'أضف للمقارنة ⚖️'}
+                        style={compareIds.has(item.id) ? supAccentStyle : supSurfaceStyle}
                         className={`w-8 h-8 rounded-full border flex items-center justify-center shadow-xs hover:scale-105 transition cursor-pointer ${
-                          compareIds.has(item.id)
-                            ? 'bg-[#EA580C] border-[#EA580C] text-white'
-                            : 'bg-[#F7F3EA]/92 dark:bg-[#0C1427]/88 border-[#D4CCBC] dark:border-[#22355E] text-[#334155] dark:text-[#CBD5E1]'
+                          !isCustomSuppliersTheme
+                            ? compareIds.has(item.id)
+                              ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                              : 'bg-[#F7F3EA]/92 dark:bg-[#0C1427]/88 border-[#D4CCBC] dark:border-[#22355E] text-[#334155] dark:text-[#CBD5E1]'
+                            : ''
                         }`}
                       >
                         <Scale className="w-3.5 h-3.5" />
@@ -1300,31 +1519,66 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                     <img
                       src={item.images?.[0] || '/alshams_falcon_emblem.png'}
                       alt={item.name}
-                      className="w-full aspect-[4/3] object-cover border-b border-[#D4CCBC] dark:border-[#22355E]"
+                      style={isCustomSuppliersTheme ? { borderColor: resolvedThemeSpec.borderColor } : undefined}
+                      className={`w-full aspect-[4/3] object-cover border-b ${
+                        !isCustomSuppliersTheme ? 'border-[#D4CCBC] dark:border-[#22355E]' : ''
+                      }`}
                     />
                   </div>
                   <div className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-sm font-black line-clamp-2">{item.name}</h3>
-                      <span className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8] shrink-0">
+                      <h3
+                        style={
+                          isCustomSuppliersTheme
+                            ? {
+                                color: resolvedThemeSpec.inkColor,
+                                fontFamily: buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont),
+                              }
+                            : undefined
+                        }
+                        className="text-sm font-black line-clamp-2"
+                      >
+                        {item.name}
+                      </h3>
+                      <span
+                        style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                        className={`text-[11px] font-bold shrink-0 ${
+                          !isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''
+                        }`}
+                      >
                         / {item.unit}
                       </span>
                     </div>
-                    <p className="text-[11px] font-bold text-[#C2410C] dark:text-[#FBBF24]">
+                    <p
+                      style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.accentText } : undefined}
+                      className={`text-[11px] font-bold ${!isCustomSuppliersTheme ? 'text-[#C2410C] dark:text-[#FBBF24]' : ''}`}
+                    >
                       المورد: {supplier.brandName} · {supplier.governorate || supplier.country}
                     </p>
                     {item.description && (
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] line-clamp-2">
+                      <p
+                        style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                        className={`text-[11px] line-clamp-2 ${!isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''}`}
+                      >
                         {item.description}
                       </p>
                     )}
 
                     <div className="grid grid-cols-2 gap-2 pt-1 font-mono tabular-nums text-xs">
-                      <div className="p-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040]">
-                        <span className="block text-[10px] font-sans text-[#475569] dark:text-[#94A3B8]">
+                      <div
+                        style={supSoftStyle}
+                        className={`p-2 rounded-xl ${!isCustomSuppliersTheme ? 'bg-[#EFE9DC] dark:bg-[#132040]' : 'border'}`}
+                      >
+                        <span
+                          style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.mutedColor } : undefined}
+                          className={`block text-[10px] font-sans ${!isCustomSuppliersTheme ? 'text-[#475569] dark:text-[#94A3B8]' : ''}`}
+                        >
                           سعر القطاعي
                         </span>
-                        <span className="font-black">
+                        <span
+                          style={isCustomSuppliersTheme ? { color: resolvedThemeSpec.priceColor } : undefined}
+                          className="font-black"
+                        >
                           {item.retailPrice.toLocaleString('ar-EG')} {supplier.currencySymbol}
                         </span>
                       </div>
@@ -1346,7 +1600,12 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                   <button
                     type="button"
                     onClick={() => addToB2BCart(item, supplier, 1)}
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={supAccentStyle}
+                    className={`flex-1 py-2.5 px-3 ${
+                      isCustomSuppliersTheme
+                        ? `${resolvedThemeSpec.buttonRadiusClass} hover:opacity-90`
+                        : 'rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] text-white'
+                    } text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer`}
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>إضافة لطلب التوريد</span>
@@ -1355,7 +1614,9 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
                     <button
                       type="button"
                       onClick={() => addToB2BCart(item, supplier, item.minWholesaleQty)}
-                      className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
+                      className={`py-2.5 px-3 ${
+                        isCustomSuppliersTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'
+                      } bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer`}
                       title={`إضافة كمية الجملة (${item.minWholesaleQty})`}
                     >
                       جملة ×{item.minWholesaleQty}

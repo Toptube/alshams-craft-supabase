@@ -58,7 +58,11 @@ import {
 import { compressImageDataUrl } from '../../utils/imageCompressor';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
-import { WORLD_STOREFRONT_THEME_LIST, normalizeStorefrontThemeId } from '../../lib/storefrontThemes';
+import {
+  WORLD_STOREFRONT_THEME_LIST,
+  normalizeStorefrontThemeId,
+  resolveStorefrontTheme,
+} from '../../lib/storefrontThemes';
 import { GovernoratesShippingConfig } from '../../services/marketplaceCartService';
 import { CloudMarketplaceProduct } from '../../db/marketplaceCloud';
 import { SUB_CRAFTS_REGISTRY } from '../../registry/craftsRegistry';
@@ -526,20 +530,21 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
   }, [ordersList, orderSearchQuery, orderStatusFilter]);
 
   const activeThemeMeta = useMemo(
-    () => resolveMarketThemePreset(builder.themePreset, builder.customThemeOverrides),
+    () => resolveStorefrontTheme(builder.themePreset, builder.customThemeOverrides),
     [builder.themePreset, builder.customThemeOverrides]
   );
   const quickThemeIds = useMemo<MarketThemePresetId[]>(() => {
     const base: MarketThemePresetId[] = [
       'shams_sand',
-      'cairo_atelier',
-      'obsidian_luxe',
-      'nile_emerald',
-      'royal_cobalt',
-      'tygos_1',
+      'arch_boutique',
+      'bento_studio',
+      'cinema_lookbook',
+      'pop_atelier',
+      'royal_navy',
     ];
-    if (builder.themePreset && !base.includes(builder.themePreset)) {
-      return [builder.themePreset, ...base.slice(0, 5)];
+    const current = normalizeStorefrontThemeId(builder.themePreset);
+    if (current && !base.includes(current)) {
+      return [current, ...base.slice(0, 5)];
     }
     return base;
   }, [builder.themePreset]);
@@ -706,13 +711,20 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {quickThemeIds.map((presetId) => {
-                  const t = MARKET_THEME_PRESETS[presetId] || MARKET_THEME_PRESETS.shams_sand;
-                  const isSelected = builder.themePreset === presetId;
+                  const t = resolveStorefrontTheme(presetId);
+                  const isSelected = normalizeStorefrontThemeId(builder.themePreset) === t.id;
                   return (
                     <button
                       key={presetId}
                       type="button"
-                      onClick={() => setBuilder((prev) => ({ ...prev, themePreset: presetId }))}
+                      onClick={() => {
+                        const nextBuilder: MarketplaceBuilderConfig = {
+                          ...builder,
+                          themePreset: t.id as MarketThemePresetId,
+                          marketBgColor: '',
+                        };
+                        void applyAndSaveBuilder(nextBuilder);
+                      }}
                       className={`p-2.5 rounded-xl border text-right transition cursor-pointer flex flex-col gap-2 ${
                         isSelected
                           ? 'border-[#EA580C] ring-2 ring-[#EA580C]/25 bg-[#EFE9DC] dark:bg-[#132040]'
@@ -722,14 +734,14 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                       <div
                         className="w-full h-14 rounded-lg border p-1.5 flex flex-col justify-between overflow-hidden"
                         style={{
-                          backgroundColor: t.pageBgLight,
-                          borderColor: t.borderLight,
+                          backgroundColor: t.pageBg,
+                          borderColor: t.borderColor,
                         }}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span
                             className="h-2 w-10 rounded-sm"
-                            style={{ backgroundColor: t.inkLight }}
+                            style={{ backgroundColor: t.inkColor }}
                           />
                           <span
                             className="h-2.5 w-6 rounded-sm"
@@ -738,16 +750,16 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                         </div>
                         <div className="grid grid-cols-3 gap-1">
                           <div
-                            className="h-6 rounded border"
-                            style={{ backgroundColor: t.surfaceLight, borderColor: t.borderLight }}
+                            className={`h-6 border ${t.cardLayout === 'arch_dome' ? 'rounded-t-full rounded-b-sm' : 'rounded'}`}
+                            style={{ backgroundColor: t.surfaceBg, borderColor: t.borderColor }}
                           />
                           <div
-                            className="h-6 rounded border"
-                            style={{ backgroundColor: t.surfaceLight, borderColor: t.borderLight }}
+                            className={`h-6 border ${t.cardLayout === 'arch_dome' ? 'rounded-t-full rounded-b-sm' : 'rounded'}`}
+                            style={{ backgroundColor: t.surfaceBg, borderColor: t.borderColor }}
                           />
                           <div
-                            className="h-6 rounded border"
-                            style={{ backgroundColor: t.pageBgDark, borderColor: t.borderDark }}
+                            className={`h-6 border ${t.cardLayout === 'arch_dome' ? 'rounded-t-full rounded-b-sm' : 'rounded'}`}
+                            style={{ backgroundColor: t.heroBg, borderColor: t.heroBorder }}
                           />
                         </div>
                       </div>
@@ -758,7 +770,7 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                             {t.nameAr}
                           </p>
                           <p className="text-[9px] text-[#475569] dark:text-[#94A3B8] truncate">
-                            {t.subtitleAr}
+                            {t.architectureTagAr || t.taglineAr}
                           </p>
                         </div>
                         {isSelected && (
@@ -796,6 +808,7 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   const nextBuilder: MarketplaceBuilderConfig = {
                     ...builder,
                     themePreset: id as MarketThemePresetId,
+                    marketBgColor: '',
                     ...(nextOverrides !== undefined ? { customThemeOverrides: nextOverrides } : {}),
                   };
                   setBuilder(nextBuilder);
@@ -1581,14 +1594,14 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
             <div
               className="rounded-2xl border p-4 space-y-3 shadow-sm transition-colors"
               style={{
-                backgroundColor: activeThemeMeta.pageBgLight,
-                borderColor: activeThemeMeta.borderLight,
-                color: activeThemeMeta.inkLight,
+                backgroundColor: activeThemeMeta.pageBg,
+                borderColor: activeThemeMeta.borderColor,
+                color: activeThemeMeta.inkColor,
               }}
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black">معاينة حية: {activeThemeMeta.nameAr}</span>
-                <span className="text-[10px] font-bold" style={{ color: activeThemeMeta.accentBg }}>
+                <span className="text-[10px] font-bold" style={{ color: activeThemeMeta.accentText }}>
                   تحديث فوري
                 </span>
               </div>
@@ -1620,8 +1633,8 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
 
               {builder.heroEnabled && (
                 <div
-                  className="relative rounded-xl overflow-hidden border min-h-[180px] flex items-center"
-                  style={{ backgroundColor: activeThemeMeta.surfaceLight, borderColor: activeThemeMeta.borderLight }}
+                  className={`relative ${activeThemeMeta.cardRadiusClass} overflow-hidden border min-h-[180px] flex items-center`}
+                  style={{ backgroundColor: activeThemeMeta.heroBg, borderColor: activeThemeMeta.heroBorder }}
                 >
                   <img
                     src={builder.heroDesktopBg}
@@ -1635,18 +1648,18 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                     }`}
                   />
                   <div className="relative z-10 p-4 space-y-2 max-w-sm">
-                    <p className="text-[10px] font-black" style={{ color: activeThemeMeta.accentTextLight }}>
+                    <p className="text-[10px] font-black" style={{ color: activeThemeMeta.accentText }}>
                       {builder.heroEyebrow}
                     </p>
-                    <h3 className="text-base font-black" style={{ color: activeThemeMeta.inkLight }}>
+                    <h3 className="text-base font-black" style={{ color: activeThemeMeta.inkColor }}>
                       {builder.heroTitle}
                     </h3>
-                    <p className="text-[11px] line-clamp-2" style={{ color: activeThemeMeta.mutedLight }}>
+                    <p className="text-[11px] line-clamp-2" style={{ color: activeThemeMeta.mutedColor }}>
                       {builder.heroSubtitle}
                     </p>
                     <span
-                      className="inline-block px-3 py-1.5 rounded-lg text-white text-[10px] font-black"
-                      style={{ backgroundColor: activeThemeMeta.accentBg }}
+                      className={`inline-block px-3 py-1.5 ${activeThemeMeta.buttonRadiusClass} text-[10px] font-black`}
+                      style={{ backgroundColor: activeThemeMeta.accentBg, color: activeThemeMeta.accentInk }}
                     >
                       {builder.heroCtaText}
                     </span>
@@ -1684,11 +1697,11 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   .map((c, idx) => (
                     <span
                       key={c.id}
-                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap border"
+                      className={`px-2.5 py-1 ${activeThemeMeta.buttonRadiusClass} text-[10px] font-bold whitespace-nowrap border`}
                       style={
                         idx === 0
-                          ? { backgroundColor: activeThemeMeta.accentBg, color: '#FFFFFF', borderColor: activeThemeMeta.accentBg }
-                          : { backgroundColor: activeThemeMeta.surfaceLight, color: activeThemeMeta.inkLight, borderColor: activeThemeMeta.borderLight }
+                          ? { backgroundColor: activeThemeMeta.accentBg, color: activeThemeMeta.accentInk, borderColor: activeThemeMeta.accentBg }
+                          : { backgroundColor: activeThemeMeta.surfaceBg, color: activeThemeMeta.inkColor, borderColor: activeThemeMeta.borderColor }
                       }
                     >
                       {c.nameAr}
@@ -1701,22 +1714,22 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                 {[1, 2].map((n) => (
                   <div
                     key={n}
-                    className="rounded-lg border p-2 space-y-1"
-                    style={{ backgroundColor: activeThemeMeta.surfaceLight, borderColor: activeThemeMeta.borderLight }}
+                    className={`${activeThemeMeta.cardRadiusClass} border p-2 space-y-1`}
+                    style={{ backgroundColor: activeThemeMeta.surfaceBg, borderColor: activeThemeMeta.borderColor }}
                   >
                     <div
                       className="h-10 rounded border flex items-center justify-center text-[9px] font-bold"
-                      style={{ backgroundColor: activeThemeMeta.softLight, borderColor: activeThemeMeta.borderLight }}
+                      style={{ backgroundColor: activeThemeMeta.softBg, borderColor: activeThemeMeta.borderColor, color: activeThemeMeta.mutedColor }}
                     >
                       صورة مشغولة #{n}
                     </div>
-                    <p className="text-[10px] font-black truncate">معلقة مكرمية يدوية</p>
+                    <p className="text-[10px] font-black truncate" style={{ color: activeThemeMeta.inkColor }}>معلقة مكرمية يدوية</p>
                     {builder.showWorkshopOnCards && (
-                      <p className="text-[9px] font-bold truncate" style={{ color: activeThemeMeta.accentTextLight }}>
+                      <p className="text-[9px] font-bold truncate" style={{ color: activeThemeMeta.accentText }}>
                         ورشة: أنامل الشمساوية
                       </p>
                     )}
-                    <p className="text-[10px] font-mono font-black">450 ج.م</p>
+                    <p className="text-[10px] font-mono font-black" style={{ color: activeThemeMeta.priceColor }}>450 ج.م</p>
                   </div>
                 ))}
               </div>

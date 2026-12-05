@@ -34,14 +34,21 @@ if (typeof window !== 'undefined') {
   });
 }
 
-// Instant background PWA auto-update (refreshes automatically the moment a new Cloudflare deploy activates)
+// Controlled background PWA auto-update (strict cooldown prevents reload loops on mobile browsers)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   try {
     let hasReloadedForNewSw = false;
     const hadControllerInitially = Boolean(navigator.serviceWorker.controller);
+    const SW_RELOAD_COOLDOWN_KEY = 'alshams_sw_last_reload_at';
+    const SW_COOLDOWN_MS = 3 * 60 * 1000;
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadControllerInitially || hasReloadedForNewSw) return;
+      try {
+        const lastReload = Number(sessionStorage.getItem(SW_RELOAD_COOLDOWN_KEY) || 0);
+        if (lastReload && Date.now() - lastReload < SW_COOLDOWN_MS) return;
+        sessionStorage.setItem(SW_RELOAD_COOLDOWN_KEY, String(Date.now()));
+      } catch {}
       hasReloadedForNewSw = true;
       window.location.reload();
     });
@@ -49,24 +56,27 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
+        try {
+          const lastReload = Number(sessionStorage.getItem(SW_RELOAD_COOLDOWN_KEY) || 0);
+          if (lastReload && Date.now() - lastReload < SW_COOLDOWN_MS) return;
+        } catch {}
         updateSW(true);
       },
       onRegisteredSW(_swUrl, r) {
         if (!r) return;
-        // Defer first update check slightly so it never competes with login/boot network traffic
-        setTimeout(() => {
+        let lastCheckAt = Date.now();
+        const safeCheckUpdate = () => {
+          const now = Date.now();
+          if (now - lastCheckAt < 10 * 60 * 1000) return;
+          lastCheckAt = now;
           r.update().catch(() => {});
-        }, 8000);
-        setInterval(() => {
-          r.update().catch(() => {});
-        }, 5 * 60 * 1000);
-        const triggerUpdate = () => {
-          if (document.visibilityState === 'visible') {
-            r.update().catch(() => {});
-          }
         };
-        document.addEventListener('visibilitychange', triggerUpdate);
-        window.addEventListener('focus', triggerUpdate);
+        setInterval(safeCheckUpdate, 15 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            safeCheckUpdate();
+          }
+        });
       },
     });
   } catch (swErr) {

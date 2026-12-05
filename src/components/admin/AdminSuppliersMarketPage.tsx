@@ -37,7 +37,11 @@ import {
 } from '../../types/marketplaceBuilder';
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
-import { WORLD_STOREFRONT_THEME_LIST, normalizeStorefrontThemeId } from '../../lib/storefrontThemes';
+import {
+  WORLD_STOREFRONT_THEME_LIST,
+  normalizeStorefrontThemeId,
+  resolveStorefrontTheme,
+} from '../../lib/storefrontThemes';
 import {
   DEFAULT_SUPPLIERS_MARKET_BUILDER_CONFIG,
   SuppliersMarketBuilderConfig,
@@ -174,21 +178,22 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
   };
 
   const activeThemeMeta = useMemo(
-    () => resolveMarketThemePreset(builder.themePreset, builder.customThemeOverrides),
+    () => resolveStorefrontTheme(builder.themePreset, builder.customThemeOverrides),
     [builder.themePreset, builder.customThemeOverrides]
   );
 
   const quickThemeIds = useMemo<MarketThemePresetId[]>(() => {
     const base: MarketThemePresetId[] = [
       'shams_sand',
-      'nile_emerald',
-      'obsidian_luxe',
-      'royal_cobalt',
-      'cairo_atelier',
-      'tygos_1',
+      'arch_boutique',
+      'bento_studio',
+      'cinema_lookbook',
+      'pop_atelier',
+      'emerald_linen',
     ];
-    if (builder.themePreset && !base.includes(builder.themePreset)) {
-      return [builder.themePreset, ...base.slice(0, 5)];
+    const current = normalizeStorefrontThemeId(builder.themePreset);
+    if (current && !base.includes(current)) {
+      return [current, ...base.slice(0, 5)];
     }
     return base;
   }, [builder.themePreset]);
@@ -599,13 +604,19 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {quickThemeIds.map((presetId) => {
-                  const t = MARKET_THEME_PRESETS[presetId] || MARKET_THEME_PRESETS.shams_sand;
-                  const isSelected = builder.themePreset === presetId;
+                  const t = resolveStorefrontTheme(presetId);
+                  const isSelected = normalizeStorefrontThemeId(builder.themePreset) === t.id;
                   return (
                     <button
                       key={presetId}
                       type="button"
-                      onClick={() => setBuilder((prev) => ({ ...prev, themePreset: presetId }))}
+                      onClick={() => {
+                        const nextBuilder: SuppliersMarketBuilderConfig = {
+                          ...builder,
+                          themePreset: t.id as MarketThemePresetId,
+                        };
+                        void applyAndSaveBuilder(nextBuilder);
+                      }}
                       className={`p-2.5 rounded-xl border text-right transition cursor-pointer flex flex-col gap-2 ${
                         isSelected
                           ? 'border-[#EA580C] ring-2 ring-[#EA580C]/25 bg-[#EFE9DC] dark:bg-[#132040]'
@@ -614,22 +625,33 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                     >
                       <div
                         className="w-full h-14 rounded-lg border p-1.5 flex flex-col justify-between overflow-hidden"
-                        style={{ backgroundColor: t.pageBgLight, borderColor: t.borderLight }}
+                        style={{ backgroundColor: t.pageBg, borderColor: t.borderColor }}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="h-2 w-10 rounded-sm" style={{ backgroundColor: t.inkLight }} />
+                          <span className="h-2 w-10 rounded-sm" style={{ backgroundColor: t.inkColor }} />
                           <span className="h-2.5 w-6 rounded-sm" style={{ backgroundColor: t.accentBg }} />
                         </div>
                         <div className="grid grid-cols-3 gap-1">
-                          <div className="h-6 rounded border" style={{ backgroundColor: t.surfaceLight, borderColor: t.borderLight }} />
-                          <div className="h-6 rounded border" style={{ backgroundColor: t.surfaceLight, borderColor: t.borderLight }} />
-                          <div className="h-6 rounded border" style={{ backgroundColor: t.pageBgDark, borderColor: t.borderDark }} />
+                          <div
+                            className={`h-6 border ${t.cardLayout === 'arch_dome' ? 'rounded-t-full rounded-b-sm' : 'rounded'}`}
+                            style={{ backgroundColor: t.surfaceBg, borderColor: t.borderColor }}
+                          />
+                          <div
+                            className={`h-6 border ${t.cardLayout === 'arch_dome' ? 'rounded-t-full rounded-b-sm' : 'rounded'}`}
+                            style={{ backgroundColor: t.surfaceBg, borderColor: t.borderColor }}
+                          />
+                          <div
+                            className={`h-6 border ${t.cardLayout === 'arch_dome' ? 'rounded-t-full rounded-b-sm' : 'rounded'}`}
+                            style={{ backgroundColor: t.heroBg, borderColor: t.heroBorder }}
+                          />
                         </div>
                       </div>
                       <div className="flex items-center justify-between gap-1">
                         <div className="min-w-0">
                           <p className="text-[11px] font-black truncate">{t.nameAr}</p>
-                          <p className="text-[9px] text-[#475569] dark:text-[#94A3B8] truncate">{t.subtitleAr}</p>
+                          <p className="text-[9px] text-[#475569] dark:text-[#94A3B8] truncate">
+                            {t.architectureTagAr || t.taglineAr}
+                          </p>
                         </div>
                         {isSelected && (
                           <span className="w-5 h-5 rounded-full bg-[#EA580C] text-white flex items-center justify-center shrink-0">
@@ -931,9 +953,9 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
               <div
                 className="rounded-xl border overflow-hidden space-y-3 p-3"
                 style={{
-                  backgroundColor: activeThemeMeta.pageBgLight,
-                  borderColor: activeThemeMeta.borderLight,
-                  color: activeThemeMeta.inkLight,
+                  backgroundColor: activeThemeMeta.pageBg,
+                  borderColor: activeThemeMeta.borderColor,
+                  color: activeThemeMeta.inkColor,
                 }}
               >
                 {builder.tickerBanner.enabled && (
@@ -947,15 +969,15 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
 
                 {builder.heroEnabled && (
                   <div
-                    className="rounded-xl p-3 border space-y-1"
+                    className={`${activeThemeMeta.cardRadiusClass} p-3 border space-y-1`}
                     style={{
-                      backgroundColor: activeThemeMeta.surfaceLight,
-                      borderColor: activeThemeMeta.borderLight,
+                      backgroundColor: activeThemeMeta.heroBg,
+                      borderColor: activeThemeMeta.heroBorder,
                     }}
                   >
                     <p
                       className="text-[10px] font-black"
-                      style={{ color: activeThemeMeta.accentTextLight }}
+                      style={{ color: activeThemeMeta.accentText }}
                     >
                       {builder.heroEyebrow}
                     </p>
@@ -966,49 +988,49 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
 
                 <div className="grid grid-cols-3 gap-1.5 text-[10px] font-black text-center">
                   <div
-                    className="p-2 rounded-lg border"
+                    className={`p-2 ${activeThemeMeta.buttonRadiusClass} border`}
                     style={{
                       backgroundColor:
                         builder.defaultViewMode === 'suppliers'
                           ? activeThemeMeta.accentBg
-                          : activeThemeMeta.surfaceLight,
+                          : activeThemeMeta.surfaceBg,
                       color:
                         builder.defaultViewMode === 'suppliers'
-                          ? '#FFFFFF'
-                          : activeThemeMeta.inkLight,
-                      borderColor: activeThemeMeta.borderLight,
+                          ? activeThemeMeta.accentInk
+                          : activeThemeMeta.inkColor,
+                      borderColor: activeThemeMeta.borderColor,
                     }}
                   >
                     دليل الموردين ({overview.suppliers.length})
                   </div>
                   <div
-                    className="p-2 rounded-lg border"
+                    className={`p-2 ${activeThemeMeta.buttonRadiusClass} border`}
                     style={{
                       backgroundColor:
                         builder.defaultViewMode === 'materials'
                           ? activeThemeMeta.accentBg
-                          : activeThemeMeta.surfaceLight,
+                          : activeThemeMeta.surfaceBg,
                       color:
                         builder.defaultViewMode === 'materials'
-                          ? '#FFFFFF'
-                          : activeThemeMeta.inkLight,
-                      borderColor: activeThemeMeta.borderLight,
+                          ? activeThemeMeta.accentInk
+                          : activeThemeMeta.inkColor,
+                      borderColor: activeThemeMeta.borderColor,
                     }}
                   >
                     الخامات ({overview.catalogItems.length})
                   </div>
                   <div
-                    className="p-2 rounded-lg border"
+                    className={`p-2 ${activeThemeMeta.buttonRadiusClass} border`}
                     style={{
                       backgroundColor:
                         builder.defaultViewMode === 'compare'
                           ? activeThemeMeta.accentBg
-                          : activeThemeMeta.surfaceLight,
+                          : activeThemeMeta.surfaceBg,
                       color:
                         builder.defaultViewMode === 'compare'
-                          ? '#FFFFFF'
-                          : activeThemeMeta.inkLight,
-                      borderColor: activeThemeMeta.borderLight,
+                          ? activeThemeMeta.accentInk
+                          : activeThemeMeta.inkColor,
+                      borderColor: activeThemeMeta.borderColor,
                     }}
                   >
                     مقارنة الأسعار
