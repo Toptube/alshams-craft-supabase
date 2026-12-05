@@ -163,14 +163,14 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
 
         for (const item of batch) {
           setCloudMediaProgress(
-            `جاري ضغط "${item.label}" (${item.sizeKb} ك.ب → ≤ 95 ك.ب)... [تم تنظيف ${totalFixed}]`
+            `ضغط "${item.label}" (${item.sizeKb} ك.ب → ≤ 48 ك.ب)... [${totalFixed}]`
           );
           const isLogo = item.column === 'logo_url' || item.column === 'personal_avatar';
           const compressed = await compressImageDataUrl(item.dataUrl, {
-            maxWidth: isLogo ? 512 : 960,
-            maxHeight: isLogo ? 512 : 960,
-            targetMaxKb: isLogo ? 75 : 95,
-            initialQuality: 0.78,
+            maxWidth: isLogo ? 420 : 840,
+            maxHeight: isLogo ? 420 : 840,
+            targetMaxKb: isLogo ? 28 : 48,
+            initialQuality: 0.76,
             preserveTransparency: item.column === 'logo_url',
           });
           const repRes = await fetch('/api/admin/media/replace-compressed', {
@@ -547,13 +547,13 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
   const archivedCoupons = useMemo(() => builder.coupons.filter((c) => c.visible === false), [builder.coupons]);
 
   const builderTabs: { id: BuilderTabId; label: string }[] = [
-    { id: 'builder', label: 'الواجهة والثيمات' },
-    { id: 'promotions_loyalty', label: `الكوبونات والولاء (${activeCoupons.filter((c) => c.active).length})` },
-    { id: 'fx_rates', label: 'العملات وأسعار الصرف' },
-    { id: 'categories_matrices', label: 'التصنيفات والمصفوفات' },
-    { id: 'products_search', label: `المنتجات والأقسام (${cloudProducts.length})` },
-    { id: 'orders_shipping', label: `الطلبات والشحن (${ordersList.length})` },
-    { id: 'qr_poster', label: 'QR وبوستر السوق' },
+    { id: 'builder', label: 'الواجهة والسمات' },
+    { id: 'promotions_loyalty', label: `العروض (${activeCoupons.filter((c) => c.active).length})` },
+    { id: 'fx_rates', label: 'العملات' },
+    { id: 'categories_matrices', label: 'التصنيفات' },
+    { id: 'products_search', label: `المنتجات (${cloudProducts.length})` },
+    { id: 'orders_shipping', label: `الطلبات (${ordersList.length})` },
+    { id: 'qr_poster', label: 'QR والبوستر' },
   ];
 
   const getTickerBgStyle = (hex?: string) => {
@@ -564,66 +564,96 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-5 pb-12">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D4CCBC] dark:border-[#22355E]">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-3 py-2 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5 cursor-pointer"
-          >
-            <ArrowRight className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
-            <span>رجوع</span>
-          </button>
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="إغلاق"
-            title="إغلاق"
-            className="w-9 h-9 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-rose-500 hover:text-rose-600 text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-          <div>
-            <h1 className="text-base sm:text-xl font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-[#EA580C] dark:text-[#FBBF24]" />
-              <span>لوحة تحكم سوق الشمساوية (No-Code Builder)</span>
-            </h1>
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 space-y-4 pb-12" dir="rtl">
+      {/* Studio-Grade Quick-Control Header Bar */}
+      <div className="rounded-2xl bg-[#0C1427] text-[#F7F3EA] border border-[#22355E] p-3 sm:p-4 space-y-3 shadow-md">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <ArrowRight className="w-4 h-4 text-[#FBBF24]" />
+              <span>رجوع</span>
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-lg font-black flex items-center gap-1.5 truncate">
+                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 text-[#FBBF24] shrink-0" />
+                <span className="truncate">استوديو سوق الشمساوية</span>
+              </h1>
+              <p className="text-[11px] text-[#CBD5E1] truncate">
+                السمة الحالية: <span className="text-[#FBBF24] font-black">{activeThemeMeta.nameAr}</span> · {cloudProducts.length} منتج
+              </p>
+            </div>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={centralMarketUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-3 py-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-bold text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5"
-          >
-            <ExternalLink className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24]" />
-            <span>معاينة السوق</span>
-          </a>
 
           <button
             type="button"
             disabled={savingMarketSettings}
             onClick={() => applyAndSaveBuilder(builder)}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#C2410C] via-[#EA580C] to-[#D97706] hover:from-[#9A3412] hover:to-[#EA580C] text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+            className="h-9 px-3.5 rounded-xl bg-gradient-to-l from-[#EA580C] to-[#D97706] hover:opacity-95 text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
           >
-            <Save className="w-4 h-4" />
-            <span>{savingMarketSettings ? 'جاري النشر...' : 'حفظ ونشر على السوق فوراً'}</span>
+            <Save className="w-3.5 h-3.5" />
+            <span>{savingMarketSettings ? 'نشر...' : 'حفظ ونشر'}</span>
           </button>
+        </div>
+
+        {/* Compact Mobile-Safe Studio Actions Grid */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('builder');
+              setIsThemeStoreOpen(true);
+            }}
+            className="h-9 px-2.5 rounded-xl bg-[#EA580C]/20 hover:bg-[#EA580C]/35 border border-[#EA580C]/50 text-[#FDE68A] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+          >
+            <Palette className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">السمات ({WORLD_STOREFRONT_THEME_LIST.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('builder');
+              setShowProCustomizer((v) => !v);
+            }}
+            className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+          >
+            <Sliders className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
+            <span className="truncate">الألوان والخط</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onCopyMarketUrl}
+            className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+          >
+            <Copy className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+            <span className="truncate">نسخ الرابط</span>
+          </button>
+
+          <a
+            href={centralMarketUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center justify-center gap-1.5 transition"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <span className="truncate">معاينة حية</span>
+          </a>
         </div>
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
         {builderTabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setActiveTab(t.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap border transition cursor-pointer shrink-0 ${
+            className={`px-3 py-2 rounded-xl text-xs font-black whitespace-nowrap border transition cursor-pointer shrink-0 ${
               activeTab === t.id
                 ? 'bg-[#0C1427] text-[#FBBF24] border-[#0C1427] dark:bg-[#EA580C] dark:text-white dark:border-[#EA580C]'
                 : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#334155] dark:text-[#CBD5E1] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'

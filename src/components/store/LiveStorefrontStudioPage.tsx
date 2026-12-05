@@ -637,7 +637,7 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
           hiddenSections,
         });
         saveStoredArtisanStoreConfig(tenantId, nextCfg);
-        await Promise.all([
+        const [cfgRes] = await Promise.all([
           saveArtisanStoreConfigCloud(tenantId, nextCfg, profile.email),
           saveWorkshopStoreLayout(tenantId, layoutCols, productOrder, profile.email),
         ]);
@@ -645,7 +645,11 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
         setHasUnsavedChanges(false);
         playSuccessSound();
         triggerHaptic(30);
-        showToast('تم نشر متجرك بكل التعديلات والترتيب الجديد بنجاح 🚀');
+        showToast(
+          cfgRes?.cloudSynced
+            ? 'تم نشر متجرك سحابياً بكل التعديلات والسمة للعملاء بنجاح 🚀'
+            : `تم الحفظ محلياً — تعذر الرفع السحابي${cfgRes?.error ? ` (${cfgRes.error})` : ''}، تحقق من تسجيل الدخول.`
+        );
       }
     } finally {
       setPublishing(false);
@@ -1830,11 +1834,16 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
             await saveWorkshopStoreLayout(
               tenantId,
               spec.defaultLayoutCols || 2,
-              productOrder
+              productOrder,
+              profile.email
             ).catch(() => {});
-            await saveArtisanStoreConfigCloud(tenantId, nextArtCfg, profile.email).catch(() => {});
+            const cfgRes = await saveArtisanStoreConfigCloud(tenantId, nextArtCfg, profile.email);
             setHasUnsavedChanges(false);
-            showToast('✓ تم تفعيل السمة وتنسيقها المعماري وحفظها لعملائك فورياً!');
+            showToast(
+              cfgRes?.cloudSynced
+                ? '✓ تم تفعيل السمة وحفظها سحابياً لعملائك فورياً!'
+                : `تم حفظ السمة محلياً فقط — تعذرت المزامنة السحابية${cfgRes?.error ? ` (${cfgRes.error})` : ''}.`
+            );
           }
         }}
       />

@@ -405,10 +405,10 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
     const mode = cropperState.mode;
     setCropperState({ isOpen: false, imageSrc: null, mode: 'cover' });
     const safeCompressed = await compressImageDataUrl(croppedDataUrl, {
-      maxWidth: mode === 'avatar' ? 512 : 1280,
-      maxHeight: mode === 'avatar' ? 512 : 720,
-      targetMaxKb: mode === 'avatar' ? 75 : 120,
-      initialQuality: 0.78,
+      maxWidth: mode === 'avatar' ? 420 : 1120,
+      maxHeight: mode === 'avatar' ? 420 : 630,
+      targetMaxKb: mode === 'avatar' ? 28 : 65,
+      initialQuality: 0.76,
     }).catch(() => croppedDataUrl);
 
     if (mode === 'avatar') {

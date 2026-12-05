@@ -2886,6 +2886,8 @@ export const App: React.FC = () => {
     if (!profile) return;
     const isSup = (profile as any)?.accountRole === 'supplier';
     try {
+      let cloudSynced = false;
+      let syncError = '';
       if (isSup) {
         const cachedRaw = localStorage.getItem('alshams_supplier_profile');
         let supObj: any = null;
@@ -2898,6 +2900,8 @@ export const App: React.FC = () => {
           ...(options?.overrides !== undefined ? { customThemeOverrides: options.overrides } : {}),
         };
         const res = await updateSupplierStoreConfig(nextStoreConfig);
+        cloudSynced = Boolean(res.success && res.supplier);
+        syncError = res.error || '';
         if (res.success && res.supplier) {
           localStorage.setItem('alshams_supplier_profile', JSON.stringify(res.supplier));
         }
@@ -2910,17 +2914,23 @@ export const App: React.FC = () => {
           ...(options?.overrides !== undefined ? { customThemeOverrides: options.overrides } : {}),
         };
         saveStoredArtisanStoreConfig(wid, nextCfg);
-        saveArtisanStoreConfigCloud(wid, nextCfg, profile.email).catch(() => {});
+        const res = await saveArtisanStoreConfigCloud(wid, nextCfg, profile.email);
+        cloudSynced = Boolean(res.cloudSynced);
+        syncError = res.error || '';
       }
-      setGlobalThemeStoreToast('تم تفعيل السمة الجديدة على متجرك بنجاح');
-      window.setTimeout(() => setGlobalThemeStoreToast(null), 3200);
+      setGlobalThemeStoreToast(
+        cloudSynced
+          ? 'تم تفعيل وحفظ السمة سحابياً على متجرك للعملاء بنجاح ✅'
+          : `تم حفظ السمة محلياً فقط — تعذرت المزامنة السحابية${syncError ? ` (${syncError})` : ''}، أعد تسجيل الدخول وحاول مجدداً.`
+      );
+      window.setTimeout(() => setGlobalThemeStoreToast(null), cloudSynced ? 3200 : 5000);
       if (options?.openStudio) {
         setIsGlobalThemeStoreOpen(false);
         navigateTo('my_store_studio');
       }
     } catch {
-      setGlobalThemeStoreToast('تم حفظ السمة محلياً بنجاح');
-      window.setTimeout(() => setGlobalThemeStoreToast(null), 2600);
+      setGlobalThemeStoreToast('تم حفظ السمة محلياً — تعذر الاتصال بالسحابة حالياً');
+      window.setTimeout(() => setGlobalThemeStoreToast(null), 3500);
     }
   };
 

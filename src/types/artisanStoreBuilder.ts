@@ -444,8 +444,10 @@ export async function saveArtisanStoreConfigCloud(
   workshopId: string,
   cfg: ArtisanStoreConfig,
   userEmail?: string
-): Promise<{ success: boolean; cloudSynced?: boolean; config: ArtisanStoreConfig }> {
+): Promise<{ success: boolean; cloudSynced?: boolean; error?: string; config: ArtisanStoreConfig }> {
   const saved = saveStoredArtisanStoreConfig(workshopId, cfg);
+  let lastError: string | undefined;
+
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (userEmail) headers['x-user-email'] = userEmail;
@@ -461,19 +463,71 @@ export async function saveArtisanStoreConfigCloud(
       }
     } catch {}
 
-    const payloadStr = JSON.stringify({ workshopId, storeConfig: saved });
-    const res = await fetch('/api/store/config', {
-      method: 'POST',
-      keepalive: payloadStr.length < 55_000,
-      headers,
-      body: payloadStr,
-    });
-    if (res.ok) {
+    // 1. Primary path: Worker /api/store/config (handles storage offloading, workshops + platform_settings write, Telegram catch-up)
+    try {
+      const payloadStr = JSON.stringify({ workshopId, storeConfig: saved });
+      const res = await fetch('/api/store/config', {
+        method: 'POST',
+        keepalive: payloadStr.length < 55_000,
+        headers,
+        body: payloadStr,
+      });
       const json = await res.json().catch(() => ({}));
-      return { success: true, cloudSynced: Boolean(json.cloudSynced), config: saved };
+      if (res.ok && json?.cloudSynced) {
+        return { success: true, cloudSynced: true, config: saved };
+      }
+      lastError = json?.error || (!res.ok ? `HTTP ${res.status}` : 'تعذر تأكيد الحفظ السحابي');
+    } catch (err: any) {
+      lastError = err?.message || 'تعذر الاتصال بالخادم';
     }
-  } catch {}
-  return { success: true, cloudSynced: false, config: saved };
+
+    // 2. Direct authenticated Supabase fallback (ensures theme/Telegram STILL sync even if edge endpoint returns 401/502)
+    if (workshopId && workshopId !== 'ALL_WORKSHOPS') {
+      const nowIso = new Date().toISOString();
+      let directOk = false;
+
+      // 2a. Patch workshops.store_config + telegram columns directly
+      try {
+        const wsPatch: Record<string, any> = {
+          store_config: saved,
+          telegram_enabled: (saved as Record<string, any>).telegramEnabled !== false,
+          updated_at: nowIso,
+        };
+        if (saved.telegramChatId?.trim()) wsPatch.telegram_chat_id = saved.telegramChatId.trim();
+        if (saved.telegramBotToken?.trim()) wsPatch.telegram_bot_token = saved.telegramBotToken.trim();
+        const { error: wsErr } = await supabase
+          .from('workshops')
+          .update(wsPatch)
+          .eq('id', workshopId);
+        if (!wsErr) directOk = true;
+        else if (!lastError) lastError = wsErr.message;
+      } catch {}
+
+      // 2b. Upsert platform_settings key workshop_store_config:<workshopId>
+      try {
+        const { error: psErr } = await supabase
+          .from('platform_settings')
+          .upsert(
+            {
+              key: `workshop_store_config:${workshopId}`,
+              value: saved,
+              updated_at: nowIso,
+            },
+            { onConflict: 'key' }
+          );
+        if (!psErr) directOk = true;
+        else if (!lastError) lastError = psErr.message;
+      } catch {}
+
+      if (directOk) {
+        return { success: true, cloudSynced: true, config: saved };
+      }
+    }
+  } catch (err: any) {
+    lastError = err?.message || lastError;
+  }
+
+  return { success: true, cloudSynced: false, error: lastError, config: saved };
 }
 
 export interface ResolvedOfferPricing {

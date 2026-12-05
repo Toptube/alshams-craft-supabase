@@ -391,12 +391,15 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
     try {
       const res = await saveArtisanStoreConfigCloud(tenantId, nextCfg, profile.email);
       setStoreConfig(res.config);
-      playSuccessSound();
-      showNotice(
-        res.cloudSynced
-          ? '✓ تم حفظ إعدادات متجرك وتحديثها مباشرة للعملاء!'
-          : '✓ تم حفظ إعدادات متجرك محلياً بنجاح'
-      );
+      if (res.cloudSynced) {
+        playSuccessSound();
+        showNotice('✓ تم حفظ إعدادات متجرك وتحديثها سحابياً للعملاء مباشرة!');
+      } else {
+        playAlertSound();
+        showNotice(
+          `⚠️ تم الحفظ محلياً فقط — تعذر الرفع للسحابة${res.error ? ` (${res.error})` : ''}، أعد تسجيل الدخول وحاول مجدداً.`
+        );
+      }
     } finally {
       setSavingConfig(false);
     }
@@ -494,10 +497,17 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
         await tenantStorage.mutateProduct(syncedRec);
         setProducts((prev) => prev.map((p) => (p.id === syncedRec.id ? syncedRec : p)));
       }
-      playSuccessSound();
-      showNotice(
-        `✓ تم حفظ ومزامنة تعديلات "${normalizedUpdated.productName}" لحظياً في الكتالوج والمتجر والسوق!`
-      );
+      if (pubRes?.cloudSynced) {
+        playSuccessSound();
+        showNotice(
+          `✓ تم حفظ ومزامنة تعديلات "${normalizedUpdated.productName}" سحابياً في الكتالوج والمتجر والسوق!`
+        );
+      } else {
+        playAlertSound();
+        showNotice(
+          `⚠️ تم حفظ "${normalizedUpdated.productName}" محلياً فقط — تعذر تحديثه سحابياً${pubRes?.error ? ` (${pubRes.error})` : ''}، حاول مجدداً.`
+        );
+      }
     } else {
       playSuccessSound();
       showNotice(`✓ تم حفظ تعديلات "${normalizedUpdated.productName}" في الكتالوج بنجاح.`);
@@ -1408,11 +1418,11 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
             onUploadCoverFile={async (file) => {
               setUploadingStudioCover(true);
               try {
-                const dataUrl = await compressImageFileToDataUrl(file, 1200, 0.78);
+                const dataUrl = await compressImageFileToDataUrl(file, 1100, 620, 0.76);
                 const next = { ...storeConfig, coverUrl: dataUrl, showCover: true };
                 setStoreConfig(next);
                 saveStoredArtisanStoreConfig(tenantId, next);
-                showNotice('تم تحديث صورة غلاف المتجر — اضغط «حفظ» للنشر السحابي');
+                showNotice('تم تحديث وضغط غلاف المتجر — اضغط «حفظ» للنشر السحابي');
               } catch {
                 showNotice('تعذر قراءة الصورة');
               } finally {

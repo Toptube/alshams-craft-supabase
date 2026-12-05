@@ -4543,6 +4543,24 @@ async function saveEdgeWorkshopStoreConfig(
 ): Promise<boolean> {
   if (!workshopId) return false;
   const nowIso = new Date().toISOString();
+
+  // Auto-offload any inline base64 images inside storeConfig to Supabase Storage so config writes stay tiny & instant
+  const cleanConfig: Record<string, any> = { ...mergedStoreConfig };
+  const imageFields = ['logoArUrl', 'logoEnUrl', 'logoUrl', 'brandLogoUrl', 'coverUrl', 'bannerImageUrl', 'heroBannerUrl', 'promoBannerImageUrl'];
+  for (const field of imageFields) {
+    const val = cleanConfig[field];
+    if (typeof val === 'string' && val.startsWith('data:image/') && val.length > 45_000) {
+      const uploaded = await uploadDataUriToEdgeSupabaseStorage(
+        env,
+        val,
+        `migrated/store-config/${workshopId}-${field}`
+      ).catch(() => null);
+      if (uploaded) {
+        cleanConfig[field] = uploaded;
+      }
+    }
+  }
+
   const upRes = await supabaseRestFetch(env, 'platform_settings?on_conflict=key', {
     method: 'POST',
     headers: {
@@ -4551,28 +4569,31 @@ async function saveEdgeWorkshopStoreConfig(
     },
     body: JSON.stringify({
       key: `workshop_store_config:${workshopId}`,
-      value: mergedStoreConfig,
+      value: cleanConfig,
       updated_at: nowIso,
     }),
-  });
-  // Best-effort mirror into workshops columns once SQL migration adds store_config & telegram columns
+  }).catch(() => null);
+
+  let wsPatchedOk = false;
   try {
-    const tgChatId = String(mergedStoreConfig?.telegramChatId || mergedStoreConfig?.telegram_chat_id || '').trim();
-    const tgToken = String(mergedStoreConfig?.telegramBotToken || mergedStoreConfig?.telegram_bot_token || '').trim();
+    const tgChatId = String(cleanConfig?.telegramChatId || cleanConfig?.telegram_chat_id || '').trim();
+    const tgToken = String(cleanConfig?.telegramBotToken || cleanConfig?.telegram_bot_token || '').trim();
     const wsPatch: Record<string, any> = {
-      store_config: mergedStoreConfig,
-      telegram_enabled: mergedStoreConfig?.telegramEnabled !== false,
+      store_config: cleanConfig,
+      telegram_enabled: cleanConfig?.telegramEnabled !== false,
       updated_at: nowIso,
     };
     if (tgChatId) wsPatch.telegram_chat_id = tgChatId;
     if (tgToken) wsPatch.telegram_bot_token = tgToken;
-    await supabaseRestFetch(env, `workshops?id=eq.${encodeURIComponent(workshopId)}`, {
+    const wsRes = await supabaseRestFetch(env, `workshops?id=eq.${encodeURIComponent(workshopId)}`, {
       method: 'PATCH',
-      headers: { Prefer: 'return=minimal' },
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify(wsPatch),
-    }).catch(() => {});
+    }).catch(() => null);
+    wsPatchedOk = Boolean(wsRes && wsRes.ok);
   } catch {}
-  return Boolean(upRes && upRes.ok);
+
+  return Boolean((upRes && upRes.ok) || wsPatchedOk);
 }
 
 async function handleEdgePublishMarketplaceProduct(request: Request, env: CloudflareEnv): Promise<Response> {
@@ -4689,6 +4710,22 @@ async function handleEdgePublishMarketplaceProduct(request: Request, env: Cloudf
     const errText = upRes ? await upRes.text().catch(() => '') : '';
     return jsonResponse({ success: false, cloudSynced: false, cloudError: errText || 'تعذر المزامنة السحابية' }, 502);
   }
+
+  // Mirror updated price & details to products table (best-effort) so Catalog, Storefront & Market stay 100% locked in sync
+  try {
+    await supabaseRestFetch(env, `products?id=eq.${encodeURIComponent(String(product.id))}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        product_name: supaRow.product_name,
+        retail_price: supaRow.retail_price,
+        store_price: supaRow.store_price,
+        wholesale_price: supaRow.wholesale_price,
+        image_url: supaRow.image_url,
+        updated_at: nowIso,
+      }),
+    }).catch(() => {});
+  } catch {}
 
   return jsonResponse({ success: true, cloudSynced: true, product: supaRow });
 }
@@ -4916,9 +4953,10 @@ async function handleEdgeSaveStoreConfig(
     return jsonResponse({ error: 'تعذر تحديد الورشة المطلوبة' }, 400);
   }
 
-  // Verify ownership if non-super-admin
+  // Verify ownership if non-super-admin (supports UUID, store_slug, owner_uid, or email lookup)
   const existingWs =
     (await querySingleSupabaseRow(env, 'workshops', 'id', targetWid, false)) ||
+    (await querySingleSupabaseRow(env, 'workshops', 'store_slug', targetWid, true)) ||
     (await querySingleSupabaseRow(env, 'workshops', 'owner_uid', caller.id, false)) ||
     (caller.email ? await querySingleSupabaseRow(env, 'workshops', 'email', caller.email, true) : null);
 

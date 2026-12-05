@@ -707,15 +707,18 @@ export function saveStoredMarketBuilderConfig(cfg: MarketplaceBuilderConfig): vo
 
 export async function compressImageFileToDataUrl(
   file: File,
-  maxWidth = 1280,
-  maxHeight = 1280,
-  quality = 0.8
+  maxWidth = 960,
+  maxHeight = 960,
+  quality = 0.76
 ): Promise<string> {
+  const safeMaxW = Number.isFinite(maxWidth) && maxWidth >= 64 ? maxWidth : 960;
+  const safeMaxH = Number.isFinite(maxHeight) && maxHeight >= 64 ? maxHeight : safeMaxW;
+  const safeQuality = Number.isFinite(quality) && quality > 0.1 && quality <= 1 ? quality : 0.76;
   return compressImageFile(file, {
-    maxWidth,
-    maxHeight,
-    initialQuality: quality,
-    targetMaxKb: maxWidth > 1100 ? 155 : 95,
-    preserveTransparency: file.type === 'image/png' && maxWidth <= 512,
+    maxWidth: safeMaxW,
+    maxHeight: safeMaxH,
+    initialQuality: safeQuality,
+    targetMaxKb: safeMaxW > 1100 ? 68 : safeMaxW <= 512 ? 28 : 48,
+    preserveTransparency: file.type === 'image/png' && safeMaxW <= 512,
   });
 }

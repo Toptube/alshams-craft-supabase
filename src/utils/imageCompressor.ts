@@ -20,10 +20,10 @@ export async function compressImageDataUrl(
   if (!trimmed || !trimmed.startsWith('data:image/')) return trimmed;
 
   const {
-    maxWidth = 960,
-    maxHeight = 960,
-    targetMaxKb = 105,
-    initialQuality = 0.8,
+    maxWidth = 900,
+    maxHeight = 900,
+    targetMaxKb = 48,
+    initialQuality = 0.76,
     preserveTransparency = false,
   } = options;
 
@@ -136,10 +136,10 @@ export async function compressImageFile(
   options: ImageCompressionOptions = {}
 ): Promise<string> {
   const {
-    maxWidth = 800,
-    maxHeight = 800,
-    targetMaxKb = 95,
-    initialQuality = 0.8,
+    maxWidth = 840,
+    maxHeight = 840,
+    targetMaxKb = 45,
+    initialQuality = 0.76,
     preserveTransparency = false,
   } = options;
 

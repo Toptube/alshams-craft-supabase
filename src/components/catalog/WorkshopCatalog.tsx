@@ -758,9 +758,11 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
 
       // Immediately sync updated price & specs to live Storefront & Market in cloud
       let cloudSynced = false;
+      let syncErr = '';
       if (updated.inStore !== false || updated.inMarket || marketStatusMap[updated.id]) {
         const pubRes = await publishProductToMarketplace(updated, profile).catch(() => null);
         cloudSynced = Boolean(pubRes?.cloudSynced);
+        syncErr = pubRes?.error || '';
         if (pubRes?.status) {
           setMarketStatusMap((prev) => ({ ...prev, [updated.id]: pubRes.status }));
         }
@@ -769,13 +771,20 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
       // Update in memory state immediately
       setAllProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
 
-      playSuccessSound();
-      setNotice(
-        cloudSynced
-          ? '✓ تم حفظ ومزامنة تعديلات "' + updated.productName + '" سحابياً في الكتالوج والمتجر والسوق!'
-          : 'تم حفظ التعديل محلياً وجارٍ مزامنته سحابياً مع المتجر والسوق...'
-      );
-      setTimeout(() => setNotice(''), 3500);
+      if (cloudSynced || (updated.inStore === false && !updated.inMarket)) {
+        playSuccessSound();
+        setNotice(
+          cloudSynced
+            ? '✓ تم حفظ ومزامنة تعديلات "' + updated.productName + '" سحابياً في الكتالوج والمتجر والسوق!'
+            : '✓ تم حفظ تعديلات "' + updated.productName + '" في الكتالوج بنجاح.'
+        );
+      } else {
+        playAlertSound();
+        setNotice(
+          `⚠️ تم حفظ "${updated.productName}" محلياً فقط — تعذر تحديثه سحابياً${syncErr ? ` (${syncErr})` : ''}، أعد تسجيل الدخول وحاول مجدداً.`
+        );
+      }
+      setTimeout(() => setNotice(''), 4000);
       setEditingRecord(null);
     } catch (err: any) {
       console.error('Failed to update product specs:', err);
@@ -1018,13 +1027,16 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
         setMarketStatusMap((prev) => ({ ...prev, [p.id]: pubRes.status }));
       }
       setAllProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-      playSuccessSound();
-      setNotice(
-        pubRes?.cloudSynced
-          ? `✓ تم تحديث ومزامنة سعر وتفاصيل "${p.productName}" سحابياً في الكتالوج والمتجر والسوق!`
-          : `تم تحديث السعر محلياً وجارٍ مزامنته سحابياً لـ "${p.productName}"...`
-      );
-      setTimeout(() => setNotice(''), 4000);
+      if (pubRes?.cloudSynced) {
+        playSuccessSound();
+        setNotice(`✓ تم تحديث ومزامنة سعر وتفاصيل "${p.productName}" سحابياً في الكتالوج والمتجر والسوق!`);
+      } else {
+        playAlertSound();
+        setNotice(
+          `⚠️ تم حفظ السعر محلياً فقط لـ "${p.productName}" — تعذر التحديث السحابي${pubRes?.error ? ` (${pubRes.error})` : ''}، حاول مجدداً.`
+        );
+      }
+      setTimeout(() => setNotice(''), 4200);
     } catch (err: any) {
       console.error('Failed to update store details:', err);
       setNotice('حدث خطأ أثناء حفظ بيانات المتجر.');

@@ -273,14 +273,14 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
           updateTask(
             'compress',
             'running',
-            `جاري ضغط "${item.label}" (${item.sizeKb} ك.ب ← أقل من 95 ك.ب)... [تم تنظيف ${totalFixed}]`
+            `ضغط "${item.label}" (${item.sizeKb} ك.ب ← أقل من 48 ك.ب)... [${totalFixed}]`
           );
           const isLogo = item.column === 'logo_url' || item.column === 'personal_avatar';
           const compressed = await compressImageDataUrl(item.dataUrl, {
-            maxWidth: isLogo ? 512 : 960,
-            maxHeight: isLogo ? 512 : 960,
-            targetMaxKb: isLogo ? 75 : 95,
-            initialQuality: 0.78,
+            maxWidth: isLogo ? 420 : 840,
+            maxHeight: isLogo ? 420 : 840,
+            targetMaxKb: isLogo ? 28 : 48,
+            initialQuality: 0.76,
             preserveTransparency: item.column === 'logo_url',
           });
           const repRes = await fetch('/api/admin/media/replace-compressed', {
@@ -560,9 +560,9 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
   }> = [
     {
       key: 'compress',
-      title: 'ضغط وتنظيف الصور القديمة الآن',
-      subtitle: 'فحص وضغط أي صور ثقيلة في السحابة تلقائياً إلى أقل من 95 ك.ب لتسريع المتاجر',
-      actionLabel: 'ضغط وتنظيف',
+      title: 'ضغط الصور القديمة',
+      subtitle: 'ضغط أي صور ثقيلة بالسحابة تلقائياً إلى أقل من 48 ك.ب',
+      actionLabel: 'ضغط',
       icon: <Minimize2 className="w-4 h-4 text-[#EA580C]" />,
       onRun: () => {
         runCompressLegacyCloudMedia().then((ok) => {
@@ -574,8 +574,8 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
     },
     {
       key: 'images',
-      title: 'ترحيل الصور إلى alshams-media',
-      subtitle: 'نقل صور المنتجات والشعارات إلى التخزين السحابي السريع',
+      title: 'ترحيل الصور للسحابة',
+      subtitle: 'نقل صور المنتجات والشعارات إلى التخزين السريع',
       actionLabel: 'ترحيل',
       icon: <ImageIcon className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />,
       onRun: () => {
@@ -587,8 +587,8 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
     },
     {
       key: 'materials',
-      title: 'مزامنة منظومة الخامات الموحدة',
-      subtitle: 'تحديث جداول الخامات والماركات والمواصفات مع قاعدة بيانات Supabase',
+      title: 'مزامنة الخامات الموحدة',
+      subtitle: 'تحديث جداول الخامات والماركات مع قاعدة البيانات',
       actionLabel: 'مزامنة',
       icon: <Layers className="w-4 h-4 text-amber-700 dark:text-amber-400" />,
       onRun: () => {
@@ -600,8 +600,8 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
     },
     {
       key: 'settings',
-      title: 'مزامنة إعدادات المنصة والسمات',
-      subtitle: 'تحديث الشعارات وصفحة الهبوط وإعدادات السوق من السحابة',
+      title: 'مزامنة إعدادات المنصة',
+      subtitle: 'تحديث الشعارات والسمات وإعدادات السوق',
       actionLabel: 'مزامنة',
       icon: <Settings className="w-4 h-4 text-sky-700 dark:text-sky-400" />,
       onRun: () => {
@@ -612,8 +612,8 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
     },
     {
       key: 'workshop',
-      title: 'مزامنة بيانات الورشة المحلية',
-      subtitle: 'رفع وحفظ المنتجات والكتالوجات المخزنة على هذا الجهاز للسحابة',
+      title: 'مزامنة بيانات الورشة',
+      subtitle: 'رفع وحفظ منتجاتك وكتالوجك للسحابة الآن',
       actionLabel: 'مزامنة',
       icon: <Database className="w-4 h-4 text-indigo-700 dark:text-indigo-400" />,
       onRun: () => {
@@ -627,21 +627,21 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
   const visibleItems = syncItems.filter((item) => !item.adminOnly || isSuperAdmin);
   const isAdminTelegramConnected = Boolean(adminTgBotToken.trim() && adminTgChatId.trim());
 
-  const tabs: Array<{ id: HubTab; label: string; icon: React.ReactNode; badge?: string; adminOnly?: boolean }> = [
+  const tabs: Array<{ id: HubTab; label: string; icon: React.ReactNode; showStatusDot?: boolean; adminOnly?: boolean }> = [
     {
       id: 'sync',
-      label: 'المزامنة والصور',
+      label: 'المزامنة',
       icon: <RefreshCw className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'alerts',
-      label: 'تيليجرام والإشعارات',
+      label: 'تيليجرام',
       icon: <Send className="w-3.5 h-3.5 shrink-0" />,
-      badge: isSuperAdmin ? (isAdminTelegramConnected ? 'متصل' : 'غير مربوط') : undefined,
+      showStatusDot: isSuperAdmin,
     },
     {
       id: 'privacy',
-      label: 'الخصوصية والعربون',
+      label: 'الخصوصية',
       icon: <Shield className="w-3.5 h-3.5 shrink-0" />,
       adminOnly: true,
     },
@@ -659,17 +659,17 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
       <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] shadow-2xl">
         {/* Sticky Header */}
         <div className="sticky top-0 z-20 bg-[#0C1427] text-[#F7F3EA] border-b border-[#22355E]">
-          <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5">
+          <div className="flex items-center justify-between gap-2.5 px-3.5 sm:px-5 py-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#EA580C]/20 border border-[#EA580C]/50 flex items-center justify-center shrink-0">
-                <Settings className={`w-4.5 h-4.5 text-[#FBBF24] ${syncingAll ? 'animate-spin' : ''}`} />
+              <div className="w-8 h-8 rounded-xl bg-[#EA580C]/20 border border-[#EA580C]/50 flex items-center justify-center shrink-0">
+                <Settings className={`w-4 h-4 text-[#FBBF24] ${syncingAll ? 'animate-spin' : ''}`} />
               </div>
               <div className="min-w-0">
                 <h2 className="text-sm sm:text-base font-black truncate">
-                  مركز الإعدادات والمزامنة السحابية
+                  الإعدادات والمزامنة
                 </h2>
                 <p className="text-[11px] text-[#CBD5E1] truncate">
-                  كل المزامنات وضغط الصور وتيليجرام والخصوصية والعربون في مكان واحد
+                  المزامنة، ضغط الصور، تيليجرام، والخصوصية
                 </p>
               </div>
             </div>
@@ -684,8 +684,12 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
             </button>
           </div>
 
-          {/* Clean Tab Switcher */}
-          <div className="flex items-center gap-1.5 px-3 sm:px-4 pb-3 overflow-x-auto">
+          {/* Symmetric Zero-Overlap Tab Grid */}
+          <div
+            className={`grid gap-1.5 px-3 sm:px-4 pb-3 ${
+              visibleTabs.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+            }`}
+          >
             {visibleTabs.map((tab) => {
               const active = activeTab === tab.id;
               return (
@@ -696,24 +700,21 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
                     setActiveTab(tab.id);
                     setSettingsFeedback({ type: 'idle', text: '' });
                   }}
-                  className={`flex-1 min-w-[110px] py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                  className={`min-w-0 h-9 px-2 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer overflow-hidden ${
                     active
                       ? 'bg-[#EA580C] text-white shadow-sm'
                       : 'bg-white/10 text-[#CBD5E1] hover:bg-white/15 hover:text-white'
                   }`}
                 >
                   {tab.icon}
-                  <span>{tab.label}</span>
-                  {tab.badge && (
+                  <span className="truncate">{tab.label}</span>
+                  {tab.showStatusDot && (
                     <span
-                      className={`text-[9px] px-1.5 py-0.5 rounded-md font-black ${
-                        isAdminTelegramConnected
-                          ? 'bg-emerald-500/25 text-emerald-200'
-                          : 'bg-amber-400/25 text-amber-200'
+                      title={isAdminTelegramConnected ? 'متصل سحابياً' : 'غير مربوط'}
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isAdminTelegramConnected ? 'bg-emerald-400' : 'bg-amber-300'
                       }`}
-                    >
-                      {tab.badge}
-                    </span>
+                    />
                   )}
                 </button>
               );
@@ -721,7 +722,7 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4">
+        <div className="p-3.5 sm:p-5 space-y-3.5">
           {/* TAB 1: المزامنة وضغط الصور */}
           {activeTab === 'sync' && (
             <>
@@ -729,17 +730,17 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
                 type="button"
                 onClick={handleSyncAll}
                 disabled={syncingAll}
-                className="w-full py-3 px-4 rounded-2xl bg-gradient-to-l from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 disabled:opacity-65 text-white text-sm font-black flex items-center justify-center gap-2 shadow-md cursor-pointer transition active:scale-[0.99]"
+                className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-l from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 disabled:opacity-65 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-2 shadow-md cursor-pointer transition active:scale-[0.99]"
               >
                 {syncingAll ? (
-                  <Loader2 className="w-4.5 h-4.5 animate-spin shrink-0" />
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                 ) : (
-                  <Sparkles className="w-4.5 h-4.5 text-amber-300 shrink-0" />
+                  <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
                 )}
-                <span>{syncingAll ? 'جاري ضغط الصور ومزامنة كل الأنظمة...' : 'ضغط الصور ومزامنة الكل الآن'}</span>
+                <span>{syncingAll ? 'جاري التنفيذ...' : 'مزامنة وضغط الكل الآن'}</span>
               </button>
 
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {visibleItems.map((item) => {
                   const st = tasks[item.key];
                   const isBusy = st.status === 'running' || syncingAll;
@@ -752,19 +753,19 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
                           : 'bg-white dark:bg-[#091124] border-[#D4CCBC] dark:border-[#22355E]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2.5">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <div className="w-8 h-8 rounded-xl bg-[#F2ECE1] dark:bg-[#132040] flex items-center justify-center shrink-0">
                             {item.icon}
                           </div>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+                              <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] leading-tight">
                                 {item.title}
                               </span>
                               {renderStatusBadge(st.status)}
                             </div>
-                            <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
+                            <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug mt-0.5">
                               {item.subtitle}
                             </p>
                           </div>
@@ -774,13 +775,13 @@ export const AdminSyncCenterModal: React.FC<AdminSyncCenterModalProps> = ({
                           type="button"
                           onClick={item.onRun}
                           disabled={isBusy}
-                          className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 cursor-pointer transition disabled:opacity-55 whitespace-nowrap ${
+                          className={`min-w-[60px] h-8 px-2.5 rounded-xl text-[11px] font-black shrink-0 cursor-pointer transition disabled:opacity-55 whitespace-nowrap ${
                             item.highlight
                               ? 'bg-[#EA580C] hover:bg-[#C2410C] text-white'
                               : 'bg-[#EFE9DC] dark:bg-[#132040] hover:bg-[#EA580C] hover:text-white text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E]'
                           }`}
                         >
-                          {st.status === 'running' ? 'جاري...' : item.actionLabel}
+                          {st.status === 'running' ? '...' : item.actionLabel}
                         </button>
                       </div>
 
