@@ -897,15 +897,25 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
               </div>
             </div>
 
-            {/* Dual Desktop & Mobile Landing Hero Images + Controls */}
+            {/* Dual Desktop & Mobile Landing Hero Images + Drag Framing + Gallery Slideshow + YouTube Video */}
             <DualLandingHeroEditor
               title="صور واجهة سوق الموردين (شاشة الكمبيوتر وشاشة الموبايل) والشفافية والأزرار"
-              subtitle="ارفع صورة بالعرض للكمبيوتر وصورة بالطول للموبايل كصفحة هبوط ترحيبية — مع ضغط تلقائي وحذف الصورة القديمة فور التغيير."
+              subtitle="ارفع صورة واحدة واضبطها بالسحب والإفلات، أو صورتين، أو معرض متحرك، أو فيديو يوتيوب — مع ضغط تلقائي وحذف الصورة القديمة فور التغيير."
               value={{
                 heroEnabled: builder.heroEnabled,
+                heroMediaMode: builder.heroMediaMode || 'images',
                 heroImageVisible: builder.heroImageVisible !== false,
+                heroShowTextAndButtons: builder.heroShowTextAndButtons !== false,
                 heroDesktopBg: builder.heroDesktopBg || '',
                 heroMobileBg: builder.heroMobileBg || '',
+                heroDesktopFocalX: builder.heroDesktopFocalX ?? 50,
+                heroDesktopFocalY: builder.heroDesktopFocalY ?? 50,
+                heroMobileFocalX: builder.heroMobileFocalX ?? 50,
+                heroMobileFocalY: builder.heroMobileFocalY ?? 50,
+                heroDesktopFit: builder.heroDesktopFit || 'cover',
+                heroMobileFit: builder.heroMobileFit || 'cover',
+                heroYoutubeUrl: builder.heroYoutubeUrl || '',
+                heroYoutubeOrientation: builder.heroYoutubeOrientation,
                 heroImageOpacity: builder.heroImageOpacity ?? 0.88,
                 heroVerticalAlign: builder.heroVerticalAlign || 'center',
                 heroHorizontalAlign: builder.heroHorizontalAlign || 'right',
@@ -926,9 +936,19 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                 setBuilder((prev) => ({
                   ...prev,
                   heroEnabled: nextHero.heroEnabled !== false,
+                  heroMediaMode: nextHero.heroMediaMode || 'images',
                   heroImageVisible: nextHero.heroImageVisible,
+                  heroShowTextAndButtons: nextHero.heroShowTextAndButtons !== false,
                   heroDesktopBg: nextHero.heroDesktopBg,
                   heroMobileBg: nextHero.heroMobileBg,
+                  heroDesktopFocalX: nextHero.heroDesktopFocalX,
+                  heroDesktopFocalY: nextHero.heroDesktopFocalY,
+                  heroMobileFocalX: nextHero.heroMobileFocalX,
+                  heroMobileFocalY: nextHero.heroMobileFocalY,
+                  heroDesktopFit: nextHero.heroDesktopFit,
+                  heroMobileFit: nextHero.heroMobileFit,
+                  heroYoutubeUrl: nextHero.heroYoutubeUrl,
+                  heroYoutubeOrientation: nextHero.heroYoutubeOrientation,
                   heroImageOpacity: nextHero.heroImageOpacity,
                   heroVerticalAlign: nextHero.heroVerticalAlign,
                   heroHorizontalAlign: nextHero.heroHorizontalAlign,
@@ -944,9 +964,19 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                 const nextCfg: SuppliersMarketBuilderConfig = {
                   ...builder,
                   heroEnabled: nextHero.heroEnabled !== false,
+                  heroMediaMode: nextHero.heroMediaMode || 'images',
                   heroImageVisible: nextHero.heroImageVisible,
+                  heroShowTextAndButtons: nextHero.heroShowTextAndButtons !== false,
                   heroDesktopBg: nextHero.heroDesktopBg,
                   heroMobileBg: nextHero.heroMobileBg,
+                  heroDesktopFocalX: nextHero.heroDesktopFocalX,
+                  heroDesktopFocalY: nextHero.heroDesktopFocalY,
+                  heroMobileFocalX: nextHero.heroMobileFocalX,
+                  heroMobileFocalY: nextHero.heroMobileFocalY,
+                  heroDesktopFit: nextHero.heroDesktopFit,
+                  heroMobileFit: nextHero.heroMobileFit,
+                  heroYoutubeUrl: nextHero.heroYoutubeUrl,
+                  heroYoutubeOrientation: nextHero.heroYoutubeOrientation,
                   heroImageOpacity: nextHero.heroImageOpacity,
                   heroVerticalAlign: nextHero.heroVerticalAlign,
                   heroHorizontalAlign: nextHero.heroHorizontalAlign,

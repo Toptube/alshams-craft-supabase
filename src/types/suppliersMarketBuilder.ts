@@ -4,7 +4,10 @@ import { SUPPLIER_SUPPLY_SECTIONS } from './supplier';
 import {
   HeroCustomButton,
   HeroHorizontalAlign,
+  HeroImageFitMode,
+  HeroMediaMode,
   HeroVerticalAlign,
+  HeroYoutubeOrientation,
 } from './heroLanding';
 
 export type SuppliersMarketBlockId =
@@ -37,13 +40,23 @@ export interface SuppliersMarketBuilderConfig {
     bgColor: string;
   };
   heroEnabled: boolean;
+  heroMediaMode?: HeroMediaMode;
   heroImageVisible?: boolean;
+  heroShowTextAndButtons?: boolean;
   heroEyebrow: string;
   heroTitle: string;
   heroSubtitle: string;
   heroCtaText?: string;
   heroDesktopBg?: string;
   heroMobileBg?: string;
+  heroDesktopFocalX?: number;
+  heroDesktopFocalY?: number;
+  heroMobileFocalX?: number;
+  heroMobileFocalY?: number;
+  heroDesktopFit?: HeroImageFitMode;
+  heroMobileFit?: HeroImageFitMode;
+  heroYoutubeUrl?: string;
+  heroYoutubeOrientation?: HeroYoutubeOrientation;
   heroImageOpacity?: number;
   heroVerticalAlign?: HeroVerticalAlign;
   heroHorizontalAlign?: HeroHorizontalAlign;

@@ -623,13 +623,30 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           fetchMarketplace();
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'platform_settings',
+        },
+        () => {
+          syncPlatformSettingsFromCloud().catch(() => {});
+        }
+      )
       .subscribe();
 
     const onWindowFocus = () => {
-      if (isMounted) fetchMarketplace();
+      if (isMounted) {
+        fetchMarketplace();
+        syncPlatformSettingsFromCloud().catch(() => {});
+      }
     };
     const onVisibility = () => {
-      if (isMounted && document.visibilityState === 'visible') fetchMarketplace();
+      if (isMounted && document.visibilityState === 'visible') {
+        fetchMarketplace();
+        syncPlatformSettingsFromCloud().catch(() => {});
+      }
     };
     window.addEventListener('focus', onWindowFocus);
     document.addEventListener('visibilitychange', onVisibility);
@@ -1828,14 +1845,28 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         }
 
         if (block.id === 'hero' && !hasActiveFilters && builderConfig.heroEnabled) {
+          const marketGallerySlides = Array.from(
+            new Set(products.map((p) => p.imageUrl || '').filter(Boolean))
+          ).slice(0, 10);
           return (
             <React.Fragment key="hero">
               <DualLandingHeroSection
+                mediaMode={builderConfig.heroMediaMode || 'images'}
                 desktopBg={builderConfig.heroDesktopBg}
                 mobileBg={builderConfig.heroMobileBg}
                 fallbackDesktopBg="/images/landing/landing_hero_artisan_studio_1795374648503.jpg"
                 fallbackMobileBg="/images/landing/landing_craft_gallery_1795374648333.jpg"
+                gallerySlides={marketGallerySlides}
+                youtubeUrl={builderConfig.heroYoutubeUrl}
+                youtubeOrientation={builderConfig.heroYoutubeOrientation}
                 showBackgroundImage={builderConfig.heroImageVisible !== false}
+                showTextAndButtons={builderConfig.heroShowTextAndButtons !== false}
+                desktopFocalX={builderConfig.heroDesktopFocalX ?? 50}
+                desktopFocalY={builderConfig.heroDesktopFocalY ?? 50}
+                mobileFocalX={builderConfig.heroMobileFocalX ?? 50}
+                mobileFocalY={builderConfig.heroMobileFocalY ?? 50}
+                desktopFit={builderConfig.heroDesktopFit || 'cover'}
+                mobileFit={builderConfig.heroMobileFit || 'cover'}
                 imageOpacity={builderConfig.heroImageOpacity ?? 0.9}
                 verticalAlign={builderConfig.heroVerticalAlign || 'center'}
                 horizontalAlign={

@@ -56,6 +56,8 @@ import {
 } from '../../lib/publicLocale';
 import { PublicLocaleCurrencyBar } from '../common/PublicLocaleCurrencyBar';
 import { DualLandingHeroSection } from '../common/DualLandingHeroSection';
+import { supabase } from '../../lib/supabase';
+import { syncPlatformSettingsFromCloud } from '../../services/marketplaceCartService';
 import {
   convertBetweenCurrencies,
   getCurrencyInfo,
@@ -266,19 +268,65 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
     setTimeout(() => setToast(null), 4500);
   };
 
-  const loadMarket = async () => {
-    setLoading(true);
+  const loadMarket = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [list, alerts] = await Promise.all([fetchSuppliersMarket(), fetchSupplierOfferAlerts()]);
       setEntries(list);
       setOfferAlerts(alerts);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadMarket();
+    let active = true;
+    loadMarket(false);
+    syncPlatformSettingsFromCloud().catch(() => {});
+
+    const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const channel = supabase
+      .channel(`public_suppliers_market_realtime_${uniqueSuffix}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'suppliers' },
+        () => {
+          if (active) loadMarket(true);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'supplier_catalog_items' },
+        () => {
+          if (active) loadMarket(true);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_settings' },
+        () => {
+          if (active) syncPlatformSettingsFromCloud().catch(() => {});
+        }
+      )
+      .subscribe();
+
+    const onRefresh = () => {
+      if (!active) return;
+      loadMarket(true);
+      syncPlatformSettingsFromCloud().catch(() => {});
+    };
+    const onVisibility = () => {
+      if (active && document.visibilityState === 'visible') onRefresh();
+    };
+    window.addEventListener('focus', onRefresh);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onRefresh);
+      document.removeEventListener('visibilitychange', onVisibility);
+      supabase.removeChannel(channel).catch(() => {});
+    };
   }, []);
 
   const openSupplierModal = async (entry: MarketEntryMapped, initialTab: 'prices' | 'reviews' = 'prices') => {
@@ -781,7 +829,7 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
 
             <button
               type="button"
-              onClick={loadMarket}
+              onClick={() => void loadMarket(false)}
               className="p-2 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] cursor-pointer"
               title="تحديث الأسعار"
             >
@@ -836,47 +884,85 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
         </div>
       </header>
 
-      {/* Full-Screen Dual Landing Hero when desktop or mobile background photo is configured */}
-      {marketCfg.heroEnabled && (marketCfg.heroDesktopBg || marketCfg.heroMobileBg) && (
-        <DualLandingHeroSection
-          desktopBg={marketCfg.heroDesktopBg}
-          mobileBg={marketCfg.heroMobileBg}
-          showBackgroundImage={marketCfg.heroImageVisible !== false}
-          imageOpacity={marketCfg.heroImageOpacity ?? 0.88}
-          verticalAlign={marketCfg.heroVerticalAlign || 'center'}
-          horizontalAlign={
-            marketCfg.heroHorizontalAlign || (isCenteredSupHero ? 'center' : 'right')
-          }
-          textOffsetY={marketCfg.heroTextOffsetY || 0}
-          textOffsetX={marketCfg.heroTextOffsetX || 0}
-          eyebrow={marketCfg.heroEyebrow}
-          title={marketCfg.heroTitle}
-          subtitle={marketCfg.heroSubtitle}
-          primaryCtaLabel={marketCfg.heroCtaText || 'تصفح الموردين والخامات'}
-          onPrimaryCtaClick={() => {
-            const el = document.getElementById('suppliers-market-catalog-anchor');
-            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }}
-          extraButtons={marketCfg.heroExtraButtons || []}
-          whatsappPhone={marketCfg.b2bPolicy?.whatsappSupportPhone}
-          onScrollToCatalog={() => {
-            const el = document.getElementById('suppliers-market-catalog-anchor');
-            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }}
-          scrollCueLabel="تصفح سوق الموردين"
-          accentBg={isCustomSuppliersTheme ? resolvedThemeSpec.accentBg : activeThemeMeta.accentBg || '#EA580C'}
-          accentInk={isCustomSuppliersTheme ? resolvedThemeSpec.accentInk : '#FFFFFF'}
-          heroBgColor={isCustomSuppliersTheme ? resolvedThemeSpec.heroBg : '#0C1427'}
-          buttonRadiusClass={isCustomSuppliersTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'}
-          headingFontFamily={
-            isCustomSuppliersTheme
-              ? buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont)
-              : undefined
-          }
-          showNoirTopBeam={isCustomSuppliersTheme && resolvedThemeSpec.heroLayout === 'noir_spotlight'}
-          fullViewport
-        />
-      )}
+      {/* Full-Screen Dual Landing Hero (Images + Drag Framing + Gallery Slideshow + YouTube Video) */}
+      {(() => {
+        if (!marketCfg.heroEnabled) return null;
+        const heroMode = marketCfg.heroMediaMode || 'images';
+        if (heroMode === 'hidden') return null;
+
+        const supGallerySlides = Array.from(
+          new Set(
+            entries.flatMap((ent) => ent.items.map((it) => it.images?.[0] || '').filter(Boolean))
+          )
+        ).slice(0, 10);
+
+        const shouldRenderFullHero =
+          (heroMode === 'youtube_video' && Boolean(marketCfg.heroYoutubeUrl?.trim())) ||
+          (heroMode === 'gallery_slideshow' && supGallerySlides.length > 0) ||
+          (heroMode === 'images' && Boolean(marketCfg.heroDesktopBg || marketCfg.heroMobileBg));
+
+        if (!shouldRenderFullHero) return null;
+
+        return (
+          <DualLandingHeroSection
+            mediaMode={heroMode}
+            desktopBg={marketCfg.heroDesktopBg}
+            mobileBg={marketCfg.heroMobileBg}
+            gallerySlides={supGallerySlides}
+            youtubeUrl={marketCfg.heroYoutubeUrl}
+            youtubeOrientation={marketCfg.heroYoutubeOrientation}
+            showBackgroundImage={marketCfg.heroImageVisible !== false}
+            showTextAndButtons={marketCfg.heroShowTextAndButtons !== false}
+            desktopFocalX={marketCfg.heroDesktopFocalX ?? 50}
+            desktopFocalY={marketCfg.heroDesktopFocalY ?? 50}
+            mobileFocalX={marketCfg.heroMobileFocalX ?? 50}
+            mobileFocalY={marketCfg.heroMobileFocalY ?? 50}
+            desktopFit={marketCfg.heroDesktopFit || 'cover'}
+            mobileFit={marketCfg.heroMobileFit || 'cover'}
+            imageOpacity={marketCfg.heroImageOpacity ?? 0.88}
+            verticalAlign={marketCfg.heroVerticalAlign || 'center'}
+            horizontalAlign={
+              marketCfg.heroHorizontalAlign || (isCenteredSupHero ? 'center' : 'right')
+            }
+            textOffsetY={marketCfg.heroTextOffsetY || 0}
+            textOffsetX={marketCfg.heroTextOffsetX || 0}
+            eyebrow={marketCfg.heroEyebrow}
+            title={marketCfg.heroTitle}
+            subtitle={marketCfg.heroSubtitle}
+            primaryCtaLabel={marketCfg.heroCtaText || 'تصفح الموردين والخامات'}
+            onPrimaryCtaClick={() => {
+              const el = document.getElementById('suppliers-market-catalog-anchor');
+              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            extraButtons={marketCfg.heroExtraButtons || []}
+            whatsappPhone={marketCfg.b2bPolicy?.whatsappSupportPhone}
+            onScrollToCatalog={() => {
+              const el = document.getElementById('suppliers-market-catalog-anchor');
+              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            scrollCueLabel="تصفح سوق الموردين"
+            accentBg={
+              isCustomSuppliersTheme
+                ? resolvedThemeSpec.accentBg
+                : activeThemeMeta.accentBg || '#EA580C'
+            }
+            accentInk={isCustomSuppliersTheme ? resolvedThemeSpec.accentInk : '#FFFFFF'}
+            heroBgColor={isCustomSuppliersTheme ? resolvedThemeSpec.heroBg : '#0C1427'}
+            buttonRadiusClass={
+              isCustomSuppliersTheme ? resolvedThemeSpec.buttonRadiusClass : 'rounded-xl'
+            }
+            headingFontFamily={
+              isCustomSuppliersTheme
+                ? buildThemeFontFamily(resolvedThemeSpec.displayFont, resolvedThemeSpec.enDisplayFont)
+                : undefined
+            }
+            showNoirTopBeam={
+              isCustomSuppliersTheme && resolvedThemeSpec.heroLayout === 'noir_spotlight'
+            }
+            fullViewport
+          />
+        );
+      })()}
 
       <main id="suppliers-market-catalog-anchor" className="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
         {marketCfg.marketStatus === 'maintenance' && (
@@ -890,7 +976,11 @@ export const SuppliersMarketView: React.FC<SuppliersMarketViewProps> = ({
           </section>
         )}
 
-        {marketCfg.heroEnabled && !(marketCfg.heroDesktopBg || marketCfg.heroMobileBg) && (
+        {marketCfg.heroEnabled &&
+          marketCfg.heroMediaMode !== 'hidden' &&
+          !(marketCfg.heroMediaMode === 'youtube_video' && marketCfg.heroYoutubeUrl?.trim()) &&
+          !(marketCfg.heroMediaMode === 'gallery_slideshow' && entries.some((e) => e.items.some((i) => i.images?.[0]))) &&
+          !(marketCfg.heroDesktopBg || marketCfg.heroMobileBg) && (
           <section
             style={
               isCustomSuppliersTheme

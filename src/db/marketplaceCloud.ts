@@ -800,10 +800,10 @@ export async function fetchPublicStorefrontBySlug(slug: string): Promise<PublicW
 export async function fetchPlatformSettingsCloud(userEmail?: string): Promise<any | null> {
   try {
     const headers = userEmail ? await getOptionalAuthHeaders(userEmail) : undefined;
-    const res = await fetch(
-      '/api/platform-settings',
-      userEmail ? { headers, cache: 'no-store' } : undefined
-    );
+    const res = await fetch(`/api/platform-settings?_t=${Date.now()}`, {
+      ...(headers ? { headers } : {}),
+      cache: 'no-store',
+    });
     if (res.ok) {
       const data = await res.json();
       return data.settings || null;

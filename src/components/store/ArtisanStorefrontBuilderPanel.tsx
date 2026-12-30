@@ -45,6 +45,10 @@ import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail
 import { StorePromoBannerDisplay } from './StorePromoBannerDisplay';
 import { WhatsAppFreeAlertConfigCard } from '../common/WhatsAppFreeAlertConfigCard';
 import { DualLandingHeroEditor } from '../common/DualLandingHeroEditor';
+import {
+  compressUploadAndReplaceMedia,
+  deleteReplacedMediaIfStored,
+} from '../../services/mediaStorageService';
 
 interface ArtisanStorefrontBuilderPanelProps {
   mode: 'appearance' | 'promotions';
@@ -113,7 +117,15 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const url = await compressImageFileToDataUrl(file, 1080, 1080, 0.8);
+      const previousUrl = target === 'after' ? portAfterUrl : portBeforeUrl;
+      const { url } = await compressUploadAndReplaceMedia(file, {
+        previousUrl,
+        folder: 'covers',
+        filePrefix: `artisan_portfolio_${target}`,
+        maxWidth: 1080,
+        maxHeight: 1080,
+        targetMaxKb: 85,
+      });
       if (target === 'after') setPortAfterUrl(url);
       else setPortBeforeUrl(url);
     } catch {}
@@ -817,12 +829,18 @@ export const ArtisanStorefrontBuilderPanel: React.FC<ArtisanStorefrontBuilderPan
                   {item.caption && <p className="text-[10px] text-[#475569] dark:text-[#94A3B8] truncate">{item.caption}</p>}
                   <button
                     type="button"
-                    onClick={() =>
-                      onChange({
+                    onClick={async () => {
+                      await Promise.all([
+                        deleteReplacedMediaIfStored(item.imageUrl),
+                        deleteReplacedMediaIfStored(item.beforeImageUrl),
+                      ]);
+                      const next = {
                         ...config,
                         portfolioItems: config.portfolioItems.filter((i) => i.id !== item.id),
-                      })
-                    }
+                      };
+                      onChange(next);
+                      onSaveCloud(next);
+                    }}
                     className="absolute top-3 left-3 w-6 h-6 rounded-lg bg-rose-600 text-white flex items-center justify-center cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />

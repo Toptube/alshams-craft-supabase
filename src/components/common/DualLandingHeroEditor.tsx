@@ -16,6 +16,7 @@ import {
   Plus,
   RotateCcw,
   Smartphone,
+  Sparkles,
   Trash2,
   Type,
   Upload,
@@ -449,6 +450,81 @@ export const DualLandingHeroEditor: React.FC<DualLandingHeroEditorProps> = ({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* 1-Tap Smart Hero Presets Strip */}
+      {enableAdvancedMediaModes && (
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#EFE9DC]/70 dark:bg-[#132040]/70 border border-[#D4CCBC] dark:border-[#22355E]">
+          <span className="text-[10px] font-black text-[#C2410C] dark:text-[#FBBF24] inline-flex items-center gap-1 ml-1">
+            <Sparkles className="w-3 h-3" />
+            <span>قوالب سريعة:</span>
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              patch({
+                heroEnabled: true,
+                heroMediaMode: 'images',
+                heroImageVisible: true,
+                heroShowTextAndButtons: true,
+                heroImageOpacity: 0.9,
+                heroVerticalAlign: 'center',
+                heroHorizontalAlign: 'right',
+                heroTextOffsetX: 0,
+                heroTextOffsetY: 0,
+              })
+            }
+            className="px-2.5 py-1 rounded-lg bg-[#F7F3EA] dark:bg-[#0D162E] hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] text-[10px] font-black cursor-pointer transition"
+          >
+            صفحة هبوط سينمائية
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              patch({
+                heroEnabled: true,
+                heroMediaMode: 'images',
+                heroImageVisible: true,
+                heroShowTextAndButtons: false,
+                heroImageOpacity: 1,
+              })
+            }
+            className="px-2.5 py-1 rounded-lg bg-[#F7F3EA] dark:bg-[#0D162E] hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] text-[10px] font-black cursor-pointer transition"
+          >
+            صورة صافية بدون كتابة
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              patch({
+                heroEnabled: true,
+                heroMediaMode: 'gallery_slideshow',
+                heroImageVisible: true,
+                heroShowTextAndButtons: true,
+                heroImageOpacity: 0.85,
+                heroVerticalAlign: 'bottom',
+                heroHorizontalAlign: 'right',
+              })
+            }
+            className="px-2.5 py-1 rounded-lg bg-[#F7F3EA] dark:bg-[#0D162E] hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] text-[10px] font-black cursor-pointer transition"
+          >
+            معرض أعمال متحرك
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              patch({
+                heroEnabled: true,
+                heroMediaMode: 'youtube_video',
+                heroImageVisible: true,
+                heroShowTextAndButtons: false,
+              })
+            }
+            className="px-2.5 py-1 rounded-lg bg-[#F7F3EA] dark:bg-[#0D162E] hover:border-[#EA580C] border border-[#D4CCBC] dark:border-[#22355E] text-[10px] font-black cursor-pointer transition"
+          >
+            فيديو يوتيوب صافي
+          </button>
         </div>
       )}
 
