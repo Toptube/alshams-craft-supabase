@@ -59,6 +59,7 @@ public class ShamsForegroundService extends Service {
     private static final long IDLE_DELAY_MS = 4500L;
 
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
+    private volatile boolean stoppedByUser = false;
 
     private WindowManager windowManager;
     private FrameLayout overlayRoot;
@@ -97,18 +98,22 @@ public class ShamsForegroundService extends Service {
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         createNotificationChannel();
         startAsUnifiedForeground();
+        ShamsKeepAliveReceiver.schedulePeriodic(this);
         ShamsWatchdogJobService.schedule(this);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         RUNNING.set(true);
+        stoppedByUser = false;
         startAsUnifiedForeground();
 
         String action = intent != null ? intent.getAction() : ACTION_START;
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 
         if (ACTION_STOP.equals(action)) {
+            stoppedByUser = true;
+            ShamsKeepAliveReceiver.cancelAll(this);
             removeOverlayView();
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
@@ -126,6 +131,7 @@ public class ShamsForegroundService extends Service {
             }
         }
 
+        ShamsKeepAliveReceiver.schedulePeriodic(this);
         return START_STICKY;
     }
 
@@ -166,8 +172,10 @@ public class ShamsForegroundService extends Service {
                 .setSmallIcon(smallIcon)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
+                .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .build();
@@ -354,15 +362,23 @@ public class ShamsForegroundService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        if (!stoppedByUser) {
+            ShamsKeepAliveReceiver.scheduleImmediateRestart(this, 5000L);
+            ShamsKeepAliveReceiver.schedulePeriodic(this);
+            ShamsWatchdogJobService.schedule(this);
+        }
         super.onTaskRemoved(rootIntent);
-        ShamsWatchdogJobService.schedule(this);
     }
 
     @Override
     public void onDestroy() {
         removeOverlayView();
         RUNNING.set(false);
-        ShamsWatchdogJobService.schedule(this);
+        if (!stoppedByUser) {
+            ShamsKeepAliveReceiver.scheduleImmediateRestart(this, 5000L);
+            ShamsKeepAliveReceiver.schedulePeriodic(this);
+            ShamsWatchdogJobService.schedule(this);
+        }
         super.onDestroy();
     }
 

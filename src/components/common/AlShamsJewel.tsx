@@ -21,11 +21,13 @@ import {
   getNativePermissionsStatus,
   isAndroidNativeApp,
   NativePermissionsStatus,
+  OPEN_KEEP_ALIVE_GUIDE_EVENT,
   requestNativeBatteryExemption,
   requestNativeNotifications,
   requestNativeOverlay,
   subscribeToNativeJewelEvents,
 } from '../../lib/shamsNativeBridge';
+import { KeepAliveGuideModal } from './KeepAliveGuideModal';
 
 export type ShamsJewelActionId =
   | 'notifications'
@@ -54,6 +56,7 @@ interface JewelPosition {
 }
 
 const STORAGE_POS_KEY = 'alshams_jewel_pos_v1';
+const STORAGE_KEEP_ALIVE_SEEN_KEY = 'alshams_keep_alive_guide_seen_v1';
 const JEWEL_SIZE = 62;
 const IDLE_TIMEOUT_MS = 4500;
 
@@ -117,8 +120,11 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const [iconSrc, setIconSrc] = useState('/falcon_mascot_transparent.png');
   const [nativePerms, setNativePerms] = useState<NativePermissionsStatus | null>(null);
   const [permBusy, setPermBusy] = useState(false);
+  const [permBannerDismissed, setPermBannerDismissed] = useState(false);
+  const [showKeepAliveGuide, setShowKeepAliveGuide] = useState(false);
 
   const isNative = useMemo(() => isAndroidNativeApp(), []);
+  const hadMissingPermsRef = useRef(false);
   const idleTimerRef = useRef<number | null>(null);
   const dragStateRef = useRef<{
     active: boolean;
@@ -166,34 +172,69 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Native Android bridge: refresh permission state & subscribe to system-overlay Jewel tap
+  // Native Android bridge: check service on launch/resume, refresh permission state, and open Keep Alive guide once after all 3 permissions
   const refreshNativeStatus = useCallback(async () => {
     if (!isNative) return;
-    const status = await getNativePermissionsStatus();
-    setNativePerms(status);
-    if (status && !status.serviceRunning && status.notifications) {
+    let status = await getNativePermissionsStatus();
+    if (status && !status.serviceRunning) {
+      // Check on open/resume: revive unified foreground service silently without asking
       await ensureUnifiedNativeService();
-      const updated = await getNativePermissionsStatus();
-      setNativePerms(updated);
+      status = (await getNativePermissionsStatus()) || status;
+    }
+    setNativePerms(status);
+
+    if (status) {
+      const allThreeGranted =
+        status.notifications && status.overlay && status.batteryOptimization;
+      if (!allThreeGranted) {
+        hadMissingPermsRef.current = true;
+      } else {
+        let alreadySeen = false;
+        try {
+          alreadySeen = localStorage.getItem(STORAGE_KEEP_ALIVE_SEEN_KEY) === '1';
+        } catch {
+          alreadySeen = false;
+        }
+        if (!alreadySeen) {
+          try {
+            localStorage.setItem(STORAGE_KEEP_ALIVE_SEEN_KEY, '1');
+          } catch {
+            // ignore
+          }
+          setShowKeepAliveGuide(true);
+        }
+      }
     }
   }, [isNative]);
 
   useEffect(() => {
     if (!isNative) return;
     void refreshNativeStatus();
-    const unsub = subscribeToNativeJewelEvents(() => {
-      setIsIdle(false);
-      setIsOpen(true);
-    });
+    const unsub = subscribeToNativeJewelEvents(
+      () => {
+        setIsIdle(false);
+        setIsOpen(true);
+      },
+      () => {
+        void refreshNativeStatus();
+      }
+    );
     const onFocus = () => {
+      void refreshNativeStatus();
+    };
+    const onOpenKeepAliveGuide = () => {
+      setIsOpen(false);
+      setShowKeepAliveGuide(true);
       void refreshNativeStatus();
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener(OPEN_KEEP_ALIVE_GUIDE_EVENT, onOpenKeepAliveGuide);
     return () => {
       unsub();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
+      window.removeEventListener(OPEN_KEEP_ALIVE_GUIDE_EVENT, onOpenKeepAliveGuide);
     };
   }, [isNative, refreshNativeStatus]);
 
@@ -370,14 +411,15 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     onAction(id);
   };
 
-  // Determine next single staged runtime permission (ONLY on Android Native, one at a time!)
+  // Determine next single staged runtime permission (ONLY on Android Native, strictly 1 -> 2 -> 3 one at a time!)
   const nextStagedPermission = useMemo(() => {
     if (!isNative || !nativePerms) return null;
     if (!nativePerms.notifications) {
       return {
         key: 'notifications' as const,
-        title: 'تفعيل الإشعارات الحية',
-        desc: 'اسمح بالإشعارات عشان توصلك الطلبات ورسايل العيلة لحظياً بإشعار واحد موحّد.',
+        stepLabel: 'خطوة ١ من ٣',
+        title: 'تفعيل الإشعارات',
+        desc: 'اسمح بالإشعارات عشان توصلك الطلبات والرسائل ويفضل إشعار الشمساوية الدائم ظاهر.',
         cta: 'تفعيل الإشعارات',
         icon: <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />,
       };
@@ -385,18 +427,20 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     if (!nativePerms.overlay) {
       return {
         key: 'overlay' as const,
-        title: 'تثبيت الجوهرة فوق كل التطبيقات',
-        desc: 'اسمح بالظهور فوق التطبيقات عشان تفضل جوهرة الشمساوية في إيدك حتى خارج التطبيق.',
-        cta: 'تفعيل الظهور العايم',
+        stepLabel: 'خطوة ٢ من ٣',
+        title: 'الظهور فوق التطبيقات (للجوهرة)',
+        desc: 'اسمح بالظهور فوق التطبيقات عشان جوهرة الشمساوية تفضل عايمة معاك في أي مكان.',
+        cta: 'تفعيل الجوهرة',
         icon: <Layers className="w-4 h-4 text-amber-400 shrink-0" />,
       };
     }
     if (!nativePerms.batteryOptimization) {
       return {
         key: 'battery' as const,
-        title: 'حماية الخدمة في الخلفية',
-        desc: 'استثنِ الشمساوية من توفير البطارية عشان الجوهرة والمزامنة ما يتقفلوش لما تقفل التطبيق.',
-        cta: 'حماية في الخلفية',
+        stepLabel: 'خطوة ٣ من ٣',
+        title: 'استثناء من توفير البطارية',
+        desc: 'استثنِ الشمساوية من توفير البطارية عشان النظام ما يقفلش الجوهرة بعد ساعات.',
+        cta: 'استثناء البطارية',
         icon: <BatteryCharging className="w-4 h-4 text-amber-400 shrink-0" />,
       };
     }
@@ -519,7 +563,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
           </div>
 
           {/* Staged Contextual Android Native Permission Card (One step at a time, ONLY on Android APK) */}
-          {nextStagedPermission && (
+          {nextStagedPermission ? (
             <div
               onClick={(e) => e.stopPropagation()}
               className="fixed bottom-4 left-1/2 -translate-x-1/2 w-[92vw] max-w-md rounded-2xl bg-[#0B2C2D] border border-[#FBBF24]/50 text-[#F7F3EA] p-3.5 shadow-2xl flex items-center justify-between gap-3"
@@ -529,7 +573,12 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
                   {nextStagedPermission.icon}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-black text-[#FBBF24]">{nextStagedPermission.title}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-[#FBBF24]/20 text-[#FBBF24]">
+                      {nextStagedPermission.stepLabel}
+                    </span>
+                    <span className="text-xs font-black text-[#FBBF24] truncate">{nextStagedPermission.title}</span>
+                  </div>
                   <div className="text-[11px] text-[#E2E8F0] leading-snug mt-0.5">{nextStagedPermission.desc}</div>
                 </div>
               </div>
@@ -542,8 +591,82 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
                 {permBusy ? '...' : nextStagedPermission.cta}
               </button>
             </div>
-          )}
+          ) : isNative ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="fixed bottom-4 left-1/2 -translate-x-1/2"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  setShowKeepAliveGuide(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#0B2C2D]/95 border border-[#FBBF24]/50 text-[#FBBF24] text-xs font-black shadow-xl flex items-center gap-1.5 cursor-pointer hover:bg-[#113D3F]"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>خلّي الشمساوية شغالة</span>
+              </button>
+            </div>
+          ) : null}
         </div>
+      )}
+
+      {/* Non-blocking single-step Android permission card (1 -> 2 -> 3 one at a time) */}
+      {isNative && !isOpen && !showKeepAliveGuide && nextStagedPermission && !permBannerDismissed && (
+        <div
+          dir="rtl"
+          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[124] w-[92vw] max-w-md rounded-2xl bg-[#0B2C2D]/95 backdrop-blur border border-[#FBBF24]/55 text-[#F7F3EA] p-3 shadow-2xl flex items-center justify-between gap-2.5"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <div className="mt-0.5 p-1.5 rounded-xl bg-[#FBBF24]/15 border border-[#FBBF24]/30 shrink-0">
+              {nextStagedPermission.icon}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-[#FBBF24]/20 text-[#FBBF24]">
+                  {nextStagedPermission.stepLabel}
+                </span>
+                <span className="text-xs font-black text-[#FBBF24]">{nextStagedPermission.title}</span>
+              </div>
+              <div className="text-[11px] text-[#E2E8F0] leading-snug mt-0.5">{nextStagedPermission.desc}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={permBusy}
+              onClick={handleRequestNextPermission}
+              className="px-2.5 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {permBusy ? '...' : nextStagedPermission.cta}
+            </button>
+            <button
+              type="button"
+              aria-label="لاحقاً"
+              onClick={() => setPermBannerDismissed(true)}
+              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[#CBD5E1] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* One-time (and always reachable from Settings) OEM Keep-Alive Guide Modal */}
+      {isNative && (
+        <KeepAliveGuideModal
+          isOpen={showKeepAliveGuide}
+          manufacturer={nativePerms?.manufacturer}
+          onClose={() => {
+            try {
+              localStorage.setItem(STORAGE_KEEP_ALIVE_SEEN_KEY, '1');
+            } catch {
+              // ignore
+            }
+            setShowKeepAliveGuide(false);
+          }}
+        />
       )}
 
       {/* Draggable Floating Jewel Orb (Single Unified Component across Web + Android App) */}

@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Capacitor Native Bridge for Al-Shamsawya:
  * - Staged runtime permissions (POST_NOTIFICATIONS, SYSTEM_ALERT_WINDOW, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+ * - Exposes Build.MANUFACTURER / BRAND / MODEL for OEM Keep-Alive guide
  * - Controls the single ShamsForegroundService & system-wide floating Jewel
  * - Delivers system-overlay Jewel taps into the single unified React Jewel radial menu
  */
@@ -89,6 +90,9 @@ public class ShamsNativePlugin extends Plugin {
         ret.put("batteryOptimization", batteryExempt);
         ret.put("serviceRunning", ShamsForegroundService.isRunning());
         ret.put("androidSdk", Build.VERSION.SDK_INT);
+        ret.put("manufacturer", Build.MANUFACTURER != null ? Build.MANUFACTURER : "");
+        ret.put("brand", Build.BRAND != null ? Build.BRAND : "");
+        ret.put("model", Build.MODEL != null ? Build.MODEL : "");
         call.resolve(ret);
     }
 
@@ -169,7 +173,25 @@ public class ShamsNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        Context ctx = getContext();
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        boolean opened = false;
+        try {
+            ctx.startActivity(intent);
+            opened = true;
+        } catch (Exception ignored) {
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", opened);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void startUnifiedService(PluginCall call) {
+        ShamsKeepAliveReceiver.schedulePeriodic(getContext());
         ShamsForegroundService.startUnified(getContext());
         JSObject ret = new JSObject();
         ret.put("started", true);

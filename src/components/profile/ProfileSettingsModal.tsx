@@ -95,6 +95,7 @@ import { QRCodeCanvas } from 'qrcode.react';
 import { AlShamsBrandLogo, AlShamsBrandIcon } from '../brand/BrandAssets';
 import { archiveReplacedImage } from '../../services/imageRollbackService';
 import { ImageRollbackBar } from '../common/ImageRollbackBar';
+import { isAndroidNativeApp, openKeepAliveGuideModal } from '../../lib/shamsNativeBridge';
 
 const SUPPLIER_BUSINESS_TYPE_OPTIONS: { id: SupplierBusinessType; label: string }[] = [
   { id: 'online', label: 'متجر أونلاين' },
@@ -1955,6 +1956,35 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   >
                     <Bell size={15} />
                     <span>{enableDailySalesReminder ? 'مفعّل' : 'معطّل'}</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Android Native Only: Re-open «خلّي الشمساوية شغالة» Manufacturer Keep-Alive Guide */}
+              {isAndroidNativeApp() && (
+                <div className="sm:col-span-2 p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-700/60 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300">
+                      <ShieldCheck size={20} />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-stone-800 dark:text-stone-200">
+                        خلّي الشمساوية شغالة (حماية الجوهرة والإشعارات)
+                      </div>
+                      <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                        خطوات إعدادات جهازك لمنع الأندرويد من قفل الجوهرة العايمة والإشعارات في الخلفية
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openKeepAliveGuideModal();
+                    }}
+                    className="px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer bg-[#EA580C] hover:bg-[#C2410C] text-white shrink-0"
+                  >
+                    <ShieldCheck size={15} />
+                    <span>عرض الخطوات</span>
                   </button>
                 </div>
               )}

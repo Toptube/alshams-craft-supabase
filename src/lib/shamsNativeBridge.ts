@@ -7,6 +7,9 @@ export interface NativePermissionsStatus {
   batteryOptimization: boolean;
   serviceRunning: boolean;
   androidSdk: number;
+  manufacturer?: string;
+  brand?: string;
+  model?: string;
 }
 
 interface ShamsNativePluginInterface {
@@ -14,6 +17,7 @@ interface ShamsNativePluginInterface {
   requestNotificationPermission(): Promise<{ granted: boolean }>;
   requestOverlayPermission(): Promise<{ granted?: boolean; openedSettings?: boolean }>;
   requestBatteryOptimizationExemption(): Promise<{ granted?: boolean; openedSettings?: boolean }>;
+  openAppSettings(): Promise<{ opened?: boolean }>;
   startUnifiedService(): Promise<{ started: boolean }>;
   setOverlayJewelVisible(options: { visible: boolean }): Promise<{ visible: boolean }>;
   consumePendingJewelOpen(): Promise<{ shouldOpenMenu: boolean }>;
@@ -24,6 +28,13 @@ interface ShamsNativePluginInterface {
 }
 
 const ShamsNative = registerPlugin<ShamsNativePluginInterface>('ShamsNative');
+
+export const OPEN_KEEP_ALIVE_GUIDE_EVENT = 'alshams_open_keep_alive_guide';
+
+export function openKeepAliveGuideModal(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(OPEN_KEEP_ALIVE_GUIDE_EVENT));
+}
 
 export function isAndroidNativeApp(): boolean {
   try {
@@ -72,6 +83,16 @@ export async function requestNativeBatteryExemption(): Promise<boolean> {
   }
 }
 
+export async function openNativeAppSettings(): Promise<boolean> {
+  if (!isAndroidNativeApp()) return false;
+  try {
+    const res = await ShamsNative.openAppSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureUnifiedNativeService(): Promise<boolean> {
   if (!isAndroidNativeApp()) return false;
   try {
@@ -91,7 +112,10 @@ export async function setNativeOverlayVisible(visible: boolean): Promise<void> {
   }
 }
 
-export function subscribeToNativeJewelEvents(onOpenMenu: () => void): () => void {
+export function subscribeToNativeJewelEvents(
+  onOpenMenu: () => void,
+  onAppResume?: () => void
+): () => void {
   if (!isAndroidNativeApp()) return () => {};
 
   let active = true;
@@ -125,6 +149,7 @@ export function subscribeToNativeJewelEvents(onOpenMenu: () => void): () => void
   CapApp.addListener('appStateChange', ({ isActive }) => {
     if (active && isActive) {
       void checkPending();
+      onAppResume?.();
     }
   })
     .then((handle) => {

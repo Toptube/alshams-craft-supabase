@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { AlShamsBrandIcon, AlShamsBrandLogo } from '../brand/BrandAssets';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { AppDownloadMenuButton } from './AppDownloadMenuButton';
 import { useFeatureFlags } from '../../types/featureFlags';
 import { useUiLayoutConfig } from '../../types/uiLayoutConfig';
 import { useUserSubscription, isActionUnlockedBySubscription } from '../../types/subscriptions';
@@ -531,7 +532,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           }
           if (utilItem.id === 'notifications' && (isSuperAdminMode || utilItem.visible !== false)) {
             return (
-              <div key="notifications" className="relative" ref={bellWrapperRef}>
+              <React.Fragment key="notifications">
+                <AppDownloadMenuButton />
+                <div className="relative" ref={bellWrapperRef}>
                 <button
                   type="button"
                   onClick={handleBellClick}
@@ -614,7 +617,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ))}
                   </div>
                 )}
-              </div>
+                </div>
+              </React.Fragment>
             );
           }
           if (utilItem.id === 'theme' && (isSuperAdminMode || utilItem.visible !== false)) {

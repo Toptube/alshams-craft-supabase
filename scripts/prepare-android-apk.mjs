@@ -101,7 +101,7 @@ const nativeComponentsBlock = `${NATIVE_COMPONENTS_START}
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
 
-        <!-- Boot & App Update Receiver to auto-start unified service -->
+        <!-- Boot & App Update Receiver to auto-start unified service and arm keep-alive alarms -->
         <receiver
             android:name=".ShamsBootReceiver"
             android:enabled="true"
@@ -114,6 +114,12 @@ const nativeComponentsBlock = `${NATIVE_COMPONENTS_START}
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+
+        <!-- AlarmManager Exact Wake-up Receiver (every 15m + immediate re-arm on kill) -->
+        <receiver
+            android:name=".ShamsKeepAliveReceiver"
+            android:enabled="true"
+            android:exported="false" />
         ${NATIVE_COMPONENTS_END}`;
 
 if (manifest.includes(NATIVE_COMPONENTS_START) && manifest.includes(NATIVE_COMPONENTS_END)) {

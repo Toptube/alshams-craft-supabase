@@ -5,8 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 
 /**
- * Restarts the single unified ShamsForegroundService and watchdog JobService
- * automatically after device reboot or APK update.
+ * Restarts the single unified ShamsForegroundService, arms the 15-minute AlarmManager wake-up,
+ * and schedules the watchdog JobService automatically after device reboot or APK update.
  */
 public class ShamsBootReceiver extends BroadcastReceiver {
     @Override
@@ -17,6 +17,7 @@ public class ShamsBootReceiver extends BroadcastReceiver {
                 || Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
                 || "android.intent.action.QUICKBOOT_POWERON".equals(action)) {
+            ShamsKeepAliveReceiver.schedulePeriodic(context);
             ShamsWatchdogJobService.schedule(context);
             ShamsForegroundService.startUnified(context);
         }
