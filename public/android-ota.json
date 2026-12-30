@@ -1,9 +1,9 @@
 {
   "appId": "com.alshams.craft",
   "appName": "الشمساوية",
-  "versionCode": 1,
-  "versionName": "1.0.0",
-  "downloadUrl": "",
-  "releaseNotesAr": "الإصدار التأسيسي لتطبيق الشمساوية مع جوهرة الشمساوية العايمة والخدمة الموحدة.",
-  "updatedAt": "2026-12-30T00:00:00.000Z"
+  "versionCode": 8,
+  "versionName": "1.0.8",
+  "downloadUrl": "https://github.com/Toptube/alshams-craft-supabase/releases/download/android-latest/alshamsawya-latest.apk",
+  "releaseNotesAr": "الإصدار v1.0.8 — تحديث مباشر لتطبيق الشمساوية مع جوهرة الشمساوية العايمة.",
+  "updatedAt": "2026-12-30T22:54:00.298Z"
 }
