@@ -164,6 +164,9 @@ const LandingPage = lazy(() =>
 );
 
 // Lazy-loaded Modals & Drawers
+const AlShamsJewel = lazy(() =>
+  import('./components/common/AlShamsJewel').then((m) => ({ default: m.AlShamsJewel }))
+);
 const GlobalSearchModal = lazy(() =>
   import('./components/search/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
 );
@@ -5157,6 +5160,91 @@ export const App: React.FC = () => {
           <Sparkles className="w-4 h-4 text-[#FBBF24] dark:text-[#EA580C] shrink-0" />
           <span className="truncate">{globalThemeStoreToast}</span>
         </div>
+      )}
+
+      {/* Single Unified Al-Shamsawya Floating Jewel (Web + Android APK — 11 Radial Quick Actions) */}
+      {profile && (
+        <Suspense fallback={null}>
+          <AlShamsJewel
+            unreadNotificationsCount={
+              notifications.filter((n) => !n.isRead).length + (isUserAdmin(profile) ? adminAlerts.length : 0)
+            }
+            unreadAdminMessagesCount={unreadMessagesCount}
+            isSupplier={profile.accountRole === 'supplier'}
+            isSuperAdmin={isUserAdmin(profile)}
+            onAction={(actionId) => {
+              const isSup = profile.accountRole === 'supplier';
+              const isAdmin = isUserAdmin(profile);
+              switch (actionId) {
+                case 'notifications':
+                  loadSearchCacheAndNotifications();
+                  if (isAdmin) loadAdminAlerts();
+                  setNotificationsInitialTab(isAdmin ? 'admin' : 'notifications');
+                  setIsNotificationsOpen(true);
+                  break;
+                case 'shamousa':
+                  window.dispatchEvent(new CustomEvent('alshams_open_shamousa'));
+                  break;
+                case 'falcon':
+                  navigateTo('ai_agent');
+                  break;
+                case 'store_orders':
+                  if (isSup) {
+                    navigateTo('supplier_orders');
+                  } else {
+                    handleOpenArtisanStore('orders');
+                  }
+                  break;
+                case 'admin_messages':
+                  if (isAdmin && !switchedWorkshopContext) {
+                    setAdminInitialTab('messaging');
+                    setAdminNavNonce((n) => n + 1);
+                    navigateTo('messaging');
+                  } else {
+                    setNotificationsInitialTab('messages');
+                    setIsMessagesHubOpen(true);
+                  }
+                  break;
+                case 'family':
+                  navigateTo('family');
+                  break;
+                case 'customers':
+                  navigateTo(isSup ? 'supplier_customers' : 'customers');
+                  break;
+                case 'quick_product':
+                  if (isSup) {
+                    setOpenUnifiedPickerOnEnter(true);
+                    navigateTo('supplier_catalog');
+                  } else {
+                    setOpenDirectProductOnCatalogEnter(true);
+                    handleNavigateToCatalog('catalog');
+                    window.setTimeout(() => {
+                      window.dispatchEvent(new CustomEvent('alshams_open_quick_direct_product'));
+                    }, 140);
+                  }
+                  break;
+                case 'add_workshop':
+                  if (isAdmin && !switchedWorkshopContext) {
+                    setAdminInitialTab('workshops');
+                    setAdminNavNonce((n) => n + 1);
+                    navigateTo('admin');
+                    window.setTimeout(() => {
+                      window.dispatchEvent(new CustomEvent('alshams_open_new_workshop'));
+                    }, 180);
+                  } else {
+                    setIsCraftsSelectorOpen(true);
+                  }
+                  break;
+                case 'account_settings':
+                  setIsProfileSettingsOpen(true);
+                  break;
+                case 'home':
+                  goHome();
+                  break;
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Offline / Online Status Banner */}

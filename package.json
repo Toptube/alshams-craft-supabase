@@ -7,9 +7,17 @@
     "dev": "tsx server.ts",
     "build": "vite build && node scripts/clean-cf-dist.mjs",
     "start": "tsx server.ts",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "android:sync": "node scripts/android-sync.mjs",
+    "android:prepare": "npm run build && node scripts/android-sync.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "8",
+    "@capacitor/app": "8",
+    "@capacitor/cli": "8",
+    "@capacitor/core": "8",
+    "@capacitor/local-notifications": "8",
+    "@capacitor/push-notifications": "8",
     "@google/genai": "^3.3.0",
     "@supabase/supabase-js": "^2.118.0",
     "@tailwindcss/vite": "^4.3.3",

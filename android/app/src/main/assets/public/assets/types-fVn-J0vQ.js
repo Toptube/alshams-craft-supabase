@@ -1,0 +1,1 @@
+function e(e,t){let n=(e||``).trim().split(/\s+/)[0]||(t===`female`?`فنانة`:`فنان`);return t===`female`?`${n} الشمساوية`:`${n} الشمساوي`}function t(e){return e?!!(e.role===`admin`||e.role===`superadmin`||e.email&&e.email.toLowerCase().trim()===`hmb.top.tube@gmail.com`):!1}export{t as n,e as t};

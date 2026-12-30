@@ -507,6 +507,11 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
 
   // New Workshop Form State
   const [isNewWorkshopModalOpen, setIsNewWorkshopModalOpen] = useState(false);
+  useEffect(() => {
+    const onOpenNewWorkshop = () => setIsNewWorkshopModalOpen(true);
+    window.addEventListener('alshams_open_new_workshop', onOpenNewWorkshop);
+    return () => window.removeEventListener('alshams_open_new_workshop', onOpenNewWorkshop);
+  }, []);
   const [savingAction, setSavingAction] = useState(false);
   const [newBrandName, setNewBrandName] = useState('');
   const [newArtistName, setNewArtistName] = useState('');

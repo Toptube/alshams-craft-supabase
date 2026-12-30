@@ -1,0 +1,271 @@
+name: Build Android APK (الشمساوية)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - '!public/android-ota.json'
+      - 'package.json'
+      - 'capacitor.config.json'
+      - 'android-native-src/**'
+  workflow_dispatch:
+    inputs:
+      export_keystore:
+        description: 'تصدير مفتاح توقيع جديد مرة واحدة كـ artifact لحفظه في ANDROID_KEYSTORE_BASE64 (احذف الـ artifact فوراً بعد التحميل)'
+        required: false
+        type: boolean
+        default: false
+      version_name:
+        description: 'رقم الإصدار اليدوي (اختياري — مثال: 1.0.2)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ==========================================================================
+  # Job 1: One-Time Keystore Export (ONLY when export_keystore=true manually)
+  # ==========================================================================
+  export-keystore:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.export_keystore == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Generate One-Time Release Keystore
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'AlShamsCraft2026#Key' }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'alshams-release' }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD || 'AlShamsCraft2026#Key' }}
+        run: |
+          mkdir -p keystore-export
+          keytool -genkeypair -v \
+            -keystore keystore-export/alshams-release.jks \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias "$KEY_ALIAS" \
+            -storepass "$KEYSTORE_PASS" \
+            -keypass "$KEY_PASS" \
+            -dname "CN=Al-Shamsawya, OU=Al-Shams Craft, O=Al-Shamsawya, L=Cairo, ST=Cairo, C=EG"
+
+          base64 -w 0 keystore-export/alshams-release.jks > keystore-export/ANDROID_KEYSTORE_BASE64.txt
+
+          cat << 'EOF' > keystore-export/README_AR.txt
+          ================================================================
+          خطوات حفظ مفتاح توقيع تطبيق الشمساوية (مرة واحدة فقط)
+          ================================================================
+          1) انسخ محتوى الملف ANDROID_KEYSTORE_BASE64.txt بالكامل (سطر واحد بدون مسافات).
+          2) افتح مستودع GitHub -> Settings -> Secrets and variables -> Actions -> New repository secret.
+          3) أنشئ سراً باسم: ANDROID_KEYSTORE_BASE64 والصق فيه النص.
+          4) احتفظ بنسخة احتياطية آمنة من ملف alshams-release.jks على جهازك أو Google Drive الخاص بك.
+          5) مهم جداً للأمان: امسح هذا الـ Artifact من صفحة الـ Actions فوراً بعد تنزيله!
+          ================================================================
+          EOF
+
+      - name: Upload One-Time Keystore Artifact (DELETE IMMEDIATELY AFTER DOWNLOAD)
+        uses: actions/upload-artifact@v4
+        with:
+          name: keystore-export-DELETE-AFTER-DOWNLOAD
+          path: keystore-export/
+          retention-days: 1
+
+      - name: Print Arabic Security Reminder
+        run: |
+          echo "✅ تم تصدير مفتاح التوقيع بنجاح داخل الـ Artifact: keystore-export-DELETE-AFTER-DOWNLOAD"
+          echo "⚠️ نزّل الملف، أضف محتوى ANDROID_KEYSTORE_BASE64.txt إلى أسرار المستودع، ثم احذف الـ Artifact فوراً."
+
+  # ==========================================================================
+  # Job 2: Build Signed Release APK + GitHub Release + OTA Manifest Update
+  # ==========================================================================
+  build-android-apk:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.export_keystore == true) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify Signing Keystore Secret (Fail Loudly in Arabic if Missing)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ]; then
+            echo "::error::❌ فشل البناء: السر ANDROID_KEYSTORE_BASE64 غير موجود في أسرار المستودع (GitHub Secrets)!"
+            echo ""
+            echo "================================================================================"
+            echo "❌ تم إيقاف البناء عمداً لحماية تحديثات المستخدمين!"
+            echo "ممنوع توليد مفتاح توقيع جديد تلقائياً لأن ذلك يمنع تثبيت التحديث فوق النسخة القديمة"
+            echo "ويجبر المستخدمين على مسح التطبيق وفقدان بياناتهم."
+            echo ""
+            echo "✅ الحل في خطوتين:"
+            echo "1) إذا لم يكن لديك مفتاح توقيع بعد: شغّل هذا الـ Workflow يدوياً (Run workflow)"
+            echo "   وفعّل خيار export_keystore = true لتوليد وتنزيل المفتاح مرة واحدة ثم احذف الـ Artifact."
+            echo "2) أضف قيمة ANDROID_KEYSTORE_BASE64 داخل:"
+            echo "   GitHub -> Settings -> Secrets and variables -> Actions -> New repository secret"
+            echo "   ثم أعد تشغيل البناء."
+            echo "================================================================================"
+            exit 1
+          fi
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Compute Monotonic Version Code & Name
+        id: version
+        env:
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name || '' }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const otaPath = "public/android-ota.json";
+            let current = { versionCode: 0, versionName: "1.0.0" };
+            if (fs.existsSync(otaPath)) {
+              try { current = JSON.parse(fs.readFileSync(otaPath, "utf8")); } catch {}
+            }
+            const prevCode = Number(current.versionCode || 0);
+            const runNum = Number(process.env.RUN_NUMBER || 1);
+            const nextCode = Math.max(prevCode + 1, runNum);
+            const manualName = (process.env.INPUT_VERSION_NAME || "").trim();
+            const nextName = manualName || `1.0.${nextCode}`;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_code=${nextCode}\n`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_name=${nextName}\n`);
+            console.log(`Prepared Android version: ${nextName} (versionCode=${nextCode})`);
+          '
+
+      - name: Build Web Bundle & Prepare Native Android Project
+        run: npm run android:prepare
+
+      - name: Decode Release Keystore from GitHub Secret
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$RUNNER_TEMP/alshams-release.jks"
+          chmod 600 "$RUNNER_TEMP/alshams-release.jks"
+
+      - name: Build Signed Release APK
+        working-directory: android
+        env:
+          ALSHAMS_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          ALSHAMS_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/alshams-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'AlShamsCraft2026#Key' }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'alshams-release' }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'AlShamsCraft2026#Key' }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Prepare Output APK Artifacts
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          mkdir -p release-apk
+          APK_SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
+            echo "::error::❌ لم يتم العثور على ملف الـ APK الناتج بعد البناء!"
+            exit 1
+          fi
+          cp "$APK_SRC" "release-apk/alshamsawya-latest.apk"
+          cp "$APK_SRC" "release-apk/alshamsawya-v${VERSION_NAME}-b${VERSION_CODE}.apk"
+          ls -lh release-apk/
+
+      - name: Upload Signed APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alshamsawya-android-apk-v${{ steps.version.outputs.version_name }}
+          path: release-apk/*.apk
+          retention-days: 30
+
+      - name: Publish Permanent Direct Download Link on GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          TAG="android-latest"
+          TITLE="تطبيق الشمساوية للأندرويد — أحدث إصدار (v${VERSION_NAME})"
+          NOTES="إصدار أندرويد موقّع وجاهز للتثبيت والتحديث المباشر فوق النسخة السابقة.
+          - رقم الإصدار: v${VERSION_NAME} (Build ${VERSION_CODE})
+          - رابط التحميل الدائم المباشر: https://github.com/${GITHUB_REPOSITORY}/releases/download/android-latest/alshamsawya-latest.apk"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+            gh release upload "$TAG" \
+              "release-apk/alshamsawya-latest.apk" \
+              "release-apk/alshamsawya-v${VERSION_NAME}-b${VERSION_CODE}.apk" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "release-apk/alshamsawya-latest.apk" \
+              "release-apk/alshamsawya-v${VERSION_NAME}-b${VERSION_CODE}.apk" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
+          fi
+
+      - name: Update OTA Version Manifest (public/android-ota.json)
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const otaPath = "public/android-ota.json";
+            const payload = {
+              appId: "com.alshams.craft",
+              appName: "الشمساوية",
+              versionCode: Number(process.env.VERSION_CODE),
+              versionName: process.env.VERSION_NAME,
+              downloadUrl: `https://github.com/${process.env.REPO}/releases/download/android-latest/alshamsawya-latest.apk`,
+              releaseNotesAr: `الإصدار v${process.env.VERSION_NAME} — تحديث مباشر لتطبيق الشمساوية مع جوهرة الشمساوية العايمة.`,
+              updatedAt: new Date().toISOString(),
+            };
+            fs.writeFileSync(otaPath, JSON.stringify(payload, null, 2) + "\n", "utf8");
+          '
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/android-ota.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(android): update OTA manifest to v${VERSION_NAME} (b${VERSION_CODE}) [skip ci]"
+            git push
+          fi
+
+      - name: Clean Up Temporary Keystore File
+        if: always()
+        run: rm -f "$RUNNER_TEMP/alshams-release.jks"
