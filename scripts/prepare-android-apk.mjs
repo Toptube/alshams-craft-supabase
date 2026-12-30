@@ -149,12 +149,12 @@ if (existsSync(buildGradlePath)) {
   }
 
   gradle = gradle.replace(
-    /versionCode\s+\d+/,
-    `versionCode (System.getenv("ALSHAMS_VERSION_CODE") ?: "${otaVersionCode}").toInteger()`
+    /versionCode\s*=?[^\n]*/,
+    `versionCode = ((System.getenv("ALSHAMS_VERSION_CODE") ?: "${otaVersionCode}") as String).toInteger()`
   );
   gradle = gradle.replace(
-    /versionName\s+"[^"]*"/,
-    `versionName (System.getenv("ALSHAMS_VERSION_NAME") ?: "${otaVersionName}")`
+    /versionName\s*=?[^\n]*/,
+    `versionName = ((System.getenv("ALSHAMS_VERSION_NAME") ?: "${otaVersionName}") as String)`
   );
 
   const SIGNING_MARKER = '// ALSHAMS_RELEASE_SIGNING_CONFIG';
