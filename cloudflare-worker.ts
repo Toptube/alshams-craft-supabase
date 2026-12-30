@@ -39,6 +39,7 @@ import {
   computeTrimmedMarketAverage,
 } from './src/utils/unifiedMarketPricing';
 import { handleExtraEdgeApiRoutes } from './cloudflare-extra-routes';
+import { handleParityEdgeApiRoutes } from './cloudflare-parity-routes';
 
 interface AssetsFetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
@@ -3869,7 +3870,7 @@ async function handleNativeEdgeApi(
   }
 
   // 20. Extended Cloud-Native Routes (Sync Health, Family Hub, Shamousa Rules/KB, Loyalty, Coupons, B2B, Referrals, Growth, Suppliers ERP, Admin Deep Data)
-  const extraResponse = await handleExtraEdgeApiRoutes(request, url, path, method, {
+  const extraEdgeHelpers = {
     env,
     ctx,
     supabaseRestFetch,
@@ -3888,9 +3889,16 @@ async function handleNativeEdgeApi(
     recordSyncFailure,
     uploadDataUriToEdgeSupabaseStorage,
     stripSecretsFromWorkshopConfig,
-  });
+  };
+  const extraResponse = await handleExtraEdgeApiRoutes(request, url, path, method, extraEdgeHelpers);
   if (extraResponse) {
     return extraResponse;
+  }
+
+  // 21. Express Parity Edge Routes (Admin Suppliers, AI/Google Search, Base64 Media Proxy)
+  const parityResponse = await handleParityEdgeApiRoutes(request, url, path, method, extraEdgeHelpers);
+  if (parityResponse) {
+    return parityResponse;
   }
 
   // Default fallback for unmapped routes: never expose technical details and never spam Telegram on random/scanner paths
