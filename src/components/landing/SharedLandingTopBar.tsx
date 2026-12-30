@@ -4,6 +4,7 @@ import { AlShamsBrandIcon } from '../brand/BrandAssets';
 import { AlShamsAudioPlayer, AlShamsAudioPlayerHandle } from './AlShamsAudioPlayer';
 import { LandingSystemsDrawer } from './LandingSystemsShowcase';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { AppDownloadMenuButton } from '../layout/AppDownloadMenuButton';
 import {
   LandingCmsConfig,
   getStoredLandingCmsConfig,
@@ -308,6 +309,16 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
             >
               {isEn ? 'Start Free' : 'ابدأ مجاناً'}
             </button>
+
+            <AppDownloadMenuButton
+              buttonStyle={{
+                backgroundColor: theme.softSurfaceBg,
+                borderColor: theme.borderColor,
+                color: theme.inkColor,
+              }}
+              buttonRadiusClass={theme.buttonRadius}
+              sizeClass="w-8 h-8 sm:w-10 sm:h-10"
+            />
 
             <button
               type="button"

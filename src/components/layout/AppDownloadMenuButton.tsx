@@ -36,7 +36,17 @@ function isRunningInstalledOrNative(): boolean {
   return false;
 }
 
-export const AppDownloadMenuButton: React.FC = () => {
+export interface AppDownloadMenuButtonProps {
+  buttonStyle?: React.CSSProperties;
+  buttonRadiusClass?: string;
+  sizeClass?: string;
+}
+
+export const AppDownloadMenuButton: React.FC<AppDownloadMenuButtonProps> = ({
+  buttonStyle,
+  buttonRadiusClass,
+  sizeClass,
+}) => {
   const [hidden, setHidden] = useState<boolean>(() => isRunningInstalledOrNative());
   const [isOpen, setIsOpen] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
@@ -95,6 +105,10 @@ export const AppDownloadMenuButton: React.FC = () => {
 
   if (hidden) return null;
 
+  const hasCustomStyle = Boolean(buttonStyle);
+  const resolvedSizeClass = sizeClass || 'w-7 h-7 sm:w-8 sm:h-8';
+  const resolvedRadiusClass = buttonRadiusClass || 'rounded-xl';
+
   return (
     <div className="relative" ref={wrapperRef}>
       <button
@@ -103,13 +117,26 @@ export const AppDownloadMenuButton: React.FC = () => {
         aria-label="تحميل تطبيق الشمساوية"
         aria-expanded={isOpen}
         title="تحميل تطبيق الشمساوية للأجهزة"
-        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border ${
-          isOpen
-            ? 'border-[#EA580C] ring-2 ring-[#EA580C]/25'
-            : 'border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-        } text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-center transition cursor-pointer shrink-0`}
+        style={buttonStyle}
+        className={
+          hasCustomStyle
+            ? `${resolvedSizeClass} ${resolvedRadiusClass} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer ${
+                isOpen ? 'ring-2 ring-[#EA580C]/35' : ''
+              }`
+            : `${resolvedSizeClass} ${resolvedRadiusClass} bg-[#E9E2D4] dark:bg-[#132040] border ${
+                isOpen
+                  ? 'border-[#EA580C] ring-2 ring-[#EA580C]/25'
+                  : 'border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
+              } text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-center transition cursor-pointer shrink-0`
+        }
       >
-        <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0B2C2D] dark:text-[#FBBF24] shrink-0" />
+        <Download
+          className={
+            hasCustomStyle
+              ? 'w-4 h-4 shrink-0'
+              : 'w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0B2C2D] dark:text-[#FBBF24] shrink-0'
+          }
+        />
       </button>
 
       {isOpen && (
@@ -117,7 +144,7 @@ export const AppDownloadMenuButton: React.FC = () => {
           dir="rtl"
           role="menu"
           aria-label="تحميل تطبيقات الشمساوية"
-          className="fixed sm:absolute left-2 sm:left-0 top-14 sm:top-full sm:mt-2 w-[292px] sm:w-[320px] rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] shadow-2xl p-2.5 z-50 space-y-1.5 text-right"
+          className="fixed sm:absolute left-2 sm:left-auto sm:end-0 top-14 sm:top-full sm:mt-2 w-[292px] sm:w-[320px] rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] shadow-2xl p-2.5 z-50 space-y-1.5 text-right"
         >
           <div className="px-2 py-1 border-b border-[#D4CCBC]/70 dark:border-[#22355E] flex items-center justify-between">
             <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">

@@ -19,6 +19,7 @@ import { AlShamsAudioPlayer, AlShamsAudioPlayerHandle } from './AlShamsAudioPlay
 import { InjectedLandingRenderer } from './InjectedLandingRenderer';
 import { LandingSystemsDrawer, LandingSystemsExplorerSection } from './LandingSystemsShowcase';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { AppDownloadMenuButton } from '../layout/AppDownloadMenuButton';
 import { LanguageSwitcher } from '../layout/LanguageSwitcher';
 import { setStoredLanguage, useTranslation } from '../../lib/i18n';
 import { localizeCraftTerm, setStoredPublicLocale } from '../../lib/publicLocale';
@@ -642,6 +643,16 @@ ${
                 {theme.isDarkTheme ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
             )}
+
+            <AppDownloadMenuButton
+              buttonStyle={{
+                backgroundColor: theme.softSurfaceBg,
+                borderColor: theme.borderColor,
+                color: theme.inkColor,
+              }}
+              buttonRadiusClass={theme.buttonRadius}
+              sizeClass="w-8 h-8 sm:w-10 sm:h-10"
+            />
 
             {!isPreview && (
               <AlShamsAudioPlayer
