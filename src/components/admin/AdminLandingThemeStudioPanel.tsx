@@ -30,6 +30,7 @@ import {
   ensureThemeFontsLoaded,
 } from '../../lib/themeFonts';
 import { LandingThemeCardThumbnail } from '../landing/LandingThemeCardThumbnail';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   WelcomeOfferMotion,
   WelcomeOfferPopupConfig,
@@ -840,45 +841,41 @@ export const AdminLandingThemeStudioPanel: React.FC<AdminLandingThemeStudioPanel
                   </button>
                 ))}
               </div>
-              <div className="flex flex-wrap gap-2">
-                <label className="inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(design.tilt3D)}
-                    onChange={(e) => onUpdateDesign((d) => ({ ...d, tilt3D: e.target.checked }))}
-                    className="accent-[#EA580C]"
-                  />
-                  <span>إمالة 3D للبطاقات</span>
-                </label>
-                <label className="inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(design.shineEffect)}
-                    onChange={(e) => onUpdateDesign((d) => ({ ...d, shineEffect: e.target.checked }))}
-                    className="accent-[#EA580C]"
-                  />
-                  <span>لمعان ضوئي عند المرور</span>
-                </label>
+              <div className="flex flex-wrap gap-4">
+                <ShamsSwitch
+                  size="sm"
+                  checked={Boolean(design.tilt3D)}
+                  onChange={(next) => onUpdateDesign((d) => ({ ...d, tilt3D: next }))}
+                  label="إمالة 3D للبطاقات"
+                  ariaLabel="تفعيل إمالة 3D للبطاقات"
+                />
+                <ShamsSwitch
+                  size="sm"
+                  checked={Boolean(design.shineEffect)}
+                  onChange={(next) => onUpdateDesign((d) => ({ ...d, shineEffect: next }))}
+                  label="لمعان ضوئي عند المرور"
+                  ariaLabel="تفعيل اللمعان الضوئي عند المرور"
+                />
               </div>
             </div>
 
             <div className="pt-3 border-t border-[#D4CCBC]/70 dark:border-[#22355E] space-y-2.5">
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(heroVideo.enabled)}
-                  onChange={(e) =>
-                    onUpdateDesign((d) => ({
-                      ...d,
-                      heroVideo: { ...heroVideo, enabled: e.target.checked },
-                    }))
-                  }
-                  className="w-4 h-4 accent-[#EA580C]"
-                />
+              <div className="flex items-center justify-between gap-3">
                 <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
                   تفعيل عرض الفيديو التعريفي الذكي في صفحة الهبوط (YouTube / Vimeo / MP4)
                 </span>
-              </label>
+                <ShamsSwitch
+                  size="sm"
+                  checked={Boolean(heroVideo.enabled)}
+                  onChange={(next) =>
+                    onUpdateDesign((d) => ({
+                      ...d,
+                      heroVideo: { ...heroVideo, enabled: next },
+                    }))
+                  }
+                  ariaLabel="تفعيل عرض الفيديو التعريفي الذكي في صفحة الهبوط"
+                />
+              </div>
 
               <input
                 type="text"
@@ -913,22 +910,20 @@ export const AdminLandingThemeStudioPanel: React.FC<AdminLandingThemeStudioPanel
       {sectionTab === 'offer' && (
         <div className="rounded-xl bg-white/80 dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D4CCBC]/60 dark:border-[#22355E]">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex items-center gap-3">
+              <ShamsSwitch
+                size="sm"
                 checked={Boolean(welcomeOffer.enabled)}
-                onChange={(e) =>
+                onChange={(next) =>
                   onUpdateDesign((d) => ({
                     ...d,
-                    welcomeOffer: { ...welcomeOffer, enabled: e.target.checked },
+                    welcomeOffer: { ...welcomeOffer, enabled: next },
                   }))
                 }
-                className="w-4 h-4 accent-[#EA580C]"
+                label="تفعيل نافذة العرض الترحيبي عند فتح صفحة الهبوط (للزوار الجدد وحملات الإعلانات و QR)"
+                ariaLabel="تفعيل نافذة العرض الترحيبي عند فتح صفحة الهبوط"
               />
-              <span className="text-xs font-black">
-                تفعيل نافذة العرض الترحيبي عند فتح صفحة الهبوط (للزوار الجدد وحملات الإعلانات و QR)
-              </span>
-            </label>
+            </div>
 
             <button
               type="button"

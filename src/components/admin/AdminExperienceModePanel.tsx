@@ -17,6 +17,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 
 interface AdminExperienceModePanelProps {
   value?: PlatformExperienceModeConfig;
@@ -534,28 +535,13 @@ export const AdminExperienceModePanel: React.FC<AdminExperienceModePanelProps> =
                                 : 'bg-slate-100 dark:bg-slate-900/60 border-slate-300 dark:border-slate-700 text-slate-400 line-through'
                             }`}
                           />
-                          <button
-                            type="button"
-                            onClick={() => updateItem(item.id, { visibleInCraft: !item.visibleInCraft })}
-                            className={`h-9 px-2.5 rounded-lg text-xs font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                              item.visibleInCraft
-                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-rose-100 dark:hover:bg-rose-950/50'
-                            }`}
-                            title={item.visibleInCraft ? 'إخفاء في الوضع الحرفي' : 'إظهار في الوضع الحرفي'}
-                          >
-                            {item.visibleInCraft ? (
-                              <>
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>ظاهر</span>
-                              </>
-                            ) : (
-                              <>
-                                <EyeOff className="w-3.5 h-3.5" />
-                                <span>مخفي</span>
-                              </>
-                            )}
-                          </button>
+                          <ShamsSwitch
+                            size="sm"
+                            checked={Boolean(item.visibleInCraft)}
+                            onChange={(next) => updateItem(item.id, { visibleInCraft: next })}
+                            label={item.visibleInCraft ? 'ظاهر' : 'مخفي'}
+                            ariaLabel={item.visibleInCraft ? 'إخفاء في الوضع الحرفي' : 'إظهار في الوضع الحرفي'}
+                          />
                         </div>
                       </td>
 
@@ -574,36 +560,21 @@ export const AdminExperienceModePanel: React.FC<AdminExperienceModePanelProps> =
                                 : 'bg-slate-100 dark:bg-slate-900/60 border-slate-300 dark:border-slate-700 text-slate-400 line-through'
                             }`}
                           />
-                          <button
-                            type="button"
-                            onClick={() =>
+                          <ShamsSwitch
+                            size="sm"
+                            checked={Boolean(item.visibleInAccounting)}
+                            onChange={(next) =>
                               updateItem(item.id, {
-                                visibleInAccounting: !item.visibleInAccounting,
+                                visibleInAccounting: next,
                               })
                             }
-                            className={`h-9 px-2.5 rounded-lg text-xs font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                              item.visibleInAccounting
-                                ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                                : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-rose-100 dark:hover:bg-rose-950/50'
-                            }`}
-                            title={
+                            label={item.visibleInAccounting ? 'ظاهر' : 'مخفي'}
+                            ariaLabel={
                               item.visibleInAccounting
                                 ? 'إخفاء في الوضع المحاسبي'
                                 : 'إظهار في الوضع المحاسبي'
                             }
-                          >
-                            {item.visibleInAccounting ? (
-                              <>
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>ظاهر</span>
-                              </>
-                            ) : (
-                              <>
-                                <EyeOff className="w-3.5 h-3.5" />
-                                <span>مخفي</span>
-                              </>
-                            )}
-                          </button>
+                          />
                         </div>
                       </td>
 

@@ -25,6 +25,7 @@ import {
   Upload,
   Video,
 } from 'lucide-react';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   AboutCustomSection,
   AboutCustomSectionCtaAction,
@@ -741,20 +742,18 @@ export const AdminAboutCmsEditor: React.FC<AdminAboutCmsEditorProps> = ({
         </div>
 
         {key !== 'hero' && (
-          <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0B152B] dark:text-[#FAF6EE] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={sec.defaultOpen !== false}
-              onChange={(e) =>
-                onChange((prev) => ({
-                  ...prev,
-                  [key]: { ...prev[key], defaultOpen: e.target.checked },
-                }))
-              }
-              className="w-4 h-4 accent-[#EA580C]"
-            />
-            <span>المجموعة مفتوحة افتراضياً للزائر (ويقدر يطويها ويفتحها بالسهم)</span>
-          </label>
+          <ShamsSwitch
+            size="sm"
+            checked={sec.defaultOpen !== false}
+            onChange={(next) =>
+              onChange((prev) => ({
+                ...prev,
+                [key]: { ...prev[key], defaultOpen: next },
+              }))
+            }
+            label="المجموعة مفتوحة افتراضياً للزائر (ويقدر يطويها ويفتحها بالسهم)"
+            ariaLabel="المجموعة مفتوحة افتراضياً للزائر"
+          />
         )}
 
         {extra}
@@ -1333,17 +1332,15 @@ export const AdminAboutCmsEditor: React.FC<AdminAboutCmsEditorProps> = ({
           )}
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0B152B] dark:text-[#FAF6EE] cursor-pointer">
-          <input
-            type="checkbox"
-            checked={customSec.defaultOpen !== false}
-            onChange={(e) =>
-              updateCustomSection(sectionId, (s) => ({ ...s, defaultOpen: e.target.checked }))
-            }
-            className="w-4 h-4 accent-[#EA580C]"
-          />
-          <span>المجموعة مفتوحة افتراضياً للزائر</span>
-        </label>
+        <ShamsSwitch
+          size="sm"
+          checked={customSec.defaultOpen !== false}
+          onChange={(next) =>
+            updateCustomSection(sectionId, (s) => ({ ...s, defaultOpen: next }))
+          }
+          label="المجموعة مفتوحة افتراضياً للزائر"
+          ariaLabel="المجموعة مفتوحة افتراضياً للزائر"
+        />
 
         {renderVideosManager(customSec.videos, (nextVideos) =>
           updateCustomSection(sectionId, (s) => ({ ...s, videos: nextVideos }))

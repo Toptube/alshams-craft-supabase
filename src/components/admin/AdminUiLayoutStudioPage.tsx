@@ -35,6 +35,7 @@ import {
   Globe,
   Search,
 } from 'lucide-react';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   ARTISAN_ACTION_CATALOG,
   DEFAULT_ARTISAN_UI_LAYOUT,
@@ -1199,14 +1200,13 @@ export const AdminUiLayoutStudioPage: React.FC<AdminUiLayoutStudioPageProps> = (
                         >
                           <ArrowDown className="w-3 h-3" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateCard(card.id, { visible: !card.visible })}
-                          aria-label={card.visible ? 'إخفاء البطاقة' : 'إظهار البطاقة'}
-                          className="p-1.5 rounded-lg bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] cursor-pointer"
-                        >
-                          {card.visible ? <Eye className="w-3.5 h-3.5 text-emerald-600" /> : <EyeOff className="w-3.5 h-3.5 text-rose-500" />}
-                        </button>
+                        <ShamsSwitch
+                          size="sm"
+                          checked={Boolean(card.visible)}
+                          onChange={(next) => handleUpdateCard(card.id, { visible: next })}
+                          label={card.visible ? 'ظاهر' : 'مخفي'}
+                          ariaLabel={card.visible ? 'إخفاء البطاقة' : 'إظهار البطاقة'}
+                        />
                       </div>
                     </div>
                   );
@@ -1540,18 +1540,13 @@ export const AdminUiLayoutStudioPage: React.FC<AdminUiLayoutStudioPageProps> = (
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleNavbarItemPatch(item.id, { visible: !item.visible })}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-black border cursor-pointer flex items-center gap-1 ${
-                      item.visible
-                        ? 'bg-emerald-600/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-rose-600/15 border-rose-500/40 text-rose-600'
-                    }`}
-                  >
-                    {item.visible ? <Check className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                    <span>{item.visible ? 'ظاهر' : 'مخفي'}</span>
-                  </button>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(item.visible)}
+                    onChange={(next) => handleNavbarItemPatch(item.id, { visible: next })}
+                    label={item.visible ? 'ظاهر' : 'مخفي'}
+                    ariaLabel={`إظهار أو إخفاء ${item.label}`}
+                  />
                 </div>
               </div>
             ))}
@@ -1859,28 +1854,23 @@ export const AdminUiLayoutStudioPage: React.FC<AdminUiLayoutStudioPageProps> = (
                       {ov.pageHint ? ` · ${ov.pageHint}` : ''}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <ShamsSwitch
+                        size="sm"
+                        checked={!ov.hidden}
+                        onChange={(next) =>
                           setDraft((prev) => {
-                            const next = { ...(prev.globalElementOverrides || {}) };
-                            next[ov.key] = {
+                            const nextMap = { ...(prev.globalElementOverrides || {}) };
+                            nextMap[ov.key] = {
                               ...ov,
-                              hidden: !ov.hidden,
+                              hidden: !next,
                               updatedAt: new Date().toISOString(),
                             };
-                            return { ...prev, globalElementOverrides: next };
+                            return { ...prev, globalElementOverrides: nextMap };
                           })
                         }
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                          ov.hidden
-                            ? 'bg-rose-600 text-white'
-                            : 'bg-emerald-600 text-white'
-                        }`}
-                      >
-                        {ov.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        <span>{ov.hidden ? 'مخفي' : 'ظاهر'}</span>
-                      </button>
+                        label={ov.hidden ? 'مخفي' : 'ظاهر'}
+                        ariaLabel={`إظهار أو إخفاء العنصر ${ov.customLabel || ov.key}`}
+                      />
                       <button
                         type="button"
                         onClick={() =>
@@ -2144,18 +2134,13 @@ export const AdminUiLayoutStudioPage: React.FC<AdminUiLayoutStudioPageProps> = (
                       <label className="text-[11px] font-black text-[#475569] dark:text-[#94A3B8]">
                         الوصف / الهيدلاين تحت العنوان
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => updatePageOverride({ hideSubtitle: !ov.hideSubtitle })}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black inline-flex items-center gap-1 cursor-pointer border ${
-                          ov.hideSubtitle
-                            ? 'bg-rose-600 text-white border-rose-600'
-                            : 'bg-[#EFE9DC] dark:bg-[#1C2A4A] text-[#334155] dark:text-[#CBD5E1] border-[#D4CCBC] dark:border-[#22355E]'
-                        }`}
-                      >
-                        {ov.hideSubtitle ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                        <span>{ov.hideSubtitle ? 'مخفي (بدون ديباجة)' : 'إخفاء الهيدلاين والديباجة'}</span>
-                      </button>
+                      <ShamsSwitch
+                        size="sm"
+                        checked={!ov.hideSubtitle}
+                        onChange={(next) => updatePageOverride({ hideSubtitle: !next })}
+                        label={ov.hideSubtitle ? 'مخفي (بدون ديباجة)' : 'ظاهر'}
+                        ariaLabel="إظهار أو إخفاء الهيدلاين والديباجة"
+                      />
                     </div>
                     {!ov.hideSubtitle && (
                       <input

@@ -157,7 +157,7 @@ export const AlShamsWelcomeGate: React.FC<AlShamsWelcomeGateProps> = ({
           </div>
 
           {/* الحاوية الرئيسية لكارت الترحيب */}
-          <div className="relative w-full max-w-2xl bg-gradient-to-b from-[#0e172a] via-[#091024] to-[#050914] rounded-3xl p-6 sm:p-8 md:p-10 border-2 border-amber-500/50 shadow-2xl shadow-amber-500/20 text-center overflow-hidden z-10">
+          <div className="relative w-full max-w-2xl bg-gradient-to-b from-[#0e172a] via-[#091024] to-[#050914] rounded-3xl p-4 min-[375px]:p-6 sm:p-8 md:p-10 border-2 border-amber-500/50 shadow-2xl shadow-amber-500/20 text-center overflow-hidden z-10">
             
             {/* زر إغلاق ناعم في الزاوية لمن يفضل التصفح الفوري */}
             <button
@@ -171,39 +171,39 @@ export const AlShamsWelcomeGate: React.FC<AlShamsWelcomeGateProps> = ({
             </button>
 
             {/* الشعار المعتمد للمنظومة بدون أي كروت أو إطارات صلبة */}
-            <div className="relative mb-4 flex justify-center">
+            <div className="relative mb-4 flex justify-center max-w-full overflow-hidden">
               <AlShamsBrandLogo maxWidth={250} isDark={true} />
             </div>
 
             {/* ثنائي صقر وشموسة يرحبان بالزائر في الصدارة معاً (Frameless & Seamless) */}
-            <div className="relative my-3 flex items-center justify-center gap-6 sm:gap-10 select-none">
+            <div className="relative my-3 flex items-center justify-center gap-2 min-[375px]:gap-6 sm:gap-10 select-none">
               
               {/* صقر الشمساوية */}
-              <div className="flex flex-col items-center group">
-                <div className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center transition-transform duration-300 group-hover:scale-105">
+              <div className="flex flex-col items-center group min-w-0">
+                <div className="relative w-20 h-20 min-[375px]:w-28 min-[375px]:h-28 sm:w-36 sm:h-36 flex items-center justify-center transition-transform duration-300 group-hover:scale-105">
                   <FalconMascotFull isDark={true} height="100%" className="w-full h-full" />
                 </div>
-                <span className="mt-1 px-3 py-0.5 text-center text-[11px] font-black rounded-full bg-stone-950/90 text-amber-300 border border-amber-400/40 shadow-md">
+                <span className="mt-1 px-2 min-[375px]:px-3 py-0.5 text-center text-[10px] min-[375px]:text-[11px] leading-tight font-black rounded-full bg-stone-950/90 text-amber-300 border border-amber-400/40 shadow-md max-w-full">
                   {isEn ? 'Saqr Al-Shamsawiya 🦅' : 'صقر الشمساوية 🦅'}
                 </span>
               </div>
 
               {/* أيقونة الصقر الذهبي في المنتصف كعنصر رابط بينهما */}
               <div className="relative shrink-0 flex flex-col items-center">
-                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-amber-500/20 border border-amber-400/40 p-1 shadow-lg flex items-center justify-center animate-pulse">
+                <div className="w-8 h-8 min-[375px]:w-11 min-[375px]:h-11 sm:w-12 sm:h-12 rounded-full bg-amber-500/20 border border-amber-400/40 p-1 shadow-lg flex items-center justify-center animate-pulse overflow-hidden">
                   <AlShamsFalconEmblem size="sm" isDark={true} />
                 </div>
-                <span className="text-[10px] font-bold text-amber-300/80 mt-1">
+                <span className="text-[10px] font-bold text-amber-300/80 mt-1 text-center leading-tight">
                   {isEn ? 'Hand in Hand' : 'يد بيد'}
                 </span>
               </div>
 
               {/* شموسة */}
-              <div className="flex flex-col items-center group">
-                <div className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center transition-transform duration-300 group-hover:scale-105">
+              <div className="flex flex-col items-center group min-w-0">
+                <div className="relative w-20 h-20 min-[375px]:w-28 min-[375px]:h-28 sm:w-36 sm:h-36 flex items-center justify-center transition-transform duration-300 group-hover:scale-105">
                   <ShamousaMascotFull isDark={true} height="100%" className="w-full h-full" />
                 </div>
-                <span className="mt-1 px-3 py-0.5 text-center text-[11px] font-black rounded-full bg-stone-950/90 text-amber-300 border border-amber-400/40 shadow-md">
+                <span className="mt-1 px-2 min-[375px]:px-3 py-0.5 text-center text-[10px] min-[375px]:text-[11px] leading-tight font-black rounded-full bg-stone-950/90 text-amber-300 border border-amber-400/40 shadow-md max-w-full">
                   {isEn ? 'Shamousa ☀️' : 'شموسة ☀️'}
                 </span>
               </div>

@@ -25,6 +25,7 @@ import {
 } from '../../types/landingCms';
 import { syncPlatformSettingsFromCloud } from '../../services/marketplaceCartService';
 import { playSuccessSound, playErrorSound } from '../../lib/sounds';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 
 interface AdminFeatureVisibilityPageProps {
   onBack: () => void;
@@ -166,31 +167,6 @@ export const AdminFeatureVisibilityPage: React.FC<AdminFeatureVisibilityPageProp
   const supplierFlags = FEATURE_FLAG_ITEMS.filter((i) => i.group === 'suppliers');
   const coreFlags = FEATURE_FLAG_ITEMS.filter((i) => i.group === 'workshop_core');
 
-  const renderSwitch = (
-    checked: boolean,
-    onToggle: () => void,
-    label: string
-  ) => (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={onToggle}
-      className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
-        checked
-          ? 'bg-emerald-600 border-emerald-700'
-          : 'bg-slate-300 dark:bg-slate-700 border-slate-400 dark:border-slate-600'
-      }`}
-    >
-      <span
-        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-          checked ? '-translate-x-7' : '-translate-x-1'
-        }`}
-      />
-    </button>
-  );
-
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 pb-12 space-y-5" dir="rtl">
       {/* Header with BOTH رجوع and × close buttons */}
@@ -312,7 +288,11 @@ export const AdminFeatureVisibilityPage: React.FC<AdminFeatureVisibilityPageProp
                     {item.description}
                   </p>
                 </div>
-                {renderSwitch(isOn, () => toggleFlag(item.key), item.title)}
+                <ShamsSwitch
+                  checked={isOn}
+                  onChange={() => toggleFlag(item.key)}
+                  ariaLabel={item.title}
+                />
               </div>
             );
           })}
@@ -349,7 +329,11 @@ export const AdminFeatureVisibilityPage: React.FC<AdminFeatureVisibilityPageProp
                     {item.description}
                   </p>
                 </div>
-                {renderSwitch(isOn, () => toggleFlag(item.key), item.title)}
+                <ShamsSwitch
+                  checked={isOn}
+                  onChange={() => toggleFlag(item.key)}
+                  ariaLabel={item.title}
+                />
               </div>
             );
           })}
@@ -384,7 +368,11 @@ export const AdminFeatureVisibilityPage: React.FC<AdminFeatureVisibilityPageProp
                     {isVisible ? 'ظاهر في الصفحة العامة' : 'مخفي من الصفحة العامة'}
                   </p>
                 </div>
-                {renderSwitch(isVisible, () => toggleLandingSection(sec.key), sec.label)}
+                <ShamsSwitch
+                  checked={isVisible}
+                  onChange={() => toggleLandingSection(sec.key)}
+                  ariaLabel={sec.label}
+                />
               </div>
             );
           })}

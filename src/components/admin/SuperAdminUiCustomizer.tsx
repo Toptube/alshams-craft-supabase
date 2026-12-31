@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { isUserAdmin } from '../../types';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   buildGlobalOverrideKey,
   getStoredUiLayoutConfig,
@@ -624,31 +625,16 @@ export const SuperAdminUiCustomizer: React.FC = () => {
                       : 'يمكنك إخفاء هذا العنوان أو إبقاءه ظاهراً'}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
+                <ShamsSwitch
+                  checked={!editingTarget.hidden}
+                  onChange={(next) =>
                     setEditingTarget((prev) =>
-                      prev ? { ...prev, hidden: !prev.hidden } : null
+                      prev ? { ...prev, hidden: !next } : null
                     )
                   }
-                  className={`h-9 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                    editingTarget.hidden
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-emerald-600 text-white'
-                  }`}
-                >
-                  {editingTarget.hidden ? (
-                    <>
-                      <EyeOff className="w-3.5 h-3.5" />
-                      <span>مخفي</span>
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>ظاهر</span>
-                    </>
-                  )}
-                </button>
+                  label={editingTarget.hidden ? 'مخفي' : 'ظاهر'}
+                  ariaLabel="إظهار أو إخفاء العنصر للمستخدمين"
+                />
               </div>
             </div>
 

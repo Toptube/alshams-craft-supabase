@@ -34,6 +34,7 @@ import { SupplierBranch, SupplierBranchTreasury } from '../../types/supplierErp'
 import { SUPPLIER_SUPPLY_SECTIONS, SupplierCatalogItem } from '../../types/supplier';
 import { playSuccessSound, playErrorSound } from '../../lib/sounds';
 import { formatWhatsAppPhone } from './adminTypes';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 
 interface AdminSuppliersPageProps {
   userEmail?: string;
@@ -374,33 +375,37 @@ export const AdminSuppliersPage: React.FC<AdminSuppliersPageProps> = ({
 
                 {/* Dual Granular Visibility Toggles */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={togglingId === `${sup.id}_hideStorefront`}
-                    onClick={() => handleToggleVisibility(sup, 'hideStorefront')}
-                    className={`py-2 px-3 rounded-xl border text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                      sup.hideStorefront
-                        ? 'bg-amber-600 text-white border-amber-600'
-                        : 'bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-                    }`}
-                  >
-                    {sup.hideStorefront ? <EyeOff className="w-3.5 h-3.5" /> : <Store className="w-3.5 h-3.5 text-emerald-600" />}
-                    <span>{sup.hideStorefront ? 'المتجر الخاص: مخفي (اضغط للإظهار)' : 'المتجر الخاص: ظاهر'}</span>
-                  </button>
+                  <div className="py-2 px-3 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-[#EFE9DC] dark:bg-[#132040] flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black flex items-center gap-1.5 min-w-0 truncate">
+                      <Store className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="truncate">
+                        {sup.hideStorefront ? 'المتجر الخاص: مخفي' : 'المتجر الخاص: ظاهر'}
+                      </span>
+                    </span>
+                    <ShamsSwitch
+                      size="sm"
+                      disabled={togglingId === `${sup.id}_hideStorefront`}
+                      checked={!sup.hideStorefront}
+                      onChange={() => handleToggleVisibility(sup, 'hideStorefront')}
+                      ariaLabel={`إظهار أو إخفاء المتجر الخاص لـ ${sup.brandName}`}
+                    />
+                  </div>
 
-                  <button
-                    type="button"
-                    disabled={togglingId === `${sup.id}_hideFromMarket`}
-                    onClick={() => handleToggleVisibility(sup, 'hideFromMarket')}
-                    className={`py-2 px-3 rounded-xl border text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                      sup.hideFromMarket
-                        ? 'bg-rose-600 text-white border-rose-600'
-                        : 'bg-[#EFE9DC] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-                    }`}
-                  >
-                    {sup.hideFromMarket ? <EyeOff className="w-3.5 h-3.5" /> : <ShoppingBag className="w-3.5 h-3.5 text-[#EA580C]" />}
-                    <span>{sup.hideFromMarket ? 'سوق الموردين: مخفي (اضغط للإظهار)' : 'سوق الموردين: ظاهر'}</span>
-                  </button>
+                  <div className="py-2 px-3 rounded-xl border border-[#D4CCBC] dark:border-[#22355E] bg-[#EFE9DC] dark:bg-[#132040] flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black flex items-center gap-1.5 min-w-0 truncate">
+                      <ShoppingBag className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                      <span className="truncate">
+                        {sup.hideFromMarket ? 'سوق الموردين: مخفي' : 'سوق الموردين: ظاهر'}
+                      </span>
+                    </span>
+                    <ShamsSwitch
+                      size="sm"
+                      disabled={togglingId === `${sup.id}_hideFromMarket`}
+                      checked={!sup.hideFromMarket}
+                      onChange={() => handleToggleVisibility(sup, 'hideFromMarket')}
+                      ariaLabel={`إظهار أو إخفاء ${sup.brandName} في سوق الموردين`}
+                    />
+                  </div>
                 </div>
 
                 {/* Branch Expansion Governance Strip */}

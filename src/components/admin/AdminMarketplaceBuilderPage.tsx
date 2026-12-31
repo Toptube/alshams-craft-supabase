@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { WhatsAppFreeAlertConfigCard } from '../common/WhatsAppFreeAlertConfigCard';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   MarketplaceBuilderConfig,
   DEFAULT_MARKET_BUILDER_CONFIG,
@@ -814,29 +815,24 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <ShamsSwitch
+                        size="sm"
+                        checked={Boolean(block.enabled)}
+                        onChange={(next) =>
                           setBuilder((prev) => ({
                             ...prev,
                             pageBlocksOrder: prev.pageBlocksOrder.map((b) =>
-                              b.id === block.id ? { ...b, enabled: !b.enabled } : b
+                              b.id === block.id ? { ...b, enabled: next } : b
                             ),
-                            ...(block.id === 'hero' ? { heroEnabled: !block.enabled } : {}),
+                            ...(block.id === 'hero' ? { heroEnabled: next } : {}),
                             ...(block.id === 'promo'
-                              ? { promoBanner: { ...prev.promoBanner, enabled: !block.enabled } }
+                              ? { promoBanner: { ...prev.promoBanner, enabled: next } }
                               : {}),
                           }))
                         }
-                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer ${
-                          block.enabled
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-stone-300 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
-                        }`}
-                      >
-                        {block.enabled ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                        <span>{block.enabled ? 'ظاهر' : 'مخفي'}</span>
-                      </button>
+                        label={block.enabled ? 'ظاهر' : 'مخفي'}
+                        ariaLabel={`إظهار أو إخفاء ${block.labelAr}`}
+                      />
                     </div>
                   </div>
                 ))}
@@ -856,23 +852,18 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
                     الشريط المتحرك لتحفيز العملاء (فوق أو تحت البانر الرئيسي)
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(builder.tickerBanner.enabled)}
+                    onChange={(next) =>
                       setBuilder((prev) => ({
                         ...prev,
-                        tickerBanner: { ...prev.tickerBanner, enabled: !prev.tickerBanner.enabled },
+                        tickerBanner: { ...prev.tickerBanner, enabled: next },
                       }))
                     }
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer ${
-                      builder.tickerBanner.enabled
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E]'
-                    }`}
-                  >
-                    {builder.tickerBanner.enabled ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                    <span>{builder.tickerBanner.enabled ? 'ظاهر' : 'مخفي'}</span>
-                  </button>
+                    label={builder.tickerBanner.enabled ? 'ظاهر' : 'مخفي'}
+                    ariaLabel="إظهار أو إخفاء الشريط المتحرك"
+                  />
                 </div>
 
                 <input
@@ -967,23 +958,21 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                     placeholder="SHAMS5"
                     className="w-28 h-8 px-2.5 rounded-lg bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] text-xs font-mono font-black uppercase text-center"
                   />
-                  <button
-                    type="button"
-                    onClick={() =>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(builder.tickerBanner.showLinkedCoupon)}
+                    onChange={(next) =>
                       setBuilder((prev) => ({
                         ...prev,
                         tickerBanner: {
                           ...prev.tickerBanner,
-                          showLinkedCoupon: !prev.tickerBanner.showLinkedCoupon,
+                          showLinkedCoupon: next,
                         },
                       }))
                     }
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
-                      builder.tickerBanner.showLinkedCoupon ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                    }`}
-                  >
-                    {builder.tickerBanner.showLinkedCoupon ? 'إظهار الكود بالشريط' : 'إخفاء الكود'}
-                  </button>
+                    label={builder.tickerBanner.showLinkedCoupon ? 'إظهار الكود بالشريط' : 'إخفاء الكود'}
+                    ariaLabel="إظهار أو إخفاء كود الخصم بالشريط المتحرك"
+                  />
                 </div>
               </div>
 
@@ -993,26 +982,21 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
                     بانر الإعلان الثابت العلوي
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(builder.promoBanner.enabled)}
+                    onChange={(next) =>
                       setBuilder((prev) => ({
                         ...prev,
-                        promoBanner: { ...prev.promoBanner, enabled: !prev.promoBanner.enabled },
+                        promoBanner: { ...prev.promoBanner, enabled: next },
                         pageBlocksOrder: prev.pageBlocksOrder.map((b) =>
-                          b.id === 'promo' ? { ...b, enabled: !prev.promoBanner.enabled } : b
+                          b.id === 'promo' ? { ...b, enabled: next } : b
                         ),
                       }))
                     }
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer ${
-                      builder.promoBanner.enabled
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E]'
-                    }`}
-                  >
-                    {builder.promoBanner.enabled ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                    <span>{builder.promoBanner.enabled ? 'مفعّل' : 'معطّل'}</span>
-                  </button>
+                    label={builder.promoBanner.enabled ? 'مفعّل' : 'معطّل'}
+                    ariaLabel="تفعيل أو تعطيل بانر الإعلان الثابت العلوي"
+                  />
                 </div>
 
                 <input
@@ -1049,23 +1033,21 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                     />
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
+                    <ShamsSwitch
+                      size="sm"
+                      checked={Boolean(builder.promoBanner.showLinkedCoupon)}
+                      onChange={(next) =>
                         setBuilder((prev) => ({
                           ...prev,
                           promoBanner: {
                             ...prev.promoBanner,
-                            showLinkedCoupon: !prev.promoBanner.showLinkedCoupon,
+                            showLinkedCoupon: next,
                           },
                         }))
                       }
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
-                        builder.promoBanner.showLinkedCoupon ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                      }`}
-                    >
-                      {builder.promoBanner.showLinkedCoupon ? 'ظاهر بالبانر' : 'مخفي'}
-                    </button>
+                      label={builder.promoBanner.showLinkedCoupon ? 'ظاهر بالبانر' : 'مخفي'}
+                      ariaLabel="إظهار أو إخفاء كود الخصم أسفل البانر"
+                    />
                     <button
                       type="button"
                       onClick={() => setActiveTab('promotions_loyalty')}
@@ -1123,18 +1105,14 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                     عند التفعيل يظهر اسم الورشة الصانعة أسفل كل كارت منتج أمام العملاء.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBuilder((prev) => ({ ...prev, showWorkshopOnCards: !prev.showWorkshopOnCards }))
+                <ShamsSwitch
+                  checked={Boolean(builder.showWorkshopOnCards)}
+                  onChange={(next) =>
+                    setBuilder((prev) => ({ ...prev, showWorkshopOnCards: next }))
                   }
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer ${
-                    builder.showWorkshopOnCards ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                  }`}
-                >
-                  {builder.showWorkshopOnCards ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  <span>{builder.showWorkshopOnCards ? 'ظاهر' : 'مخفي'}</span>
-                </button>
+                  label={builder.showWorkshopOnCards ? 'ظاهر' : 'مخفي'}
+                  ariaLabel="إظهار أسماء الورش أسفل المنتجات في السوق"
+                />
               </div>
 
               {/* Toggle 2: Show Workshop + Artist Name Inside Product Details Modal */}
@@ -1147,25 +1125,17 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                     يظهر اسم الورشة واسم الفنان مع الوصف والمواصفات عند فتح العميل للمنتج.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
+                <ShamsSwitch
+                  checked={Boolean(builder.showWorkshopAndArtistInDetails)}
+                  onChange={(next) =>
                     setBuilder((prev) => ({
                       ...prev,
-                      showWorkshopAndArtistInDetails: !prev.showWorkshopAndArtistInDetails,
+                      showWorkshopAndArtistInDetails: next,
                     }))
                   }
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer ${
-                    builder.showWorkshopAndArtistInDetails ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                  }`}
-                >
-                  {builder.showWorkshopAndArtistInDetails ? (
-                    <Eye className="w-3.5 h-3.5" />
-                  ) : (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  )}
-                  <span>{builder.showWorkshopAndArtistInDetails ? 'ظاهر' : 'مخفي'}</span>
-                </button>
+                  label={builder.showWorkshopAndArtistInDetails ? 'ظاهر' : 'مخفي'}
+                  ariaLabel="إظهار اسم الورشة والفنان داخل تفاصيل المنتج"
+                />
               </div>
 
               {/* Toggle 3 (Directly right after): Client Data Visibility (3 Modes + Searchable Per-Workshop Control) */}
@@ -1275,18 +1245,13 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                                 </p>
                               )}
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleWorkshopClientVisibility(ws.id)}
-                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 shrink-0 cursor-pointer ${
-                                isHiddenForWs
-                                  ? 'bg-stone-600 text-white'
-                                  : 'bg-emerald-600 text-white'
-                              }`}
-                            >
-                              {isHiddenForWs ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                              <span>{isHiddenForWs ? 'مخفي عن الورشة' : 'ظاهر للورشة'}</span>
-                            </button>
+                            <ShamsSwitch
+                              size="sm"
+                              checked={!isHiddenForWs}
+                              onChange={() => handleToggleWorkshopClientVisibility(ws.id)}
+                              label={isHiddenForWs ? 'مخفي عن الورشة' : 'ظاهر للورشة'}
+                              ariaLabel={`إظهار أو إخفاء بيانات العميل لورشة ${ws.brandName}`}
+                            />
                           </div>
                         );
                       })
@@ -1811,16 +1776,12 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setBuilder((prev) => ({ ...prev, couponsEnabled: !prev.couponsEnabled }))}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer ${
-                    builder.couponsEnabled ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                  }`}
-                >
-                  {builder.couponsEnabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  <span>{builder.couponsEnabled ? 'خانة الكوبون ظاهرة' : 'خانة الكوبون مخفية'}</span>
-                </button>
+                <ShamsSwitch
+                  checked={Boolean(builder.couponsEnabled)}
+                  onChange={(next) => setBuilder((prev) => ({ ...prev, couponsEnabled: next }))}
+                  label={builder.couponsEnabled ? 'خانة الكوبون ظاهرة' : 'خانة الكوبون مخفية'}
+                  ariaLabel="إظهار أو إخفاء خانة الكوبون بالسلة"
+                />
               </div>
 
               {/* Add Coupon Form */}
@@ -1925,22 +1886,20 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
+                        <ShamsSwitch
+                          size="sm"
+                          checked={Boolean(cpn.active)}
+                          onChange={(next) =>
                             setBuilder((prev) => ({
                               ...prev,
                               coupons: prev.coupons.map((c) =>
-                                c.id === cpn.id ? { ...c, active: !c.active } : c
+                                c.id === cpn.id ? { ...c, active: next } : c
                               ),
                             }))
                           }
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
-                            cpn.active ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
-                          }`}
-                        >
-                          {cpn.active ? 'شغّال' : 'متوقف'}
-                        </button>
+                          label={cpn.active ? 'شغّال' : 'متوقف'}
+                          ariaLabel={`تفعيل أو إيقاف كود الخصم ${cpn.code}`}
+                        />
                         <button
                           type="button"
                           onClick={() =>
@@ -2044,20 +2003,18 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   <Clock className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
                   <span>عدّاد تنازلي للعرض المؤقت (Flash Offer)</span>
                 </h2>
-                <button
-                  type="button"
-                  onClick={() =>
+                <ShamsSwitch
+                  size="sm"
+                  checked={Boolean(builder.flashOffer?.enabled)}
+                  onChange={(next) =>
                     setBuilder((prev) => ({
                       ...prev,
-                      flashOffer: { ...prev.flashOffer, enabled: !prev.flashOffer.enabled },
+                      flashOffer: { ...prev.flashOffer, enabled: next },
                     }))
                   }
-                  className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                    builder.flashOffer?.enabled ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                  }`}
-                >
-                  {builder.flashOffer?.enabled ? 'مفعّل' : 'معطّل'}
-                </button>
+                  label={builder.flashOffer?.enabled ? 'مفعّل' : 'معطّل'}
+                  ariaLabel="تفعيل أو تعطيل عدّاد العرض المؤقت"
+                />
               </div>
 
               <div className="space-y-2 text-xs">
@@ -2141,20 +2098,18 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   <Coins className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
                   <span>نظام نقاط الولاء الخفيف</span>
                 </h2>
-                <button
-                  type="button"
-                  onClick={() =>
+                <ShamsSwitch
+                  size="sm"
+                  checked={Boolean(builder.loyalty.enabled)}
+                  onChange={(next) =>
                     setBuilder((prev) => ({
                       ...prev,
-                      loyalty: { ...prev.loyalty, enabled: !prev.loyalty.enabled },
+                      loyalty: { ...prev.loyalty, enabled: next },
                     }))
                   }
-                  className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                    builder.loyalty.enabled ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                  }`}
-                >
-                  {builder.loyalty.enabled ? 'مفعّل' : 'معطّل'}
-                </button>
+                  label={builder.loyalty.enabled ? 'مفعّل' : 'معطّل'}
+                  ariaLabel="تفعيل أو تعطيل نظام نقاط الولاء"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 text-xs">
@@ -2219,20 +2174,18 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   <Sparkles className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
                   <span>شحن مجاني للطلبات فوق حد معين</span>
                 </h2>
-                <button
-                  type="button"
-                  onClick={() =>
+                <ShamsSwitch
+                  size="sm"
+                  checked={Boolean(builder.freeShippingThresholdEnabled)}
+                  onChange={(next) =>
                     setBuilder((prev) => ({
                       ...prev,
-                      freeShippingThresholdEnabled: !prev.freeShippingThresholdEnabled,
+                      freeShippingThresholdEnabled: next,
                     }))
                   }
-                  className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                    builder.freeShippingThresholdEnabled ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                  }`}
-                >
-                  {builder.freeShippingThresholdEnabled ? 'مفعّل' : 'معطّل'}
-                </button>
+                  label={builder.freeShippingThresholdEnabled ? 'مفعّل' : 'معطّل'}
+                  ariaLabel="تفعيل أو تعطيل الشحن المجاني للطلبات فوق حد معين"
+                />
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8]">
@@ -2553,21 +2506,20 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   >
                     <ArrowDown className="w-3 h-3" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(cat.visible)}
+                    onChange={(next) =>
                       setBuilder((prev) => ({
                         ...prev,
                         decorCategoriesOrder: prev.decorCategoriesOrder.map((item) =>
-                          item.id === cat.id ? { ...item, visible: !item.visible } : item
+                          item.id === cat.id ? { ...item, visible: next } : item
                         ),
                       }))
                     }
-                    className={`p-1.5 rounded-lg text-white cursor-pointer ${cat.visible ? 'bg-emerald-600' : 'bg-stone-500'}`}
-                    title={cat.visible ? 'ظاهر' : 'مخفي'}
-                  >
-                    {cat.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  </button>
+                    label={cat.visible ? 'ظاهر' : 'مخفي'}
+                    ariaLabel={`إظهار أو إخفاء تصنيف ${cat.nameAr}`}
+                  />
                 </div>
               ))}
             </div>
@@ -2653,22 +2605,20 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <ShamsSwitch
+                        size="sm"
+                        checked={Boolean(mat.enabled)}
+                        onChange={(next) =>
                           setBuilder((prev) => ({
                             ...prev,
                             productMatrices: prev.productMatrices.map((m) =>
-                              m.id === mat.id ? { ...m, enabled: !m.enabled } : m
+                              m.id === mat.id ? { ...m, enabled: next } : m
                             ),
                           }))
                         }
-                        className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
-                          mat.enabled ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                        }`}
-                      >
-                        {mat.enabled ? 'مفعلة' : 'معطلة'}
-                      </button>
+                        label={mat.enabled ? 'مفعلة' : 'معطلة'}
+                        ariaLabel={`تفعيل أو تعطيل مصفوفة ${mat.title}`}
+                      />
                       <button
                         type="button"
                         onClick={() =>
@@ -2859,21 +2809,18 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
               <span className="font-bold text-[#475569] dark:text-[#94A3B8]">
                 وسوم تمييز المنتجات المختارة (مثل الأكثر طلباً أو إصدار محدود — وسم واحد أنيق على الصورة):
               </span>
-              <button
-                type="button"
-                onClick={() =>
+              <ShamsSwitch
+                size="sm"
+                checked={builder.productBadgesEnabled !== false}
+                onChange={(next) =>
                   setBuilder((prev) => ({
                     ...prev,
-                    productBadgesEnabled: !prev.productBadgesEnabled,
+                    productBadgesEnabled: next,
                   }))
                 }
-                className={`px-3 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer ${
-                  builder.productBadgesEnabled !== false ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                }`}
-              >
-                {builder.productBadgesEnabled !== false ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                <span>{builder.productBadgesEnabled !== false ? 'إظهار الوسوم بالسوق' : 'إخفاء كل الوسوم'}</span>
-              </button>
+                label={builder.productBadgesEnabled !== false ? 'إظهار الوسوم بالسوق' : 'إخفاء كل الوسوم'}
+                ariaLabel="إظهار أو إخفاء وسوم تمييز المنتجات بالسوق"
+              />
             </div>
           </div>
 
@@ -3074,23 +3021,21 @@ export const AdminMarketplaceBuilderPage: React.FC<AdminMarketplaceBuilderPagePr
                   <Calendar className="w-4 h-4 text-[#EA580C]" />
                   <h3 className="text-xs sm:text-sm font-black">تقدير تاريخ الاستلام بالسلة</h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
+                <ShamsSwitch
+                  size="sm"
+                  checked={builder.estimatedDelivery?.enabled !== false}
+                  onChange={(next) =>
                     setBuilder((prev) => ({
                       ...prev,
                       estimatedDelivery: {
                         ...prev.estimatedDelivery,
-                        enabled: !prev.estimatedDelivery.enabled,
+                        enabled: next,
                       },
                     }))
                   }
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
-                    builder.estimatedDelivery?.enabled !== false ? 'bg-emerald-600 text-white' : 'bg-stone-500 text-white'
-                  }`}
-                >
-                  {builder.estimatedDelivery?.enabled !== false ? 'ظاهر' : 'مخفي'}
-                </button>
+                  label={builder.estimatedDelivery?.enabled !== false ? 'ظاهر' : 'مخفي'}
+                  ariaLabel="إظهار أو إخفاء تقدير تاريخ الاستلام بالسلة"
+                />
               </div>
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div>

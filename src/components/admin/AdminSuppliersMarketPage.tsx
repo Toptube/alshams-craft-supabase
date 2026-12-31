@@ -38,6 +38,7 @@ import {
 import { UnifiedThemeStoreModal } from '../themes/UnifiedThemeStoreModal';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import { DualLandingHeroEditor } from '../common/DualLandingHeroEditor';
 import {
   WORLD_STOREFRONT_THEME_LIST,
@@ -720,29 +721,24 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <ShamsSwitch
+                        size="sm"
+                        checked={Boolean(block.enabled)}
+                        onChange={(next) =>
                           setBuilder((prev) => ({
                             ...prev,
                             pageBlocksOrder: prev.pageBlocksOrder.map((b) =>
-                              b.id === block.id ? { ...b, enabled: !b.enabled } : b
+                              b.id === block.id ? { ...b, enabled: next } : b
                             ),
-                            ...(block.id === 'hero' ? { heroEnabled: !block.enabled } : {}),
+                            ...(block.id === 'hero' ? { heroEnabled: next } : {}),
                             ...(block.id === 'ticker'
-                              ? { tickerBanner: { ...prev.tickerBanner, enabled: !block.enabled } }
+                              ? { tickerBanner: { ...prev.tickerBanner, enabled: next } }
                               : {}),
                           }))
                         }
-                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer ${
-                          block.enabled
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-stone-300 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
-                        }`}
-                      >
-                        {block.enabled ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                        <span>{block.enabled ? 'ظاهر' : 'مخفي'}</span>
-                      </button>
+                        label={block.enabled ? 'ظاهر' : 'مخفي'}
+                        ariaLabel={`إظهار أو إخفاء ${block.labelAr}`}
+                      />
                     </div>
                   </div>
                 ))}
@@ -807,22 +803,18 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
               <div className="space-y-2 pt-2 border-t border-[#D4CCBC]/70 dark:border-[#22355E]">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-black">الشريط الإعلاني العلوي (Ticker)</label>
-                  <button
-                    type="button"
-                    onClick={() =>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(builder.tickerBanner.enabled)}
+                    onChange={(next) =>
                       setBuilder((prev) => ({
                         ...prev,
-                        tickerBanner: { ...prev.tickerBanner, enabled: !prev.tickerBanner.enabled },
+                        tickerBanner: { ...prev.tickerBanner, enabled: next },
                       }))
                     }
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                      builder.tickerBanner.enabled
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-stone-300 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
-                    }`}
-                  >
-                    {builder.tickerBanner.enabled ? 'مفعل' : 'معطل'}
-                  </button>
+                    label={builder.tickerBanner.enabled ? 'مفعل' : 'معطل'}
+                    ariaLabel="تفعيل أو تعطيل الشريط الإعلاني العلوي"
+                  />
                 </div>
                 <input
                   type="text"
@@ -1126,23 +1118,23 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                   ['allowGuestBrowsing', 'السماح بتصفح الأسعار للزوار قبل تسجيل الدخول'],
                 ] as const
               ).map(([key, label]) => (
-                <label
+                <div
                   key={key}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] cursor-pointer text-xs font-bold"
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] text-xs font-bold"
                 >
                   <span>{label}</span>
-                  <input
-                    type="checkbox"
-                    checked={builder.featureToggles[key]}
-                    onChange={(e) =>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(builder.featureToggles[key])}
+                    onChange={(next) =>
                       setBuilder((prev) => ({
                         ...prev,
-                        featureToggles: { ...prev.featureToggles, [key]: e.target.checked },
+                        featureToggles: { ...prev.featureToggles, [key]: next },
                       }))
                     }
-                    className="w-4 h-4 accent-[#EA580C]"
+                    ariaLabel={label}
                   />
-                </label>
+                </div>
               ))}
             </div>
           </div>
@@ -1220,24 +1212,20 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(sec.enabled)}
+                    onChange={(next) =>
                       setBuilder((prev) => ({
                         ...prev,
                         sectionsOrder: prev.sectionsOrder.map((s) =>
-                          s.id === sec.id ? { ...s, enabled: !s.enabled } : s
+                          s.id === sec.id ? { ...s, enabled: next } : s
                         ),
                       }))
                     }
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${
-                      sec.enabled
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-stone-300 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
-                    }`}
-                  >
-                    {sec.enabled ? 'ظاهر' : 'مخفي'}
-                  </button>
+                    label={sec.enabled ? 'ظاهر' : 'مخفي'}
+                    ariaLabel={`إظهار أو إخفاء قسم ${sec.titleAr || sec.id}`}
+                  />
                 </div>
               ))}
             </div>
@@ -1329,44 +1317,42 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                         </p>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleToggleSupplierVisibility(
-                            sup.id,
-                            'hideFromMarket',
-                            Boolean(sup.hideFromMarket)
-                          )
-                        }
-                        className={`py-1.5 px-2 rounded-lg text-[10px] font-black cursor-pointer flex items-center justify-center gap-1 ${
-                          sup.hideFromMarket
-                            ? 'bg-rose-600 text-white'
-                            : 'bg-emerald-600 text-white'
-                        }`}
-                      >
-                        {sup.hideFromMarket ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                        <span>{sup.hideFromMarket ? 'مخفي من السوق' : 'ظاهر بالسوق'}</span>
-                      </button>
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] px-2.5 py-1.5">
+                        <span className="text-[11px] font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                          {sup.hideFromMarket ? 'مخفي من السوق' : 'ظاهر بالسوق'}
+                        </span>
+                        <ShamsSwitch
+                          size="sm"
+                          checked={!sup.hideFromMarket}
+                          onChange={() =>
+                            handleToggleSupplierVisibility(
+                              sup.id,
+                              'hideFromMarket',
+                              Boolean(sup.hideFromMarket)
+                            )
+                          }
+                          ariaLabel={`إظهار أو إخفاء ${sup.brandName} بالسوق`}
+                        />
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleToggleSupplierVisibility(
-                            sup.id,
-                            'hideStorefront',
-                            Boolean(sup.hideStorefront)
-                          )
-                        }
-                        className={`py-1.5 px-2 rounded-lg text-[10px] font-black cursor-pointer flex items-center justify-center gap-1 ${
-                          sup.hideStorefront
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-[#0C1427] text-white dark:bg-[#1A2B54]'
-                        }`}
-                      >
-                        {sup.hideStorefront ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                        <span>{sup.hideStorefront ? 'متجره مخفي' : 'متجره ظاهر'}</span>
-                      </button>
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] px-2.5 py-1.5">
+                        <span className="text-[11px] font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                          {sup.hideStorefront ? 'متجره مخفي' : 'متجره ظاهر'}
+                        </span>
+                        <ShamsSwitch
+                          size="sm"
+                          checked={!sup.hideStorefront}
+                          onChange={() =>
+                            handleToggleSupplierVisibility(
+                              sup.id,
+                              'hideStorefront',
+                              Boolean(sup.hideStorefront)
+                            )
+                          }
+                          ariaLabel={`إظهار أو إخفاء متجر ${sup.brandName}`}
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1681,23 +1667,23 @@ export const AdminSuppliersMarketPage: React.FC<AdminSuppliersMarketPageProps> =
                 />
               </div>
               <div className="flex items-end">
-                <label className="w-full h-10 px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-between text-xs font-bold cursor-pointer">
+                <div className="w-full h-10 px-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-between text-xs font-bold">
                   <span>تفعيل زر واتساب دعم التوريد</span>
-                  <input
-                    type="checkbox"
-                    checked={builder.b2bPolicy.whatsappSupportEnabled}
-                    onChange={(e) =>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(builder.b2bPolicy.whatsappSupportEnabled)}
+                    onChange={(next) =>
                       setBuilder((prev) => ({
                         ...prev,
                         b2bPolicy: {
                           ...prev.b2bPolicy,
-                          whatsappSupportEnabled: e.target.checked,
+                          whatsappSupportEnabled: next,
                         },
                       }))
                     }
-                    className="w-4 h-4 accent-[#EA580C]"
+                    ariaLabel="تفعيل زر واتساب دعم التوريد"
                   />
-                </label>
+                </div>
               </div>
             </div>
             <div>

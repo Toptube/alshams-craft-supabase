@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { maybeUploadDataUrlToStorage } from '../../services/mediaStorageService';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   ArrowRight,
   Save,
@@ -440,25 +441,21 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
             يتم تجهيز الأيقونة وتفريغ الخلفية الموحدة تلقائياً لتحصل على شعار واضح ونقي فور الحفظ.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0C1427] dark:text-[#F7F3EA] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={autoRemoveBg}
-              onChange={(e) => setAutoRemoveBg(e.target.checked)}
-              className="w-4 h-4 accent-[#EA580C]"
-            />
-            <span>تفريغ الخلفية لتصبح شفافة</span>
-          </label>
-          <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0C1427] dark:text-[#F7F3EA] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={convertToCompactSvg}
-              onChange={(e) => setConvertToCompactSvg(e.target.checked)}
-              className="w-4 h-4 accent-[#EA580C]"
-            />
-            <span>حفظ كشعار متجهي (SVG)</span>
-          </label>
+        <div className="flex flex-wrap items-center gap-4 shrink-0">
+          <ShamsSwitch
+            size="sm"
+            checked={autoRemoveBg}
+            onChange={(next) => setAutoRemoveBg(next)}
+            label="تفريغ الخلفية لتصبح شفافة"
+            ariaLabel="تفريغ الخلفية لتصبح شفافة"
+          />
+          <ShamsSwitch
+            size="sm"
+            checked={convertToCompactSvg}
+            onChange={(next) => setConvertToCompactSvg(next)}
+            label="حفظ كشعار متجهي (SVG)"
+            ariaLabel="حفظ كشعار متجهي SVG"
+          />
         </div>
       </div>
 
@@ -915,36 +912,36 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
                 />
               </div>
 
-              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={design.injectedTemplate.autoHydrate !== false}
-                  onChange={(e) =>
-                    updateDesign((d) => ({
-                      ...d,
-                      injectedTemplate: { ...d.injectedTemplate, autoHydrate: e.target.checked },
-                    }))
-                  }
-                  className="w-4 h-4 accent-[#EA580C]"
-                />
+              <div className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
                 <span className="text-xs font-black">استيراد مباشر تلقائي لكل بيانات الصفحة الحالية</span>
-              </label>
-
-              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={design.activePreset === 'custom_injected' && design.injectedTemplate.enabled}
-                  onChange={(e) =>
+                <ShamsSwitch
+                  size="sm"
+                  checked={design.injectedTemplate.autoHydrate !== false}
+                  onChange={(next) =>
                     updateDesign((d) => ({
                       ...d,
-                      activePreset: e.target.checked ? 'custom_injected' : 'editorial_craft',
-                      injectedTemplate: { ...d.injectedTemplate, enabled: e.target.checked },
+                      injectedTemplate: { ...d.injectedTemplate, autoHydrate: next },
                     }))
                   }
-                  className="w-4 h-4 accent-emerald-600"
+                  ariaLabel="استيراد مباشر تلقائي لكل بيانات الصفحة الحالية"
                 />
+              </div>
+
+              <div className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
                 <span className="text-xs font-black">تفعيل التصميم المحقون عند النشر للجمهور</span>
-              </label>
+                <ShamsSwitch
+                  size="sm"
+                  checked={design.activePreset === 'custom_injected' && design.injectedTemplate.enabled}
+                  onChange={(next) =>
+                    updateDesign((d) => ({
+                      ...d,
+                      activePreset: next ? 'custom_injected' : 'editorial_craft',
+                      injectedTemplate: { ...d.injectedTemplate, enabled: next },
+                    }))
+                  }
+                  ariaLabel="تفعيل التصميم المحقون عند النشر للجمهور"
+                />
+              </div>
             </div>
 
             {/* شريط الرموز الذكية للاستيراد المباشر (Clickable Auto-Hydrate Tokens) */}
@@ -1431,22 +1428,21 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
           <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black">قسم 01: منظومة الخامات الموحدة والورش الـ 14 (ث1–ث6)</h3>
-              <button
-                type="button"
-                onClick={() =>
+              <ShamsSwitch
+                size="sm"
+                checked={Boolean(unifiedSec.visible)}
+                onChange={(next) =>
                   setCms((p) => ({
                     ...p,
                     sections: {
                       ...p.sections,
-                      unifiedEngine: { ...unifiedSec, visible: !unifiedSec.visible },
+                      unifiedEngine: { ...unifiedSec, visible: next },
                     },
                   }))
                 }
-                className="px-3 py-1 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                {unifiedSec.visible ? <Eye className="w-3.5 h-3.5 text-emerald-600" /> : <EyeOff className="w-3.5 h-3.5 text-rose-600" />}
-                <span>{unifiedSec.visible ? 'ظاهر' : 'مخفي'}</span>
-              </button>
+                label={unifiedSec.visible ? 'ظاهر' : 'مخفي'}
+                ariaLabel="إظهار أو إخفاء قسم منظومة الخامات الموحدة"
+              />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <input
@@ -1491,22 +1487,21 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
           <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black">قسم 02: المالية وبطاقة «هلخصهالك»</h3>
-              <button
-                type="button"
-                onClick={() =>
+              <ShamsSwitch
+                size="sm"
+                checked={Boolean(cms.sections.safeAccounts.visible)}
+                onChange={(next) =>
                   setCms((p) => ({
                     ...p,
                     sections: {
                       ...p.sections,
-                      safeAccounts: { ...p.sections.safeAccounts, visible: !p.sections.safeAccounts.visible },
+                      safeAccounts: { ...p.sections.safeAccounts, visible: next },
                     },
                   }))
                 }
-                className="px-3 py-1 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                {cms.sections.safeAccounts.visible ? <Eye className="w-3.5 h-3.5 text-emerald-600" /> : <EyeOff className="w-3.5 h-3.5 text-rose-600" />}
-                <span>{cms.sections.safeAccounts.visible ? 'ظاهر للزوار' : 'مخفي'}</span>
-              </button>
+                label={cms.sections.safeAccounts.visible ? 'ظاهر للزوار' : 'مخفي'}
+                ariaLabel="إظهار أو إخفاء قسم المالية وبطاقة هلخصهالك"
+              />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <input
@@ -1560,22 +1555,21 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
           <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black">قسم 03: صقر وشموسة AI</h3>
-              <button
-                type="button"
-                onClick={() =>
+              <ShamsSwitch
+                size="sm"
+                checked={Boolean(cms.sections.aiPartners.visible)}
+                onChange={(next) =>
                   setCms((p) => ({
                     ...p,
                     sections: {
                       ...p.sections,
-                      aiPartners: { ...p.sections.aiPartners, visible: !p.sections.aiPartners.visible },
+                      aiPartners: { ...p.sections.aiPartners, visible: next },
                     },
                   }))
                 }
-                className="px-3 py-1 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                {cms.sections.aiPartners.visible ? <Eye className="w-3.5 h-3.5 text-emerald-600" /> : <EyeOff className="w-3.5 h-3.5 text-rose-600" />}
-                <span>{cms.sections.aiPartners.visible ? 'ظاهر' : 'مخفي'}</span>
-              </button>
+                label={cms.sections.aiPartners.visible ? 'ظاهر' : 'مخفي'}
+                ariaLabel="إظهار أو إخفاء قسم صقر وشموسة AI"
+              />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <input
@@ -1659,26 +1653,21 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
               >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-black">{sec.label}</h3>
-                  <button
-                    type="button"
-                    onClick={() =>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(secData.visible)}
+                    onChange={(next) =>
                       setCms((p) => ({
                         ...p,
                         sections: {
                           ...p.sections,
-                          [sec.key]: { ...secData, visible: !secData.visible },
+                          [sec.key]: { ...secData, visible: next },
                         },
                       }))
                     }
-                    className="px-3 py-1 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    {secData.visible ? (
-                      <Eye className="w-3.5 h-3.5 text-emerald-600" />
-                    ) : (
-                      <EyeOff className="w-3.5 h-3.5 text-rose-600" />
-                    )}
-                    <span>{secData.visible ? 'ظاهر' : 'مخفي'}</span>
-                  </button>
+                    label={secData.visible ? 'ظاهر' : 'مخفي'}
+                    ariaLabel={`إظهار أو إخفاء ${sec.label}`}
+                  />
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <input
@@ -1749,22 +1738,21 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
           <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black">قسم 06: طبلية عيلة الشمساوية والصفحة الشخصية</h3>
-              <button
-                type="button"
-                onClick={() =>
+              <ShamsSwitch
+                size="sm"
+                checked={Boolean(familySec.visible)}
+                onChange={(next) =>
                   setCms((p) => ({
                     ...p,
                     sections: {
                       ...p.sections,
-                      familyProfile: { ...familySec, visible: !familySec.visible },
+                      familyProfile: { ...familySec, visible: next },
                     },
                   }))
                 }
-                className="px-3 py-1 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                {familySec.visible ? <Eye className="w-3.5 h-3.5 text-emerald-600" /> : <EyeOff className="w-3.5 h-3.5 text-rose-600" />}
-                <span>{familySec.visible ? 'ظاهر' : 'مخفي'}</span>
-              </button>
+                label={familySec.visible ? 'ظاهر' : 'مخفي'}
+                ariaLabel="إظهار أو إخفاء قسم طبلية عيلة الشمساوية"
+              />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <input

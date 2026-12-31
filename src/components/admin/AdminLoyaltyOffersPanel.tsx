@@ -37,6 +37,7 @@ import {
 } from '../../services/loyaltyWalletsService';
 import { supabase } from '../../lib/supabase';
 import { playButtonClickSound, playSuccessSound } from '../../lib/sounds';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 
 interface AdminLoyaltyOffersPanelProps {
   onBack: () => void;
@@ -279,15 +280,13 @@ export const AdminLoyaltyOffersPanel: React.FC<AdminLoyaltyOffersPanelProps> = (
                 <h2 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                   الإعدادات المالية للنقاط والمحافظ
                 </h2>
-                <label className="inline-flex items-center gap-2 text-xs font-black cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={config.enabled}
-                    onChange={(e) => setConfig((c) => ({ ...c, enabled: e.target.checked }))}
-                    className="w-4 h-4 accent-[#EA580C]"
-                  />
-                  <span>{config.enabled ? 'مفعّلة' : 'متوقفة'}</span>
-                </label>
+                <ShamsSwitch
+                  size="sm"
+                  checked={Boolean(config.enabled)}
+                  onChange={(next) => setConfig((c) => ({ ...c, enabled: next }))}
+                  label={config.enabled ? 'مفعّلة' : 'متوقفة'}
+                  ariaLabel="تفعيل أو إيقاف نظام النقاط والمحافظ"
+                />
               </div>
 
               <div className="space-y-3 text-xs">
@@ -592,17 +591,13 @@ export const AdminLoyaltyOffersPanel: React.FC<AdminLoyaltyOffersPanelProps> = (
                   <p className="text-xs text-[#475569] dark:text-[#94A3B8]">{offer.subtitleAr}</p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleOffer(offer.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer ${
-                      offer.active
-                        ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35'
-                        : 'bg-[#E9E2D4] dark:bg-[#132040] text-[#475569] dark:text-[#CBD5E1]'
-                    }`}
-                  >
-                    {offer.active ? 'مفعّل ✓' : 'متوقف'}
-                  </button>
+                  <ShamsSwitch
+                    size="sm"
+                    checked={Boolean(offer.active)}
+                    onChange={() => handleToggleOffer(offer.id)}
+                    label={offer.active ? 'مفعّل' : 'متوقف'}
+                    ariaLabel={`تفعيل أو إيقاف عرض ${offer.titleAr}`}
+                  />
                   <button
                     type="button"
                     onClick={() => handleDeleteOffer(offer.id)}

@@ -19,6 +19,7 @@ import {
 } from '../../types/supplier';
 import { MAIN_SECTIONS, SUB_CRAFTS_REGISTRY, MainSectionId } from '../../registry/craftsRegistry';
 import { NumberInput } from '../ui/NumberInput';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   SUPPORTED_LANGUAGES,
   LanguageCode,
@@ -2007,27 +2008,12 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleToggleSound}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                    soundActive
-                      ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-sm shadow-amber-600/20'
-                      : 'bg-stone-200 dark:bg-stone-700 hover:bg-stone-300 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-200'
-                  }`}
-                >
-                  {soundActive ? (
-                    <>
-                      <Volume2 size={15} />
-                      <span>مفعلة</span>
-                    </>
-                  ) : (
-                    <>
-                      <VolumeX size={15} />
-                      <span>مكتومة</span>
-                    </>
-                  )}
-                </button>
+                <ShamsSwitch
+                  checked={soundActive}
+                  onChange={() => handleToggleSound()}
+                  label={soundActive ? 'مفعلة' : 'مكتومة'}
+                  ariaLabel="تفعيل أو كتم أصوات النظام التفاعلية"
+                />
               </div>
 
               {/* Daily Sales Reminder Preference (Artisans only) */}
@@ -2052,18 +2038,12 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setEnableDailySalesReminder((prev) => !prev)}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                      enableDailySalesReminder
-                        ? 'bg-sky-600 hover:bg-sky-700 text-white shadow-sm shadow-sky-600/20'
-                        : 'bg-stone-200 dark:bg-stone-700 hover:bg-stone-300 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-200'
-                    }`}
-                  >
-                    <Bell size={15} />
-                    <span>{enableDailySalesReminder ? 'مفعّل' : 'معطّل'}</span>
-                  </button>
+                  <ShamsSwitch
+                    checked={enableDailySalesReminder}
+                    onChange={(next) => setEnableDailySalesReminder(next)}
+                    label={enableDailySalesReminder ? 'مفعّل' : 'معطّل'}
+                    ariaLabel="تفعيل أو تعطيل تنبيه مراجعة مبيعات اليوم"
+                  />
                 </div>
               )}
 
@@ -2569,26 +2549,13 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   </div>
                 </div>
 
-                {/* زر التعطيل أو التفعيل الفوري */}
-                {enableDailySalesReminder ? (
-                  <button
-                    type="button"
-                    onClick={() => setEnableDailySalesReminder(false)}
-                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-                  >
-                    <ShieldOff className="w-4 h-4 text-rose-500" />
-                    <span>[زر تعطيل التنبيه نهائياً من النظام]</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setEnableDailySalesReminder(true)}
-                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-emerald-600/20"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>[زر إعادة تفعيل التنبيه اليومي]</span>
-                  </button>
-                )}
+                {/* مفتاح التفعيل أو التعطيل الفوري */}
+                <ShamsSwitch
+                  checked={enableDailySalesReminder}
+                  onChange={(next) => setEnableDailySalesReminder(next)}
+                  label={enableDailySalesReminder ? 'التنبيه اليومي مفعّل' : 'التنبيه اليومي معطّل'}
+                  ariaLabel="تفعيل أو تعطيل التنبيه اليومي لمراجعة المبيعات"
+                />
               </div>
             </div>
 
@@ -2988,25 +2955,13 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={errorReportsEnabled}
-                aria-label="تبديل إرسال تقارير الأعطال التقنية"
-                onClick={handleToggleErrorReports}
-                className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer p-0.5 shrink-0 ${
-                  errorReportsEnabled
-                    ? 'bg-amber-500 shadow-md ring-2 ring-amber-400/30'
-                    : 'bg-slate-800 border border-amber-500/30'
-                }`}
-                title="مفتاح تشغيل أو إيقاف تقارير الأعطال"
-              >
-                <div
-                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
-                    errorReportsEnabled ? '-translate-x-6' : 'translate-x-0'
-                  }`}
-                />
-              </button>
+              <ShamsSwitch
+                checked={errorReportsEnabled}
+                onChange={() => handleToggleErrorReports()}
+                label={errorReportsEnabled ? 'مفتوحة' : 'مقفولة'}
+                labelClassName="text-xs font-black text-amber-200"
+                ariaLabel="تبديل إرسال تقارير الأعطال التقنية"
+              />
             </div>
           </div>
         )}

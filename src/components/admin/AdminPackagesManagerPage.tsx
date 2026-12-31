@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { maybeUploadDataUrlToStorage } from '../../services/mediaStorageService';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   ArrowDown,
   ArrowRight,
@@ -723,18 +724,13 @@ export const AdminPackagesManagerPage: React.FC<AdminPackagesManagerPageProps> =
                             <span>أساسية</span>
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => togglePackageEnabled(pkg.id)}
-                            className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-lg border cursor-pointer ${
-                              isDisabled
-                                ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
-                                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                            }`}
-                          >
-                            {isDisabled ? <EyeOff className="w-2.5 h-2.5" /> : <Eye className="w-2.5 h-2.5" />}
-                            <span>{isDisabled ? 'مخفية' : 'ظاهرة'}</span>
-                          </button>
+                          <ShamsSwitch
+                            size="sm"
+                            checked={!isDisabled}
+                            onChange={() => togglePackageEnabled(pkg.id)}
+                            label={isDisabled ? 'مخفية' : 'ظاهرة'}
+                            ariaLabel={`إظهار أو إخفاء باقة ${pkgTitle}`}
+                          />
                         )}
                       </div>
                     </div>

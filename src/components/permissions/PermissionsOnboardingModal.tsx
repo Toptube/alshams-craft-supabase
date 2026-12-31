@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Mic,
   Bell,
+  Camera,
   MapPin,
   Database,
+  Layers,
+  BatteryCharging,
   CheckCircle2,
   AlertCircle,
   Sparkles,
@@ -14,23 +17,32 @@ import {
   Volume1,
   VolumeX,
   Vibrate,
-  Zap,
-  ChevronDown,
   Smartphone,
   BellRing,
+  Settings,
+  Info,
 } from 'lucide-react';
 import {
   checkBrowserPermissions,
   registerServiceWorker,
   requestMicrophonePermission,
+  requestCameraPermission,
   requestNotificationPermission,
   requestGeolocationPermission,
   requestPersistentStorage,
   subscribeToWebPush,
-  enableAllWorkshopPermissionsOneTap,
   getSavedWorkshopGeolocation,
   BrowserPermissionsState,
 } from '../../lib/pushNotifications';
+import {
+  isAndroidNativeApp,
+  getNativePermissionsStatus,
+  requestNativeNotifications,
+  requestNativeOverlay,
+  requestNativeBatteryExemption,
+  openNativeAppSettings,
+  NativePermissionsStatus,
+} from '../../lib/shamsNativeBridge';
 import {
   playSuccessSound,
   isSoundEnabled,
@@ -45,6 +57,7 @@ import {
 } from '../../lib/sounds';
 import { UserProfile, isUserAdmin } from '../../types';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 
 interface PermissionsOnboardingModalProps {
   isOpen: boolean;
@@ -53,12 +66,37 @@ interface PermissionsOnboardingModalProps {
   profile?: UserProfile | null;
 }
 
+type PermissionRowStatus = 'granted' | 'denied' | 'prompt' | 'unsupported';
+
+type PermissionKey =
+  | 'notifications'
+  | 'microphone'
+  | 'camera'
+  | 'geolocation'
+  | 'persistentStorage'
+  | 'overlay'
+  | 'batteryOptimization';
+
+interface PermissionRowConfig {
+  key: PermissionKey;
+  title: string;
+  description: string;
+  status: PermissionRowStatus;
+  icon: React.ReactNode;
+  androidOnly?: boolean;
+  extraMeta?: string;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
 export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProps> = ({
   isOpen,
   onClose,
   isInitialOnboarding = false,
   profile = null,
 }) => {
+  const isAndroidNative = isAndroidNativeApp();
+
   const [permissions, setPermissions] = useState<BrowserPermissionsState>({
     notifications: 'unsupported',
     microphone: 'unsupported',
@@ -66,18 +104,30 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     geolocation: 'unsupported',
     persistentStorage: false,
   });
+  const [nativePerms, setNativePerms] = useState<NativePermissionsStatus | null>(null);
 
-  const [loadingKey, setLoadingKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ type: 'success' | 'info' | 'warn'; text: string } | null>(null);
-  const [locationDetails, setLocationDetails] = useState<{ lat: number; lng: number } | null>(() => {
-    const saved = getSavedWorkshopGeolocation();
-    return saved ? { lat: saved.lat, lng: saved.lng } : null;
-  });
+  const [loadingKey, setLoadingKey] = useState<PermissionKey | null>(null);
+  const [masterRunning, setMasterRunning] = useState<boolean>(false);
+  const [masterSwitchRequested, setMasterSwitchRequested] = useState<boolean>(false);
+  const [activeSettingsGuideKey, setActiveSettingsGuideKey] = useState<PermissionKey | null>(null);
+
+  const cancelMasterRef = useRef<boolean>(false);
+
+  const [notice, setNotice] = useState<{ type: 'success' | 'info' | 'warn'; text: string } | null>(
+    null
+  );
+  const [locationDetails, setLocationDetails] = useState<{ lat: number; lng: number } | null>(
+    () => {
+      const saved = getSavedWorkshopGeolocation();
+      return saved ? { lat: saved.lat, lng: saved.lng } : null;
+    }
+  );
 
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
-  const [volumeLevel, setVolumeLevel] = useState<NotificationVolumeLevel>(() => getNotificationVolumeLevel());
+  const [volumeLevel, setVolumeLevel] = useState<NotificationVolumeLevel>(() =>
+    getNotificationVolumeLevel()
+  );
   const [vibrationOn, setVibrationOn] = useState<boolean>(() => isVibrationEnabled());
-  const [showIndividualControls, setShowIndividualControls] = useState<boolean>(false);
 
   const isIos =
     typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent);
@@ -86,30 +136,52 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     (window.matchMedia?.('(display-mode: standalone)')?.matches ||
       (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
 
-  const showTempNotice = (type: 'success' | 'info' | 'warn', text: string, ms = 5000) => {
-    setNotice({ type, text });
-    window.setTimeout(() => {
-      setNotice((curr) => (curr?.text === text ? null : curr));
-    }, ms);
-  };
+  const showTempNotice = useCallback(
+    (type: 'success' | 'info' | 'warn', text: string, ms = 5500) => {
+      setNotice({ type, text });
+      window.setTimeout(() => {
+        setNotice((curr) => (curr?.text === text ? null : curr));
+      }, ms);
+    },
+    []
+  );
 
-  const refreshStatuses = async () => {
-    const current = await checkBrowserPermissions();
-    setPermissions(current);
+  const refreshStatuses = useCallback(async () => {
+    const [browserState, nativeState] = await Promise.all([
+      checkBrowserPermissions(),
+      isAndroidNative ? getNativePermissionsStatus() : Promise.resolve(null),
+    ]);
+    setPermissions(browserState);
+    setNativePerms(nativeState);
     const savedGeo = getSavedWorkshopGeolocation();
     if (savedGeo) {
       setLocationDetails({ lat: savedGeo.lat, lng: savedGeo.lng });
     }
-  };
+    return { browserState, nativeState };
+  }, [isAndroidNative]);
 
   useEffect(() => {
-    if (isOpen) {
-      refreshStatuses();
-      setSoundOn(isSoundEnabled());
-      setVolumeLevel(getNotificationVolumeLevel());
-      setVibrationOn(isVibrationEnabled());
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    cancelMasterRef.current = false;
+    void refreshStatuses();
+    setSoundOn(isSoundEnabled());
+    setVolumeLevel(getNotificationVolumeLevel());
+    setVibrationOn(isVibrationEnabled());
+
+    // Re-check permissions when user returns from Android App Settings or browser settings
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshStatuses();
+      }
+    };
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+    return () => {
+      cancelMasterRef.current = true;
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+  }, [isOpen, refreshStatuses]);
 
   if (!isOpen) return null;
 
@@ -119,47 +191,374 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     isSuperAdmin: profile ? isUserAdmin(profile) : false,
   };
 
-  const handleOneTapExpressActivation = async () => {
-    setLoadingKey('express');
+  // Resolve real status per permission
+  const resolveNotificationStatus = (): PermissionRowStatus => {
+    if (isAndroidNative && nativePerms) {
+      return nativePerms.notifications ? 'granted' : 'prompt';
+    }
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      if (Notification.permission === 'granted') return 'granted';
+      if (Notification.permission === 'denied') return 'denied';
+      return 'prompt';
+    }
+    return permissions.notifications;
+  };
+
+  const resolveMicStatus = (): PermissionRowStatus => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return 'unsupported';
+    }
+    return permissions.microphone;
+  };
+
+  const resolveCameraStatus = (): PermissionRowStatus => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return 'unsupported';
+    }
+    return permissions.camera;
+  };
+
+  const resolveGeoStatus = (): PermissionRowStatus => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      return 'unsupported';
+    }
+    if (permissions.geolocation === 'denied') return 'denied';
+    if (permissions.geolocation === 'granted' || !!locationDetails) return 'granted';
+    return permissions.geolocation;
+  };
+
+  const resolveStorageStatus = (): PermissionRowStatus => {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
+      return 'unsupported';
+    }
+    return permissions.persistentStorage ? 'granted' : 'prompt';
+  };
+
+  const resolveOverlayStatus = (): PermissionRowStatus => {
+    if (!isAndroidNative) return 'unsupported';
+    return nativePerms?.overlay ? 'granted' : 'prompt';
+  };
+
+  const resolveBatteryStatus = (): PermissionRowStatus => {
+    if (!isAndroidNative) return 'unsupported';
+    return nativePerms?.batteryOptimization ? 'granted' : 'prompt';
+  };
+
+  const allRows: PermissionRowConfig[] = [
+    {
+      key: 'notifications',
+      title: 'الإشعارات',
+      description: 'تنبيهات الأوردرات الجديدة والمواعيد والرسائل حتى والتطبيق في الخلفية.',
+      status: resolveNotificationStatus(),
+      icon: <Bell className="w-4 h-4 text-[#EA580C]" />,
+    },
+    {
+      key: 'microphone',
+      title: 'الميكروفون',
+      description: 'الإملاء الصوتي والتحدث المباشر مع صقر وشموسة بدون كتابة.',
+      status: resolveMicStatus(),
+      icon: <Mic className="w-4 h-4 text-[#EA580C]" />,
+    },
+    {
+      key: 'camera',
+      title: 'الكاميرا',
+      description: 'تصوير المشغولات والمنتجات ومسح الباركود داخل الورشة والمتجر.',
+      status: resolveCameraStatus(),
+      icon: <Camera className="w-4 h-4 text-[#EA580C]" />,
+    },
+    {
+      key: 'geolocation',
+      title: 'الموقع (اللوكيشن)',
+      description: 'تحديد موقع الورشة الجغرافي لتسهيل الشحن ونطاق التوصيل للعملاء.',
+      status: resolveGeoStatus(),
+      icon: <MapPin className="w-4 h-4 text-[#EA580C]" />,
+      extraMeta: locationDetails
+        ? `الإحداثيات المحفوظة: ${locationDetails.lat.toFixed(3)}, ${locationDetails.lng.toFixed(3)}`
+        : undefined,
+    },
+    {
+      key: 'persistentStorage',
+      title: 'التخزين الدائم',
+      description: 'حماية مسودات الورشة وبيانات الأوفلاين من المسح التلقائي للمتصفح.',
+      status: resolveStorageStatus(),
+      icon: <Database className="w-4 h-4 text-[#EA580C]" />,
+    },
+    // Android-only native permissions — hidden completely on Web
+    ...(isAndroidNative
+      ? [
+          {
+            key: 'overlay' as const,
+            title: 'الظهور فوق التطبيقات',
+            description: 'إظهار جوهرة الشمساوية السريعة فوق التطبيقات لالتقاط الأوردرات فوراً.',
+            status: resolveOverlayStatus(),
+            icon: <Layers className="w-4 h-4 text-[#EA580C]" />,
+            androidOnly: true,
+          },
+          {
+            key: 'batteryOptimization' as const,
+            title: 'استثناء تحسين البطارية',
+            description: 'ضمان استمرار وصول إشعارات الأوردرات الفورية وعدم إيقاف التطبيق بالخلفية.',
+            status: resolveBatteryStatus(),
+            icon: <BatteryCharging className="w-4 h-4 text-[#EA580C]" />,
+            androidOnly: true,
+          },
+        ]
+      : []),
+  ];
+
+  const supportedRows = allRows.filter((r) => r.status !== 'unsupported');
+  const allSupportedGranted =
+    supportedRows.length > 0 && supportedRows.every((r) => r.status === 'granted');
+  const grantedCount = supportedRows.filter((r) => r.status === 'granted').length;
+
+  const requestSinglePermission = async (
+    key: PermissionKey,
+    silent = false
+  ): Promise<boolean> => {
+    setLoadingKey(key);
+    setActiveSettingsGuideKey(null);
     try {
-      setSoundEnabled(true);
-      setSoundOn(true);
-      setVibrationEnabled(true);
-      setVibrationOn(true);
-      if (volumeLevel === 'soft') {
-        setNotificationVolumeLevel('max');
-        setVolumeLevel('max');
+      if (key === 'notifications') {
+        unlockAudioEngine();
+        if (isAndroidNative) {
+          await requestNativeNotifications();
+        }
+        await registerServiceWorker().catch(() => null);
+        const granted = await requestNotificationPermission();
+        if (granted) {
+          localStorage.setItem('alshams_notifications_granted', 'true');
+          await subscribeToWebPush(pushIdentity).catch(() => false);
+          if (!silent) {
+            playSuccessSound();
+            showTempNotice('success', 'تم تفعيل إذن الإشعارات بنجاح.');
+          }
+          return true;
+        }
+        if (!silent) {
+          showTempNotice(
+            'warn',
+            'تم رفض إذن الإشعارات — يمكنك تفعيله من «افتح إعدادات الجهاز».'
+          );
+        }
+        return false;
       }
 
-      const result = await enableAllWorkshopPermissionsOneTap(pushIdentity);
-      if (result.coords) {
-        setLocationDetails(result.coords);
+      if (key === 'microphone') {
+        const granted = await requestMicrophonePermission();
+        if (granted) {
+          if (!silent) {
+            playSuccessSound();
+            showTempNotice('success', 'تم تفعيل إذن الميكروفون بنجاح.');
+          }
+          return true;
+        }
+        if (!silent) {
+          showTempNotice(
+            'warn',
+            'تعذر تفعيل الميكروفون — تأكد من السماح به من إعدادات الجهاز أو المتصفح.'
+          );
+        }
+        return false;
       }
+
+      if (key === 'camera') {
+        const granted = await requestCameraPermission();
+        if (granted) {
+          if (!silent) {
+            playSuccessSound();
+            showTempNotice('success', 'تم تفعيل إذن الكاميرا بنجاح.');
+          }
+          return true;
+        }
+        if (!silent) {
+          showTempNotice(
+            'warn',
+            'تعذر تفعيل الكاميرا — تأكد من السماح بها من إعدادات الجهاز أو المتصفح.'
+          );
+        }
+        return false;
+      }
+
+      if (key === 'geolocation') {
+        const loc = await requestGeolocationPermission();
+        if (loc) {
+          setLocationDetails(loc);
+          if (!silent) {
+            playSuccessSound();
+            showTempNotice('success', 'تم تفعيل إذن الموقع وحفظ موقع الورشة بنجاح.');
+          }
+          return true;
+        }
+        if (!silent) {
+          showTempNotice(
+            'warn',
+            'لم يتم السماح بقراءة الموقع — تأكد من تشغيل GPS والسماح للموقع.'
+          );
+        }
+        return false;
+      }
+
+      if (key === 'persistentStorage') {
+        const persisted = await requestPersistentStorage();
+        if (persisted) {
+          if (!silent) {
+            playSuccessSound();
+            showTempNotice('success', 'تم تأمين التخزين الدائم بنجاح.');
+          }
+          return true;
+        }
+        if (!silent) {
+          showTempNotice(
+            'info',
+            'المتصفح يحفظ بياناتك تلقائياً — تثبيت التطبيق على الموبايل يمنح أعلى أولوية للتخزين الدائم.'
+          );
+        }
+        return false;
+      }
+
+      if (key === 'overlay') {
+        const ok = await requestNativeOverlay();
+        if (!silent) {
+          showTempNotice(
+            'info',
+            ok
+              ? 'تم فتح إعداد «الظهور فوق التطبيقات» — فعّله ثم ارجع للتطبيق لتحديث الحالة تلقائياً.'
+              : 'تعذر فتح إعداد الظهور فوق التطبيقات على هذا الجهاز.'
+          );
+        }
+        return ok;
+      }
+
+      if (key === 'batteryOptimization') {
+        const ok = await requestNativeBatteryExemption();
+        if (!silent) {
+          showTempNotice(
+            'info',
+            ok
+              ? 'تم طلب استثناء تحسين البطارية — وافق عليه لضمان وصول الإشعارات بالخلفية.'
+              : 'تعذر فتح إعداد استثناء تحسين البطارية على هذا الجهاز.'
+          );
+        }
+        return ok;
+      }
+
+      return false;
+    } finally {
       await refreshStatuses();
-      playSuccessSound();
+      setLoadingKey(null);
+    }
+  };
 
-      if (result.notifications && result.webPush) {
+  const handleOpenDeviceSettings = async (key: PermissionKey) => {
+    if (isAndroidNative) {
+      const opened = await openNativeAppSettings();
+      if (opened) {
         showTempNotice(
-          'success',
-          'ممتاز! تم تفعيل إشعارات الخلفية السحابية + الصوت القوي + الاهتزاز' +
-            (result.geolocation ? ' + موقع الورشة' : '') +
-            ' بضغطة واحدة بنجاح!'
+          'info',
+          'تم فتح إعدادات التطبيق في جهازك — عدّل الإذن المطلوب ثم ارجع للتطبيق وستتحدّث الحالة تلقائياً.'
         );
-      } else if (result.notifications) {
-        showTempNotice(
-          'success',
-          'تم تفعيل الإشعارات والصوت القوي والاهتزاز بنجاح!'
-        );
-      } else {
+        return;
+      }
+    }
+    setActiveSettingsGuideKey((curr) => (curr === key ? null : key));
+  };
+
+  const handleToggleSinglePermission = async (row: PermissionRowConfig, nextChecked: boolean) => {
+    if (row.status === 'unsupported' || masterRunning || loadingKey !== null) return;
+
+    // Turning ON -> request permission
+    if (nextChecked) {
+      if (row.status === 'denied') {
+        await handleOpenDeviceSettings(row.key);
         showTempNotice(
           'warn',
-          'المتصفح منع نافذة الإشعارات حالياً — الصوت القوي والاهتزاز داخل التطبيق شغالين، ولو بتستخدم آيفون ثبّت التطبيق على الشاشة الرئيسية أولاً.'
+          `إذن «${row.title}» مرفوض من النظام حالياً — افتح إعدادات الجهاز لتفعيله.`
         );
+        return;
       }
-    } catch {
-      showTempNotice('warn', 'تم تشغيل الصوت والاهتزاز الداخلي تلقائياً للورشة.');
-    } finally {
-      setLoadingKey(null);
+      await requestSinglePermission(row.key, false);
+      return;
+    }
+
+    // Turning OFF on an already-granted OS permission -> OS does not allow programmatic revocation
+    setActiveSettingsGuideKey(row.key);
+    showTempNotice(
+      'info',
+      `إذن «${row.title}» ممنوح من نظام التشغيل ولا يمكن سحبه برمجياً — لإيقافه اضغط «افتح إعدادات الجهاز».`
+    );
+  };
+
+  const handleToggleMasterSwitch = async (nextChecked: boolean) => {
+    // Turning OFF: never revokes granted permissions — stops any pending sequential requests
+    if (!nextChecked) {
+      cancelMasterRef.current = true;
+      setMasterSwitchRequested(false);
+      setMasterRunning(false);
+      showTempNotice(
+        'info',
+        'تم إيقاف طلب الأذونات الجديدة فقط. الأذونات الممنوحة سابقاً تظل كما هي ويمكن تعديلها من إعدادات الجهاز.'
+      );
+      return;
+    }
+
+    // Turning ON: request permissions strictly sequentially one by one (never simultaneously)
+    cancelMasterRef.current = false;
+    setMasterSwitchRequested(true);
+    setMasterRunning(true);
+
+    // Enable sound & vibration softly alongside permissions
+    setSoundEnabled(true);
+    setSoundOn(true);
+    setVibrationEnabled(true);
+    setVibrationOn(true);
+
+    const sequence: PermissionKey[] = [
+      'notifications',
+      'microphone',
+      'camera',
+      'geolocation',
+      'persistentStorage',
+      ...(isAndroidNative ? (['overlay', 'batteryOptimization'] as PermissionKey[]) : []),
+    ];
+
+    let newlyGranted = 0;
+
+    for (const key of sequence) {
+      if (cancelMasterRef.current) break;
+
+      const currentRow = allRows.find((r) => r.key === key);
+      if (!currentRow || currentRow.status === 'granted' || currentRow.status === 'unsupported') {
+        continue;
+      }
+      if (currentRow.status === 'denied') {
+        continue;
+      }
+
+      const ok = await requestSinglePermission(key, true);
+      if (ok) newlyGranted += 1;
+
+      if (cancelMasterRef.current) break;
+      await sleep(250);
+    }
+
+    setMasterRunning(false);
+    await refreshStatuses();
+
+    if (cancelMasterRef.current) {
+      return;
+    }
+
+    if (newlyGranted > 0) {
+      playSuccessSound();
+      showTempNotice(
+        'success',
+        `تم الانتهاء من تفعيل الأذونات بالتتابع بنجاح (تم منح ${newlyGranted} إذن جديد).`
+      );
+    } else {
+      showTempNotice(
+        'info',
+        'تمت مراجعة جميع الأذونات المتاحة على جهازك — يمكنك تعديل أي إذن مرفوض من «افتح إعدادات الجهاز».'
+      );
     }
   };
 
@@ -168,7 +567,7 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     if (mode === 'mute') {
       setSoundEnabled(false);
       setSoundOn(false);
-      showTempNotice('info', 'تم كتم أصوات الإشعارات الداخلية (يمكنك إعادة تفعيلها بأي وقت).', 3000);
+      showTempNotice('info', 'تم كتم أصوات الإشعارات الداخلية.', 3000);
       return;
     }
     setSoundEnabled(true);
@@ -177,8 +576,7 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     setVolumeLevel(mode);
   };
 
-  const handleToggleVibration = () => {
-    const next = !vibrationOn;
+  const handleToggleVibration = (next: boolean) => {
     setVibrationEnabled(next);
     setVibrationOn(next);
     if (next) {
@@ -189,80 +587,43 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     }
   };
 
-  const handleGrantNotification = async () => {
-    setLoadingKey('notifications');
-    try {
-      unlockAudioEngine();
-      await registerServiceWorker().catch(() => null);
-      const granted = await requestNotificationPermission();
-      if (granted) {
-        setPermissions((prev) => ({ ...prev, notifications: 'granted' }));
-        localStorage.setItem('alshams_notifications_granted', 'true');
-        await subscribeToWebPush(pushIdentity).catch(() => false);
-        playSuccessSound();
-        showTempNotice('success', '✓ تم تفعيل إشعارات الخلفية السحابية بنجاح!');
-      } else {
-        showTempNotice('warn', 'يرجى السماح بالإشعارات من إعدادات المتصفح أعلى الشاشة (أيقونة القفل).');
-      }
-    } finally {
-      await refreshStatuses();
-      setLoadingKey(null);
-    }
-  };
-
-  const handleGrantMic = async () => {
-    setLoadingKey('mic');
-    const granted = await requestMicrophonePermission();
-    await refreshStatuses();
-    setLoadingKey(null);
-    if (granted) {
-      playSuccessSound();
-      showTempNotice('success', 'تم تفعيل الميكروفون للتحدث الصوتي مع صقر وشموسة.');
-    }
-  };
-
-  const handleGrantLocation = async () => {
-    setLoadingKey('location');
-    const loc = await requestGeolocationPermission();
-    await refreshStatuses();
-    setLoadingKey(null);
-    if (loc) {
-      setLocationDetails(loc);
-      playSuccessSound();
-      showTempNotice('success', 'تم تحديد وحفظ موقع الورشة الجغرافي بنجاح!');
-    } else {
-      showTempNotice('warn', 'لم يتمكن المتصفح من قراءة الموقع — تأكد من فتح GPS والسماح للموقع.');
-    }
-  };
-
-  const handleGrantStorage = async () => {
-    setLoadingKey('storage');
-    const persisted = await requestPersistentStorage();
-    await refreshStatuses();
-    setLoadingKey(null);
-    if (persisted) {
-      playSuccessSound();
-      showTempNotice('success', 'تم تأمين التخزين الدائم وحماية مسودات الورشة!');
-    } else {
-      showTempNotice('info', 'المتصفح يحفظ بياناتك تلقائياً — تثبيت التطبيق على الموبايل يمنحك أعلى حماية للتخزين.');
-    }
-  };
-
   const handleClose = () => {
+    cancelMasterRef.current = true;
     localStorage.setItem('alshams_permissions_prompted', 'true');
     onClose();
   };
 
-  const isMicGranted = permissions.microphone === 'granted';
-  const isNotifGranted =
-    permissions.notifications === 'granted' ||
-    (typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'granted');
-  const isGeoGranted = permissions.geolocation === 'granted' || !!locationDetails;
-  const isStorageGranted = permissions.persistentStorage;
-
   const activeVolumeKey = !soundOn ? 'mute' : volumeLevel;
+  const masterChecked = allSupportedGranted || masterRunning || masterSwitchRequested;
+
+  const getStatusLabel = (status: PermissionRowStatus): { text: string; className: string } => {
+    if (status === 'granted') {
+      return {
+        text: 'ممنوح',
+        className:
+          'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+      };
+    }
+    if (status === 'denied') {
+      return {
+        text: 'مرفوض',
+        className:
+          'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
+      };
+    }
+    if (status === 'unsupported') {
+      return {
+        text: 'غير مدعوم على هذا الجهاز',
+        className:
+          'bg-stone-200 text-stone-700 border-stone-300 dark:bg-stone-800 dark:text-stone-300 dark:border-stone-700',
+      };
+    }
+    return {
+      text: 'بانتظار التفعيل',
+      className:
+        'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800',
+    };
+  };
 
   return (
     <div
@@ -277,6 +638,7 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
             onClick={handleClose}
             className="absolute left-4 top-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
             title="إغلاق النافذة"
+            aria-label="إغلاق النافذة"
           >
             <X className="w-5 h-5" />
           </button>
@@ -288,17 +650,19 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-black px-2.5 py-0.5 rounded-lg bg-[#EA580C] text-white">
-                  {isInitialOnboarding ? 'تشغيل تنبيهات الورشة' : 'مركز الإشعارات والتطبيق'}
+                  {isInitialOnboarding ? 'إعداد أذونات الورشة' : 'مركز الأذونات والإشعارات'}
                 </span>
-                <span className="text-xs text-amber-200 font-bold">عيلة الشمساوية</span>
+                <span className="text-xs text-amber-200 font-bold">
+                  {grantedCount} / {supportedRows.length} مفعّل
+                </span>
               </div>
               <h2 className="text-lg sm:text-xl font-black text-white mt-1">
-                إشعارات الأوردرات الفورية وتثبيت التطبيق
+                أذونات التطبيق والتنبيهات في مكان واحد
               </h2>
             </div>
           </div>
           <p className="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
-            بضغطة واحدة بس تفعّل إشعارات الخلفية، الصوت القوي، الاهتزاز، والموقع — علشان ولا أوردر يفوتك حتى والموبايل مقفول.
+            تحكّم في كل إذن بسويتش واحد واضح، أو فعّل كل الأذونات بالتتابع خطوة بخطوة بدون أي تشويش.
           </p>
         </div>
 
@@ -315,6 +679,8 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
           >
             {notice.type === 'warn' ? (
               <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+            ) : notice.type === 'info' ? (
+              <Info className="w-4 h-4 shrink-0 text-[#EA580C]" />
             ) : (
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
             )}
@@ -324,83 +690,159 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
 
         {/* Body */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
-          {/* 1. HERO 1-TAP EXPRESS ACTIVATION */}
-          <div className="rounded-2xl bg-white dark:bg-stone-800/90 border-2 border-[#EA580C]/35 p-4 sm:p-5 shadow-sm space-y-3.5">
-            <button
-              type="button"
-              onClick={handleOneTapExpressActivation}
-              disabled={loadingKey !== null}
-              className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-l from-[#EA580C] to-[#C2410C] hover:from-[#DC4D08] hover:to-[#9A3412] text-white font-black text-sm sm:text-base shadow-lg shadow-orange-600/25 transition flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
-            >
-              {loadingKey === 'express' ? (
-                <RefreshCw className="w-5 h-5 animate-spin" />
-              ) : (
-                <Zap className="w-5 h-5 text-amber-200 fill-amber-200" />
-              )}
+          {/* 1. MASTER SWITCH CARD */}
+          <div className="rounded-2xl bg-white dark:bg-stone-800/90 border-2 border-[#EA580C]/40 p-4 sm:p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#EA580C]/15 border border-[#EA580C]/30 flex items-center justify-center shrink-0">
+                  {masterRunning ? (
+                    <RefreshCw className="w-5 h-5 text-[#EA580C] animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-5 h-5 text-[#EA580C]" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black text-[#0B152B] dark:text-white">
+                    تفعيل كل الأذونات
+                  </h3>
+                  <p className="text-xs text-stone-600 dark:text-stone-300 mt-0.5 leading-relaxed">
+                    {masterRunning
+                      ? 'جاري طلب الأذونات واحداً تلو الآخر بالتتابع...'
+                      : 'يطلب الأذونات المتاحة على جهازك واحداً تلو الآخر بالتتابع (وليس دفعة واحدة).'}
+                  </p>
+                </div>
+              </div>
+
+              <ShamsSwitch
+                checked={masterChecked}
+                onChange={(next) => void handleToggleMasterSwitch(next)}
+                ariaLabel="تفعيل كل الأذونات"
+              />
+            </div>
+
+            {/* Clear written note about turning OFF the master switch */}
+            <div className="rounded-xl bg-[#FAF6EE] dark:bg-stone-900/80 border border-stone-200 dark:border-stone-700 px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-stone-700 dark:text-stone-300 leading-relaxed">
+              <Info className="w-3.5 h-3.5 text-[#EA580C] shrink-0 mt-0.5" />
               <span>
-                {loadingKey === 'express'
-                  ? 'جاري تفعيل التنبيهات والصوت والموقع...'
-                  : 'فعّل التنبيهات والصوت والاهتزاز والموقع بضغطة واحدة'}
+                <strong>ملاحظة مهمة:</strong> إيقاف «تفعيل كل الأذونات» يوقف طلب أي أذونات جديدة
+                فقط، ولا يسحب الأذونات التي وافقت عليها بالفعل من النظام — لإلغاء أي إذن ممنوح،
+                يمكنك تعديله من إعدادات الجهاز أو المتصفح.
               </span>
-            </button>
-
-            {/* Quick Live Status Row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-bold">
-              <div
-                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border ${
-                  isNotifGranted
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
-                    : 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-200'
-                }`}
-              >
-                <Bell className="w-3.5 h-3.5 shrink-0" />
-                <span>{isNotifGranted ? 'الخلفية مفعّلة ✓' : 'الخلفية تنتظر'}</span>
-              </div>
-
-              <div
-                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border ${
-                  soundOn
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
-                    : 'bg-stone-100 border-stone-200 text-stone-700 dark:bg-stone-800 dark:border-stone-700 dark:text-stone-300'
-                }`}
-              >
-                <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {!soundOn
-                    ? 'الصوت مكتوم'
-                    : volumeLevel === 'max'
-                    ? 'صوت عالي جداً ✓'
-                    : volumeLevel === 'normal'
-                    ? 'صوت متوسط ✓'
-                    : 'صوت هادئ ✓'}
-                </span>
-              </div>
-
-              <div
-                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border ${
-                  isGeoGranted
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
-                    : 'bg-stone-100 border-stone-200 text-stone-700 dark:bg-stone-800 dark:border-stone-700 dark:text-stone-300'
-                }`}
-              >
-                <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span>{isGeoGranted ? 'الموقع محدد ✓' : 'الموقع اختياري'}</span>
-              </div>
-
-              <div
-                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border ${
-                  isStorageGranted
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
-                    : 'bg-stone-100 border-stone-200 text-stone-700 dark:bg-stone-800 dark:border-stone-700 dark:text-stone-300'
-                }`}
-              >
-                <Database className="w-3.5 h-3.5 shrink-0" />
-                <span>{isStorageGranted ? 'الحفظ مؤمّن ✓' : 'حفظ تلقائي'}</span>
-              </div>
             </div>
           </div>
 
-          {/* 2. SOUND VOLUME & VIBRATION CONTROLS */}
+          {/* 2. UNIFIED INDIVIDUAL PERMISSIONS LIST */}
+          <div className="rounded-2xl bg-white dark:bg-stone-800/90 border border-stone-200 dark:border-stone-700 overflow-hidden">
+            <div className="px-4 py-3 border-b border-stone-200 dark:border-stone-700 flex items-center justify-between gap-2 bg-[#FAF6EE]/70 dark:bg-stone-800">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#EA580C]" />
+                <h3 className="text-xs sm:text-sm font-black text-[#0B152B] dark:text-white">
+                  الأذونات الفردية ({allRows.length})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshStatuses()}
+                disabled={masterRunning || loadingKey !== null}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 hover:border-[#EA580C] text-stone-700 dark:text-stone-200 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>تحديث الحالة</span>
+              </button>
+            </div>
+
+            <div className="divide-y divide-stone-100 dark:divide-stone-700/70">
+              {allRows.map((row) => {
+                const isBusy = loadingKey === row.key;
+                const badge = getStatusLabel(row.status);
+                const isDenied = row.status === 'denied';
+                const isUnsupported = row.status === 'unsupported';
+                const isChecked = row.status === 'granted';
+                const showGuide = activeSettingsGuideKey === row.key;
+
+                return (
+                  <div key={row.key} className="px-4 py-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-[#FAF6EE] dark:bg-stone-900 border border-stone-200 dark:border-stone-700 flex items-center justify-center shrink-0 mt-0.5">
+                          {isBusy ? (
+                            <RefreshCw className="w-4 h-4 text-[#EA580C] animate-spin" />
+                          ) : (
+                            row.icon
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs sm:text-sm font-black text-[#0B152B] dark:text-white">
+                              {row.title}
+                            </span>
+                            <span
+                              className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${badge.className}`}
+                            >
+                              {badge.text}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
+                            {row.description}
+                          </p>
+                          {row.extraMeta && (
+                            <p className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
+                              {row.extraMeta}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 pt-0.5">
+                        <ShamsSwitch
+                          checked={isChecked}
+                          disabled={isUnsupported || isBusy || masterRunning}
+                          onChange={(next) => void handleToggleSinglePermission(row, next)}
+                          ariaLabel={`تبديل إذن ${row.title}`}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Permanent denial or settings guidance */}
+                    {(isDenied || showGuide) && (
+                      <div className="mr-12 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-800 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <p className="text-[11px] text-amber-950 dark:text-amber-200 leading-relaxed">
+                          {isAndroidNative
+                            ? isDenied
+                              ? `إذن «${row.title}» مرفوض من النظام — افتح إعدادات التطبيق لتفعيله.`
+                              : `لتغيير أو إلغاء إذن «${row.title}»، يمكنك التحكم فيه مباشرة من إعدادات التطبيق في جهازك.`
+                            : `من المتصفح: اضغط أيقونة القفل أو الإعدادات (🔒) بجانب رابط الموقع بالأعلى، ثم عدّل إذن «${row.title}» واضغط «تحديث الحالة».`}
+                        </p>
+                        {isAndroidNative ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenDeviceSettings(row.key)}
+                            className="px-3 py-1.5 rounded-xl bg-[#0B152B] hover:bg-[#162749] text-white text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            <Settings className="w-3.5 h-3.5 text-[#FB923C]" />
+                            <span>افتح إعدادات الجهاز</span>
+                          </button>
+                        ) : (
+                          isDenied && (
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenDeviceSettings(row.key)}
+                              className="px-3 py-1.5 rounded-xl bg-[#0B152B] hover:bg-[#162749] text-white text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                            >
+                              <Settings className="w-3.5 h-3.5 text-[#FB923C]" />
+                              <span>افتح إعدادات الجهاز</span>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. SOUND VOLUME & VIBRATION CONTROLS */}
           <div className="rounded-2xl bg-white dark:bg-stone-800/90 border border-stone-200 dark:border-stone-700 p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -410,18 +852,16 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
                 </h3>
               </div>
 
-              <button
-                type="button"
-                onClick={handleToggleVibration}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer self-start sm:self-auto ${
-                  vibrationOn
-                    ? 'bg-[#0B152B] text-white border-[#0B152B]'
-                    : 'bg-stone-100 text-stone-700 border-stone-300 dark:bg-stone-700 dark:text-stone-200'
-                }`}
-              >
-                <Vibrate className="w-3.5 h-3.5" />
-                <span>{vibrationOn ? 'الاهتزاز القوي: شغّال ✓' : 'الاهتزاز: متوقف'}</span>
-              </button>
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <Vibrate className="w-3.5 h-3.5 text-[#EA580C]" />
+                <ShamsSwitch
+                  size="sm"
+                  checked={vibrationOn}
+                  onChange={handleToggleVibration}
+                  label={vibrationOn ? 'الاهتزاز القوي: شغّال' : 'الاهتزاز: متوقف'}
+                  ariaLabel="تفعيل أو إيقاف الاهتزاز القوي للأوردرات"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-4 gap-2">
@@ -454,155 +894,36 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
             </div>
           </div>
 
-          {/* 3. STANDALONE MOBILE APP INSTALLATION */}
-          <div className="rounded-2xl bg-white dark:bg-stone-800/90 border border-stone-200 dark:border-stone-700 p-4 space-y-3">
-            <div className="flex items-start gap-2.5">
-              <div className="p-2 rounded-xl bg-[#0B152B] text-[#FB923C] shrink-0">
-                <Smartphone className="w-4 h-4" />
+          {/* 4. STANDALONE MOBILE APP INSTALLATION */}
+          {!isAndroidNative && (
+            <div className="rounded-2xl bg-white dark:bg-stone-800/90 border border-stone-200 dark:border-stone-700 p-4 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <div className="p-2 rounded-xl bg-[#0B152B] text-[#FB923C] shrink-0">
+                  <Smartphone className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-[#0B152B] dark:text-white">
+                    تثبيت «الشمساوية» كتطبيق حقيقي على موبايلك
+                  </h3>
+                  <p className="text-xs text-stone-700 dark:text-stone-300 mt-1 leading-relaxed">
+                    {isStandalone
+                      ? 'التطبيق مثبت فعلياً على جهازك — الإشعارات السحابية تصلك في الخلفية وعلى شاشة القفل بصوت النظام والاهتزاز، والتحديثات بتوصلك تلقائياً.'
+                      : isIos
+                      ? 'على الآيفون (Safari): اضغط زر المشاركة (⬆️) بالأسفل ثم «إضافة إلى الشاشة الرئيسية» ليصبح تطبيقاً مستقلاً تصل له إشعارات الأوردرات في الخلفية.'
+                      : 'على أندرويد (Chrome): التثبيت ينزّل التطبيق فعلياً بأيقونة مستقلة وقناة إشعارات خاصة بصوت واهتزاز في الخلفية وتحديثات أوتوماتيك.'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-black text-[#0B152B] dark:text-white">
-                  تثبيت «الشمساوية» كتطبيق حقيقي على موبايلك
-                </h3>
-                <p className="text-xs text-stone-700 dark:text-stone-300 mt-1 leading-relaxed">
-                  {isStandalone
-                    ? 'التطبيق مثبت فعلياً على جهازك — الإشعارات السحابية تصلك في الخلفية وعلى شاشة القفل بصوت النظام والاهتزاز، والتحديثات بتوصلك تلقائياً.'
-                    : isIos
-                    ? 'على الآيفون (Safari): اضغط زر المشاركة (⬆️) بالأسفل ثم «إضافة إلى الشاشة الرئيسية» ليصبح تطبيقاً مستقلاً تصل له إشعارات الأوردرات في الخلفية.'
-                    : 'على أندرويد (Chrome): التثبيت ينزّل التطبيق فعلياً بأيقونة مستقلة وقناة إشعارات خاصة بصوت واهتزاز في الخلفية وتحديثات أوتوماتيك.'}
-                </p>
-              </div>
+              <PWAInstallButton variant="card" showWhenInstalled={true} />
             </div>
-            <PWAInstallButton variant="card" showWhenInstalled={true} />
-          </div>
-
-          {/* 4. COLLAPSIBLE OPTIONAL INDIVIDUAL PERMISSIONS */}
-          <div className="rounded-2xl bg-white dark:bg-stone-800/90 border border-stone-200 dark:border-stone-700 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowIndividualControls((prev) => !prev)}
-              className="w-full px-4 py-3 flex items-center justify-between text-right hover:bg-stone-50 dark:hover:bg-stone-800 transition cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#0B152B] dark:text-amber-300" />
-                <span className="text-xs sm:text-sm font-black text-[#0B152B] dark:text-stone-100">
-                  تحكم فردي في كل إذن (اختياري)
-                </span>
-              </div>
-              <ChevronDown
-                className={`w-4 h-4 text-stone-600 dark:text-stone-300 transition-transform ${
-                  showIndividualControls ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {showIndividualControls && (
-              <div className="px-4 pb-4 pt-1 border-t border-stone-100 dark:border-stone-700 divide-y divide-stone-100 dark:divide-stone-700/70">
-                {/* Notifications */}
-                <div className="py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Bell className="w-4 h-4 text-[#EA580C] shrink-0" />
-                    <div>
-                      <p className="text-xs font-black text-[#0B152B] dark:text-white">إشعارات الخلفية السحابية</p>
-                      <p className="text-[11px] text-stone-600 dark:text-stone-400">تنبيهات الأوردرات والمواعيد عند غلق التطبيق</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={loadingKey === 'notifications'}
-                    onClick={handleGrantNotification}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
-                      isNotifGranted
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'bg-[#EA580C] text-white hover:bg-[#C2410C]'
-                    }`}
-                  >
-                    {loadingKey === 'notifications' ? '...' : isNotifGranted ? 'مُفعل ✓' : 'تفعيل'}
-                  </button>
-                </div>
-
-                {/* Geolocation */}
-                <div className="py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <MapPin className="w-4 h-4 text-[#EA580C] shrink-0" />
-                    <div>
-                      <p className="text-xs font-black text-[#0B152B] dark:text-white">موقع الورشة الجغرافي</p>
-                      <p className="text-[11px] text-stone-600 dark:text-stone-400">
-                        {locationDetails
-                          ? `تم الحفظ (${locationDetails.lat.toFixed(3)}, ${locationDetails.lng.toFixed(3)})`
-                          : 'لتحديد نطاق الشحن والتوصيل لعملائك'}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={loadingKey === 'location'}
-                    onClick={handleGrantLocation}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
-                      isGeoGranted
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'bg-[#EA580C] text-white hover:bg-[#C2410C]'
-                    }`}
-                  >
-                    {loadingKey === 'location' ? '...' : isGeoGranted ? 'تم التحديد ✓' : 'تحديد'}
-                  </button>
-                </div>
-
-                {/* Persistent Storage */}
-                <div className="py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Database className="w-4 h-4 text-[#EA580C] shrink-0" />
-                    <div>
-                      <p className="text-xs font-black text-[#0B152B] dark:text-white">تثبيت التخزين الدائم</p>
-                      <p className="text-[11px] text-stone-600 dark:text-stone-400">حماية مسوداتك وجلستك عند انقطاع النت</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isStorageGranted || loadingKey === 'storage'}
-                    onClick={handleGrantStorage}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
-                      isStorageGranted
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'bg-[#EA580C] text-white hover:bg-[#C2410C]'
-                    }`}
-                  >
-                    {loadingKey === 'storage' ? '...' : isStorageGranted ? 'مؤمّن ✓' : 'تثبيت'}
-                  </button>
-                </div>
-
-                {/* Microphone (Optional for Voice AI) */}
-                <div className="py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Mic className="w-4 h-4 text-[#EA580C] shrink-0" />
-                    <div>
-                      <p className="text-xs font-black text-[#0B152B] dark:text-white">الميكروفون (اختياري لصقر وشموسة)</p>
-                      <p className="text-[11px] text-stone-600 dark:text-stone-400">للإملاء الصوتي المباشر في الشات</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isMicGranted || loadingKey === 'mic'}
-                    onClick={handleGrantMic}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
-                      isMicGranted
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'bg-[#0B152B] text-white hover:bg-[#162749]'
-                    }`}
-                  >
-                    {loadingKey === 'mic' ? '...' : isMicGranted ? 'مُفعل ✓' : 'تفعيل'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          )}
         </div>
 
         {/* Footer */}
         <div className="p-4 bg-white dark:bg-stone-800/80 border-t border-stone-200 dark:border-stone-700 flex items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-stone-600 dark:text-stone-400">
             <Sparkles className="w-3.5 h-3.5 text-[#EA580C]" />
-            <span>يمكنك تعديل الصوت والإشعارات في أي وقت</span>
+            <span>يمكنك تعديل الأذونات والصوت في أي وقت</span>
           </div>
           <button
             type="button"

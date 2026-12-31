@@ -27,6 +27,7 @@ import {
   syncGrowthHubConfigFromCloud,
 } from '../../db/memberProfileService';
 import { playButtonClickSound, playErrorSound, playSuccessSound } from '../../lib/sounds';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 
 interface AdminGrowthHubPageProps {
   onBack: () => void;
@@ -213,17 +214,13 @@ export const AdminGrowthHubPage: React.FC<AdminGrowthHubPageProps> = ({
                     {item.desc}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => toggleBool(item.key)}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 cursor-pointer transition ${
-                    active
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-[#D4CCBC] dark:bg-[#22355E] text-[#334155] dark:text-[#CBD5E1]'
-                  }`}
-                >
-                  {active ? 'مفعّل ✓' : 'موقوف'}
-                </button>
+                <ShamsSwitch
+                  size="sm"
+                  checked={active}
+                  onChange={() => toggleBool(item.key)}
+                  label={active ? 'مفعّل' : 'موقوف'}
+                  ariaLabel={item.title}
+                />
               </div>
             );
           })}
@@ -254,17 +251,13 @@ export const AdminGrowthHubPage: React.FC<AdminGrowthHubPageProps> = ({
                     {item.desc}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => toggleBool(item.key)}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 cursor-pointer transition ${
-                    active
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-[#D4CCBC] dark:bg-[#22355E] text-[#334155] dark:text-[#CBD5E1]'
-                  }`}
-                >
-                  {active ? 'مفعّل ✓' : 'موقوف'}
-                </button>
+                <ShamsSwitch
+                  size="sm"
+                  checked={active}
+                  onChange={() => toggleBool(item.key)}
+                  label={active ? 'مفعّل' : 'موقوف'}
+                  ariaLabel={item.title}
+                />
               </div>
             );
           })}
@@ -280,38 +273,41 @@ export const AdminGrowthHubPage: React.FC<AdminGrowthHubPageProps> = ({
           </h2>
 
           <div className="space-y-2.5 text-xs">
-            <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] cursor-pointer">
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
               <span className="font-bold">تفعيل اختبار مستوى الفنان التفاعلي في صفحة الهبوط (Lead Magnet)</span>
-              <input
-                type="checkbox"
-                checked={config.landingQuizEnabled}
+              <ShamsSwitch
+                size="sm"
+                checked={Boolean(config.landingQuizEnabled)}
                 onChange={() => toggleBool('landingQuizEnabled')}
-                className="w-4 h-4 accent-[#EA580C] cursor-pointer"
+                label={config.landingQuizEnabled ? 'مفعّل' : 'موقوف'}
+                ariaLabel="تفعيل اختبار مستوى الفنان التفاعلي في صفحة الهبوط"
               />
-            </label>
+            </div>
 
-            <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] cursor-pointer">
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
               <span className="font-bold">تفعيل برنامج سفراء الشمساوية وروابط الإحالة بالعمولة</span>
-              <input
-                type="checkbox"
-                checked={config.ambassadorsProgramEnabled}
+              <ShamsSwitch
+                size="sm"
+                checked={Boolean(config.ambassadorsProgramEnabled)}
                 onChange={() => toggleBool('ambassadorsProgramEnabled')}
-                className="w-4 h-4 accent-[#EA580C] cursor-pointer"
+                label={config.ambassadorsProgramEnabled ? 'مفعّل' : 'موقوف'}
+                ariaLabel="تفعيل برنامج سفراء الشمساوية وروابط الإحالة بالعمولة"
               />
-            </label>
+            </div>
 
-            <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] cursor-pointer">
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E]">
               <span className="font-bold flex items-center gap-1.5">
                 <Percent className="w-3.5 h-3.5 text-[#EA580C]" />
                 <span>تفعيل مراجعة وموافقة الإدارة قبل اعتماد المدرب</span>
               </span>
-              <input
-                type="checkbox"
-                checked={config.trainerRequireApproval}
+              <ShamsSwitch
+                size="sm"
+                checked={Boolean(config.trainerRequireApproval)}
                 onChange={() => toggleBool('trainerRequireApproval')}
-                className="w-4 h-4 accent-[#EA580C] cursor-pointer"
+                label={config.trainerRequireApproval ? 'مفعّل' : 'موقوف'}
+                ariaLabel="تفعيل مراجعة وموافقة الإدارة قبل اعتماد المدرب"
               />
-            </label>
+            </div>
           </div>
         </div>
 
