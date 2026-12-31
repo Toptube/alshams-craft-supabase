@@ -1,0 +1,58 @@
+{
+  "name": "alshamsawiya-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.cjs",
+  "author": "AlShams Craft",
+  "description": "منظومة الشمساوية — تطبيق سطح المكتب",
+  "scripts": {
+    "desktop:run": "electron .",
+    "desktop:dist:win": "electron-builder --win nsis --x64",
+    "desktop:dist:linux": "electron-builder --linux AppImage deb --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.alshams.craft.desktop",
+    "productName": "AlShamsawiya",
+    "directories": {
+      "output": "../release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "alshamsawya-setup.exe",
+      "shortcutName": "الشمساوية"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "assets/icon.png",
+      "artifactName": "alshamsawya.${ext}"
+    }
+  }
+}
