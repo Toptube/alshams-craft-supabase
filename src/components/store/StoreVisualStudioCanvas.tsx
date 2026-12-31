@@ -33,6 +33,7 @@ import {
 } from '../../lib/storefrontThemes';
 import { buildThemeFontFamily, ensureThemeFontsLoaded } from '../../lib/themeFonts';
 import { StorefrontSectionId } from '../../types/artisanStoreBuilder';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import { ThemeArchitectureThumbnail } from '../themes/ThemeArchitectureThumbnail';
 import { ProThemeCustomizerPanel } from '../themes/ProThemeCustomizerPanel';
 import {
@@ -537,22 +538,26 @@ export const StoreVisualStudioCanvas: React.FC<StoreVisualStudioCanvasProps> = (
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playTapSound();
-                      onToggleSectionVisibility(secId);
-                    }}
+                  <div
                     title={isHidden ? 'إظهار القسم في المتجر' : 'إخفاء القسم مؤقتاً'}
-                    className={`h-7 px-2 rounded-lg text-[10px] font-black inline-flex items-center gap-1 cursor-pointer border transition ${
+                    className={`h-7 px-2 rounded-lg inline-flex items-center border transition ${
                       isHidden
-                        ? 'bg-rose-500/15 text-rose-500 border-rose-500/35'
-                        : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/35'
+                        ? 'bg-rose-500/10 border-rose-500/35'
+                        : 'bg-emerald-500/10 border-emerald-500/35'
                     }`}
                   >
-                    {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    <span className="hidden xs:inline">{isHidden ? 'مخفي' : 'ظاهر'}</span>
-                  </button>
+                    <ShamsSwitch
+                      size="sm"
+                      checked={!isHidden}
+                      onChange={() => {
+                        playTapSound();
+                        onToggleSectionVisibility(secId);
+                      }}
+                      ariaLabel={isHidden ? 'إظهار القسم في المتجر' : 'إخفاء القسم مؤقتاً'}
+                      label={isHidden ? 'مخفي' : 'ظاهر'}
+                      labelClassName="text-[10px]"
+                    />
+                  </div>
                 </div>
               </div>
 

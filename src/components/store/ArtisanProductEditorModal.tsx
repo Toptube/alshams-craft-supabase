@@ -29,6 +29,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { ProductMediaCarousel } from '../common/ProductMediaCarousel';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import { isValidHttpVideoUrl } from '../../lib/catalogStatus';
 import {
   PUBLIC_LANGUAGES,
@@ -402,23 +403,26 @@ export const ArtisanProductEditorModal: React.FC<ArtisanProductEditorModalProps>
         <div className="p-4 sm:p-5 overflow-y-auto space-y-5 flex-1 text-xs">
           {/* Visibility & Custom Order Toggles */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => setIsVisibleInStore((v) => !v)}
-              className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition cursor-pointer ${
+            <div
+              className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition ${
                 isVisibleInStore
                   ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-400 text-emerald-900 dark:text-emerald-200'
                   : 'bg-[#E9E2D4] dark:bg-[#132040] border-[#D4CCBC] dark:border-[#22355E] text-[#475569] dark:text-[#CBD5E1]'
               }`}
             >
               <span className="flex items-center gap-2 font-black">
-                {isVisibleInStore ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                {isVisibleInStore ? <Eye className="w-4 h-4 shrink-0" /> : <EyeOff className="w-4 h-4 shrink-0" />}
                 <span>{isVisibleInStore ? 'المنتج ظاهر للعملاء في المتجر' : 'المنتج مخفي مؤقتاً عن المتجر'}</span>
               </span>
-              <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black ${isVisibleInStore ? 'bg-emerald-600 text-white' : 'bg-[#0C1427]/20'}`}>
-                {isVisibleInStore ? 'ظاهر' : 'مخفي'}
-              </span>
-            </button>
+              <ShamsSwitch
+                size="sm"
+                checked={isVisibleInStore}
+                onChange={(next) => setIsVisibleInStore(next)}
+                ariaLabel={isVisibleInStore ? 'المنتج ظاهر للعملاء في المتجر' : 'المنتج مخفي مؤقتاً عن المتجر'}
+                label={isVisibleInStore ? 'ظاهر' : 'مخفي'}
+                labelClassName="text-[10px]"
+              />
+            </div>
 
             <button
               type="button"

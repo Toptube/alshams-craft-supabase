@@ -426,6 +426,9 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
         localStorage.setItem(chatReadStorageKey, String(nextTs));
       } catch {}
       setUnreadChatCount(0);
+      window.dispatchEvent(
+        new CustomEvent('alshams_family_chat_unread_changed', { detail: { count: 0 } })
+      );
     },
     [chatMessages, chatReadStorageKey]
   );
@@ -592,6 +595,9 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
         return !isFromMe && Number.isFinite(ts) && ts > lastReadTs;
       }).length;
       setUnreadChatCount(unread);
+      window.dispatchEvent(
+        new CustomEvent('alshams_family_chat_unread_changed', { detail: { count: unread } })
+      );
       setMembers(Array.isArray(data.members) ? data.members : []);
       setRestrictions(Array.isArray(data.restrictions) ? data.restrictions : []);
       if (Array.isArray(data.members)) {

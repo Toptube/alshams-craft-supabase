@@ -89,6 +89,7 @@ public class ShamsNativePlugin extends Plugin {
         ret.put("overlay", overlayGranted);
         ret.put("batteryOptimization", batteryExempt);
         ret.put("serviceRunning", ShamsForegroundService.isRunning());
+        ret.put("overlayEnabled", ShamsForegroundService.isOverlayEnabled(ctx));
         ret.put("androidSdk", Build.VERSION.SDK_INT);
         ret.put("manufacturer", Build.MANUFACTURER != null ? Build.MANUFACTURER : "");
         ret.put("brand", Build.BRAND != null ? Build.BRAND : "");
@@ -213,6 +214,30 @@ public class ShamsNativePlugin extends Plugin {
         }
         JSObject ret = new JSObject();
         ret.put("visible", visible);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setJewelBadgeCount(PluginCall call) {
+        Integer raw = call.getInt("count", 0);
+        int safeCount = raw != null ? Math.max(0, raw) : 0;
+        Context ctx = getContext();
+        ShamsForegroundService.saveBadgeCount(ctx, safeCount);
+        if (ShamsForegroundService.isRunning() && ShamsForegroundService.isOverlayEnabled(ctx)) {
+            Intent intent = new Intent(ctx, ShamsForegroundService.class);
+            intent.setAction(ShamsForegroundService.ACTION_UPDATE_BADGE);
+            intent.putExtra(ShamsForegroundService.EXTRA_BADGE_COUNT, safeCount);
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ctx.startForegroundService(intent);
+                } else {
+                    ctx.startService(intent);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("count", safeCount);
         call.resolve(ret);
     }
 

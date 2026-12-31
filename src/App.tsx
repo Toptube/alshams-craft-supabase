@@ -37,7 +37,11 @@ import {
   navigateCleanPath,
   buildAuthUrl,
 } from './lib/appRoutes';
-import { getCurrentSupplierFromSupabase, updateSupplierStoreConfig } from './db/supplierService';
+import {
+  fetchSupplierOrders,
+  getCurrentSupplierFromSupabase,
+  updateSupplierStoreConfig,
+} from './db/supplierService';
 import { getLocalWorkshopStoreLayout, saveWorkshopStoreLayout } from './db/marketplaceCloud';
 import { resolveStorefrontTheme } from './lib/storefrontThemes';
 import { getMainSectionForCraft } from './registry/craftsRegistry';
@@ -56,6 +60,7 @@ import {
   unsubscribeFromWebPush,
   checkAndDispatchEquipmentMaintenanceAlerts,
   notifyNewOrder,
+  notifyNewMessage,
 } from './lib/pushNotifications';
 import { initOfflineSyncListeners, flushOfflineMutations } from './db/offlineMutationQueue';
 
@@ -927,6 +932,7 @@ export const App: React.FC = () => {
   });
   const [announcements, setAnnouncements] = useState<(AdminAnnouncement & { receipt?: WorkshopMessageReceipt })[]>([]);
   const [adminInboxUnreadCount, setAdminInboxUnreadCount] = useState<number>(0);
+  const [unreadFamilyMessagesCount, setUnreadFamilyMessagesCount] = useState<number>(0);
 
   // Super Admin Multi-Tenant Workshop Switcher Context
   const [switchedWorkshopContext, setSwitchedWorkshopContext] = useState<any | null>(null);
@@ -1844,6 +1850,9 @@ export const App: React.FC = () => {
             if (newAnn?.recipient_type !== 'super_admin_alert' && (newAnn.recipient_type === 'all' || newAnn.recipient_workshop_id === wid)) {
               if (!isUserAdmin(profile) || switchedWorkshopContext) {
                 playPostaNotificationSound();
+                const sender = String(newAnn.sender_name || 'إدارة الشمساوية');
+                const preview = String(newAnn.title || newAnn.body || 'رسالة جديدة في البوسطة');
+                notifyNewMessage(sender, preview).catch(() => {});
               }
               loadAnnouncements();
             }
@@ -1873,6 +1882,7 @@ export const App: React.FC = () => {
                   const row = (payload.new as any) || {};
                   if (row.reply_text) {
                     playPostaNotificationSound();
+                    notifyNewMessage('رد جديد من ورشة', String(row.reply_text).slice(0, 90)).catch(() => {});
                     loadAdminInboxUnreadCount();
                     window.dispatchEvent(new CustomEvent('alshams_admin_inbox_changed'));
                   }
@@ -2143,6 +2153,230 @@ export const App: React.FC = () => {
       }
     };
   }, [profile?.workshopId, profile?.id, profile?.email, profile?.role, switchedWorkshopContext, loadSearchCacheAndNotifications]);
+
+  // Supplier-scoped B2B supply order notifications (strictly isolated per supplier account)
+  useEffect(() => {
+    if (!profile || profile.accountRole !== 'supplier') return;
+    const supplierId = String(profile.supplierId || profile.workshopId || profile.id || '').trim();
+    if (!supplierId || supplierId === '00000000-0000-0000-0000-000000000000') return;
+
+    const activeTid = profile.tenantId || supplierId;
+    const alertedKey = `alshams_alerted_supplier_order_ids_${supplierId}`;
+    let cancelled = false;
+    const seenSupplierOrders = new Set<string>();
+    try {
+      const saved = JSON.parse(localStorage.getItem(alertedKey) || '[]');
+      if (Array.isArray(saved)) {
+        saved.forEach((id: any) => {
+          if (id) seenSupplierOrders.add(String(id));
+        });
+      }
+    } catch {}
+
+    const persistSeen = (id: string) => {
+      seenSupplierOrders.add(id);
+      try {
+        localStorage.setItem(alertedKey, JSON.stringify(Array.from(seenSupplierOrders).slice(-250)));
+      } catch {}
+    };
+
+    const triggerSupplierOrderAlert = (order: any) => {
+      const oid = String(order?.id || '').trim();
+      const rowSupplierId = String(order?.supplierId || order?.supplier_id || '').trim();
+      if (!oid || seenSupplierOrders.has(oid)) return;
+      if (rowSupplierId && rowSupplierId !== supplierId) return;
+      persistSeen(oid);
+
+      const orderCode = String(order.orderNumber || order.order_number || oid.slice(0, 8).toUpperCase());
+      const buyer = String(order.workshopName || order.workshop_name || order.customerName || 'ورشة');
+      const total = Number(order.totalAmount ?? order.total_amount ?? 0);
+
+      tenantStorage
+        .putNotification({
+          id: `supplier_order_notif_${oid}`,
+          tenantId: activeTid,
+          title: `📦 طلب توريد جديد #${orderCode}`,
+          message: `وصل طلب توريد من ${buyer} بقيمة ${Math.round(total).toLocaleString('ar-EG')} ج.م — افتح طلبات التوريد للمراجعة.`,
+          type: 'order',
+          isRead: false,
+          createdAt: order.createdAt ? new Date(order.createdAt).getTime() || Date.now() : Date.now(),
+        })
+        .then(() => {
+          loadSearchCacheAndNotifications();
+        })
+        .catch(() => {});
+
+      notifyNewOrder(orderCode, buyer, total).catch(() => {});
+    };
+
+    const pollSupplierOrders = async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        const orders = await fetchSupplierOrders();
+        const fourteenDaysAgo = Date.now() - 14 * 24 * 60 * 60 * 1000;
+        orders.forEach((o) => {
+          const oid = String(o?.id || '').trim();
+          if (!oid || seenSupplierOrders.has(oid)) return;
+          if (o.supplierId && o.supplierId !== supplierId) return;
+          const st = String(o.status || '').toLowerCase();
+          const createdTs = o.createdAt ? new Date(o.createdAt).getTime() : Date.now();
+          const isActiveNew =
+            st === 'pending' ||
+            st === 'new' ||
+            st === 'submitted' ||
+            createdTs >= Date.now() - 24 * 60 * 60 * 1000;
+          if (isActiveNew && createdTs >= fourteenDaysAgo) {
+            triggerSupplierOrderAlert(o);
+          } else {
+            persistSeen(oid);
+          }
+        });
+      } catch {}
+    };
+
+    let pollId: number | null = null;
+    let supplierRtChannel: ReturnType<typeof supabase.channel> | null = null;
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void pollSupplierOrders();
+      }
+    };
+
+    const initTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      void pollSupplierOrders();
+      pollId = window.setInterval(pollSupplierOrders, 45000);
+      document.addEventListener('visibilitychange', handleVisible);
+      try {
+        supplierRtChannel = supabase
+          .channel(`alshams-supplier-orders-${supplierId}-${Date.now()}`)
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'b2b_supply_orders',
+              filter: `supplier_id=eq.${supplierId}`,
+            },
+            (payload: any) => {
+              const row = payload?.new;
+              if (row?.id && (!row.supplier_id || String(row.supplier_id) === supplierId)) {
+                triggerSupplierOrderAlert(row);
+              }
+            }
+          )
+          .subscribe();
+      } catch {}
+    }, 1600);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initTimer);
+      if (pollId !== null) window.clearInterval(pollId);
+      document.removeEventListener('visibilitychange', handleVisible);
+      if (supplierRtChannel) {
+        supabase.removeChannel(supplierRtChannel).catch(() => {});
+      }
+    };
+  }, [profile?.accountRole, profile?.supplierId, profile?.workshopId, profile?.id, profile?.tenantId, loadSearchCacheAndNotifications]);
+
+  // Family community chat unread count tracker (feeds AlShamsJewel Web + Android floating badge)
+  useEffect(() => {
+    if (!profile?.id) {
+      setUnreadFamilyMessagesCount(0);
+      return;
+    }
+    const myWorkshopId = profile.workshopId || profile.id || '';
+    const myEmail = (profile.email || '').trim().toLowerCase();
+    const readKey = `alshams_family_chat_last_read_${(myWorkshopId || myEmail || 'member').toLowerCase()}`;
+    let cancelled = false;
+
+    const getLastRead = () => {
+      try {
+        const raw = localStorage.getItem(readKey);
+        const parsed = raw ? Number(raw) : 0;
+        return Number.isFinite(parsed) ? parsed : 0;
+      } catch {
+        return 0;
+      }
+    };
+
+    const syncFamilyUnread = async () => {
+      if (cancelled) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        const headers: Record<string, string> = {};
+        if (myEmail) headers['x-user-email'] = myEmail;
+        if (myWorkshopId) headers['x-workshop-id'] = myWorkshopId;
+        const { data: sessData } = await supabase.auth.getSession().catch(() => ({ data: null }));
+        if (sessData?.session?.access_token) {
+          headers['Authorization'] = `Bearer ${sessData.session.access_token}`;
+        }
+        const res = await fetchWithTimeout('/api/family/feed', { headers }, 8000);
+        if (!res.ok || cancelled) return;
+        const data = await res.json().catch(() => null);
+        const msgs: any[] = Array.isArray(data?.chatMessages) ? data.chatMessages : [];
+        const lastReadTs = getLastRead();
+        const unread = msgs.filter((m) => {
+          const ts = new Date(m.createdAt || m.created_at || 0).getTime();
+          const authorEmail = String(m.authorEmail || m.author_email || '').toLowerCase();
+          const msgWid = String(m.workshopId || m.workshop_id || '');
+          const isFromMe = (myEmail && authorEmail === myEmail) || (myWorkshopId && msgWid === myWorkshopId);
+          return !isFromMe && Number.isFinite(ts) && ts > lastReadTs;
+        }).length;
+        if (!cancelled) {
+          setUnreadFamilyMessagesCount(unread);
+        }
+      } catch {}
+    };
+
+    const onFamilyUnreadEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ count?: number }>).detail;
+      if (typeof detail?.count === 'number') {
+        setUnreadFamilyMessagesCount(Math.max(0, detail.count));
+      }
+    };
+
+    window.addEventListener('alshams_family_chat_unread_changed', onFamilyUnreadEvent);
+
+    let rtChannel: ReturnType<typeof supabase.channel> | null = null;
+    const initTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      void syncFamilyUnread();
+      try {
+        rtChannel = supabase
+          .channel(`alshams-family-unread-${myWorkshopId || 'member'}-${Date.now()}`)
+          .on(
+            'postgres_changes',
+            { event: 'INSERT', schema: 'public', table: 'family_chat_messages' },
+            (payload: any) => {
+              const row = payload?.new || {};
+              const authorEmail = String(row.author_email || '').toLowerCase();
+              const msgWid = String(row.workshop_id || '');
+              const isFromMe = (myEmail && authorEmail === myEmail) || (myWorkshopId && msgWid === myWorkshopId);
+              if (!isFromMe && !cancelled) {
+                setUnreadFamilyMessagesCount((prev) => prev + 1);
+                const senderName = String(row.author_name || 'عضو من عيلة الشمساوية');
+                const preview = String(row.body || row.message || 'رسالة جديدة في شات العيلة').slice(0, 90);
+                notifyNewMessage(senderName, preview).catch(() => {});
+              }
+            }
+          )
+          .subscribe();
+      } catch {}
+    }, 2200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initTimer);
+      window.removeEventListener('alshams_family_chat_unread_changed', onFamilyUnreadEvent);
+      if (rtChannel) {
+        supabase.removeChannel(rtChannel).catch(() => {});
+      }
+    };
+  }, [profile?.id, profile?.workshopId, profile?.email, fetchWithTimeout]);
 
   // Listen to open permissions modal event & auto-bind Web Push right after native install
   useEffect(() => {
@@ -5170,6 +5404,7 @@ export const App: React.FC = () => {
               notifications.filter((n) => !n.isRead).length + (isUserAdmin(profile) ? adminAlerts.length : 0)
             }
             unreadAdminMessagesCount={unreadMessagesCount}
+            unreadFamilyMessagesCount={unreadFamilyMessagesCount}
             isSupplier={profile.accountRole === 'supplier'}
             isSuperAdmin={isUserAdmin(profile)}
             onAction={(actionId) => {

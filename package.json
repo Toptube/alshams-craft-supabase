@@ -5,6 +5,9 @@
   "type": "module",
   "author": "AlShams Craft",
   "description": "منظومة الشمساوية — تطبيق سطح المكتب",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && node scripts/clean-cf-dist.mjs",

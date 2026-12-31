@@ -6,6 +6,7 @@ export interface NativePermissionsStatus {
   overlay: boolean;
   batteryOptimization: boolean;
   serviceRunning: boolean;
+  overlayEnabled?: boolean;
   androidSdk: number;
   manufacturer?: string;
   brand?: string;
@@ -20,6 +21,7 @@ interface ShamsNativePluginInterface {
   openAppSettings(): Promise<{ opened?: boolean }>;
   startUnifiedService(): Promise<{ started: boolean }>;
   setOverlayJewelVisible(options: { visible: boolean }): Promise<{ visible: boolean }>;
+  setJewelBadgeCount(options: { count: number }): Promise<{ count: number }>;
   consumePendingJewelOpen(): Promise<{ shouldOpenMenu: boolean }>;
   addListener(
     eventName: 'jewelOpenMenu',
@@ -109,6 +111,16 @@ export async function setNativeOverlayVisible(visible: boolean): Promise<void> {
     await ShamsNative.setOverlayJewelVisible({ visible });
   } catch {
     // ignore on unsupported devices
+  }
+}
+
+export async function setNativeJewelBadge(count: number): Promise<void> {
+  if (!isAndroidNativeApp()) return;
+  const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  try {
+    await ShamsNative.setJewelBadgeCount({ count: safeCount });
+  } catch {
+    // ignore on unsupported devices or older APK builds
   }
 }
 

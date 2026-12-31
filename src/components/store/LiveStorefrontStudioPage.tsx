@@ -32,6 +32,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { SavedProductRecord, UserProfile } from '../../types';
+import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   ArtisanStoreConfig,
   DEFAULT_STOREFRONT_SECTION_ORDER,
@@ -1455,19 +1456,19 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
                                         </div>
 
                                         <div className="flex items-center gap-1.5 shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => handleToggleSupplierItemActive(item)}
+                                          <div
                                             title={isActive ? 'ظاهر بالمتجر — اضغط للإخفاء مؤقتاً' : 'مخفي — اضغط للإظهار بالمتجر'}
-                                            className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 transition cursor-pointer shrink-0 ${
-                                              isActive
-                                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                                : 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200 hover:bg-emerald-600 hover:text-white'
-                                            }`}
+                                            className="inline-flex items-center shrink-0"
                                           >
-                                            {isActive ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                                            <span>{isActive ? 'ظاهر' : 'مخفي'}</span>
-                                          </button>
+                                            <ShamsSwitch
+                                              size="sm"
+                                              checked={isActive}
+                                              onChange={() => handleToggleSupplierItemActive(item)}
+                                              ariaLabel={isActive ? 'إخفاء الصنف من المتجر' : 'إظهار الصنف في المتجر'}
+                                              label={isActive ? 'ظاهر' : 'مخفي'}
+                                              labelClassName="text-[10px]"
+                                            />
+                                          </div>
                                           <button
                                             type="button"
                                             onClick={() => setDeleteTarget({ kind: 'supplier', item })}
@@ -1603,23 +1604,23 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
                                         </div>
 
                                         <div className="flex items-center gap-1.5 shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => handleToggleArtisanProductActive(product)}
+                                          <div
                                             title={
                                               isActive
                                                 ? 'ظاهر في المتجر — اضغط للإخفاء مؤقتاً (يبقى في الكتالوج)'
                                                 : 'مخفي من المتجر — اضغط للإظهار في المتجر'
                                             }
-                                            className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 transition cursor-pointer shrink-0 ${
-                                              isActive
-                                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                                : 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200 hover:bg-emerald-600 hover:text-white'
-                                            }`}
+                                            className="inline-flex items-center shrink-0"
                                           >
-                                            {isActive ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                                            <span>{isActive ? 'ظاهر' : 'مخفي'}</span>
-                                          </button>
+                                            <ShamsSwitch
+                                              size="sm"
+                                              checked={isActive}
+                                              onChange={() => handleToggleArtisanProductActive(product)}
+                                              ariaLabel={isActive ? 'إخفاء المنتج من المتجر' : 'إظهار المنتج في المتجر'}
+                                              label={isActive ? 'ظاهر' : 'مخفي'}
+                                              labelClassName="text-[10px]"
+                                            />
+                                          </div>
                                           <button
                                             type="button"
                                             onClick={() => setDeleteTarget({ kind: 'artisan', item: product })}

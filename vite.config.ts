@@ -247,10 +247,13 @@ export default defineConfig(({ command }) => {
     },
     server: {
       allowedHosts: true as const,
-      // HMR and Vite dev WebSocket are disabled in cloud preview to prevent WebSocket closed errors
-      hmr: false as const,
-      ws: false as const,
-      watch: null,
+      ...(process.env.VITE_CLOUD_PREVIEW === '1'
+        ? {
+            // HMR and Vite dev WebSocket are disabled only in cloud preview to prevent WebSocket closed errors
+            hmr: false as const,
+            ws: false as const,
+          }
+        : {}),
     },
   };
 });

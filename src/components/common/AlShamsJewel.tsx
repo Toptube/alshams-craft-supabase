@@ -25,6 +25,7 @@ import {
   requestNativeBatteryExemption,
   requestNativeNotifications,
   requestNativeOverlay,
+  setNativeJewelBadge,
   subscribeToNativeJewelEvents,
 } from '../../lib/shamsNativeBridge';
 import { KeepAliveGuideModal } from './KeepAliveGuideModal';
@@ -46,6 +47,7 @@ export interface AlShamsJewelProps {
   onAction: (action: ShamsJewelActionId) => void;
   unreadNotificationsCount?: number;
   unreadAdminMessagesCount?: number;
+  unreadFamilyMessagesCount?: number;
   isSupplier?: boolean;
   isSuperAdmin?: boolean;
 }
@@ -110,6 +112,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   onAction,
   unreadNotificationsCount = 0,
   unreadAdminMessagesCount = 0,
+  unreadFamilyMessagesCount = 0,
   isSupplier = false,
   isSuperAdmin = false,
 }) => {
@@ -125,6 +128,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
 
   const isNative = useMemo(() => isAndroidNativeApp(), []);
   const hadMissingPermsRef = useRef(false);
+  const lastSentNativeBadgeRef = useRef<number | null>(null);
   const idleTimerRef = useRef<number | null>(null);
   const dragStateRef = useRef<{
     active: boolean;
@@ -296,6 +300,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         shortLabel: 'العيلة',
         icon: <Users className="w-4 h-4" />,
         accentClass: 'bg-teal-700 text-white border-teal-300/70',
+        badgeCount: unreadFamilyMessagesCount,
       },
       {
         id: 'customers',
@@ -333,7 +338,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         accentClass: 'bg-[#0B2C2D] text-[#FBBF24] border-[#FBBF24]/70',
       },
     ],
-    [isSupplier, isSuperAdmin, unreadNotificationsCount, unreadAdminMessagesCount]
+    [isSupplier, isSuperAdmin, unreadNotificationsCount, unreadAdminMessagesCount, unreadFamilyMessagesCount]
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -475,7 +480,23 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     Math.max(safeMargin + 20, vpH - safeMargin - (nextStagedPermission ? 86 : 16))
   );
 
-  const totalBadge = unreadNotificationsCount + unreadAdminMessagesCount;
+  const totalBadge =
+    unreadNotificationsCount + unreadAdminMessagesCount + unreadFamilyMessagesCount;
+
+  // Sync unread badge count to the Android system-wide floating overlay Jewel (strictly when overlay is enabled)
+  const isNativeOverlayVisible = Boolean(
+    isNative && nativePerms?.overlay && nativePerms?.overlayEnabled !== false
+  );
+
+  useEffect(() => {
+    if (!isNativeOverlayVisible) {
+      lastSentNativeBadgeRef.current = null;
+      return;
+    }
+    if (lastSentNativeBadgeRef.current === totalBadge) return;
+    lastSentNativeBadgeRef.current = totalBadge;
+    void setNativeJewelBadge(totalBadge);
+  }, [isNativeOverlayVisible, totalBadge]);
 
   return (
     <>
@@ -686,47 +707,58 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
             height: `${JEWEL_SIZE}px`,
             touchAction: 'none',
           }}
-          className={`fixed z-[125] rounded-full flex items-center justify-center select-none transition-opacity duration-500 focus:outline-none ${
-            isDragging ? 'cursor-grabbing scale-105 opacity-100' : 'cursor-grab'
-          } ${isIdle && !isDragging ? 'opacity-[0.28]' : 'opacity-100'}`}
+          className={`fixed z-[125] rounded-full flex items-center justify-center select-none focus:outline-none ${
+            isDragging ? 'cursor-grabbing scale-105' : 'cursor-grab'
+          }`}
         >
-          {/* Slowly Rotating Precision Gear Ring */}
-          <svg
-            viewBox="0 0 64 64"
-            className="absolute inset-0 w-full h-full animate-[spin_18s_linear_infinite] drop-shadow-[0_2px_6px_rgba(251,191,36,0.45)] pointer-events-none"
-            aria-hidden="true"
+          {/* Icon + Gear Ring dim in idle mode while notification badge remains legible */}
+          <span
+            className={`relative w-full h-full flex items-center justify-center transition-opacity duration-500 ${
+              isIdle && !isDragging ? 'opacity-[0.28]' : 'opacity-100'
+            }`}
           >
-            <circle cx="32" cy="32" r="24" fill="none" stroke="#FBBF24" strokeWidth="2.2" />
-            <g fill="#FBBF24">
-              {Array.from({ length: 12 }).map((_, i) => (
-                <rect
-                  key={i}
-                  x="29.8"
-                  y="1.5"
-                  width="4.4"
-                  height="6"
-                  rx="1.2"
-                  transform={`rotate(${i * 30} 32 32)`}
-                />
-              ))}
-            </g>
-          </svg>
+            {/* Slowly Rotating Precision Gear Ring */}
+            <svg
+              viewBox="0 0 64 64"
+              className="absolute inset-0 w-full h-full animate-[spin_18s_linear_infinite] drop-shadow-[0_2px_6px_rgba(251,191,36,0.45)] pointer-events-none"
+              aria-hidden="true"
+            >
+              <circle cx="32" cy="32" r="24" fill="none" stroke="#FBBF24" strokeWidth="2.2" />
+              <g fill="#FBBF24">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <rect
+                    key={i}
+                    x="29.8"
+                    y="1.5"
+                    width="4.4"
+                    height="6"
+                    rx="1.2"
+                    transform={`rotate(${i * 30} 32 32)`}
+                  />
+                ))}
+              </g>
+            </svg>
 
-          {/* Transparent Falcon Mascot Center */}
-          <span className="relative w-[44px] h-[44px] rounded-full bg-[#0B2C2D]/75 backdrop-blur-sm border border-[#FBBF24]/50 shadow-lg flex items-center justify-center overflow-hidden">
-            <img
-              src={iconSrc}
-              onError={() => setIconSrc('/alshams_falcon_emblem.png')}
-              alt="صقر الشمساوية"
-              draggable={false}
-              className="w-9 h-9 object-contain pointer-events-none select-none"
-            />
+            {/* Transparent Falcon Mascot Center */}
+            <span className="relative w-[44px] h-[44px] rounded-full bg-[#0B2C2D]/75 backdrop-blur-sm border border-[#FBBF24]/50 shadow-lg flex items-center justify-center overflow-hidden">
+              <img
+                src={iconSrc}
+                onError={() => setIconSrc('/alshams_falcon_emblem.png')}
+                alt="صقر الشمساوية"
+                draggable={false}
+                className="w-9 h-9 object-contain pointer-events-none select-none"
+              />
+            </span>
           </span>
 
-          {/* Unread counter dot */}
+          {/* Unread counter badge (stays legible even during idle mode) */}
           {totalBadge > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center border border-white shadow pointer-events-none">
-              {totalBadge > 99 ? '99+' : totalBadge}
+            <span
+              className={`absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center border border-white shadow pointer-events-none transition-opacity duration-500 ${
+                isIdle && !isDragging ? 'opacity-90' : 'opacity-100'
+              }`}
+            >
+              {totalBadge > 99 ? '٩٩+' : totalBadge}
             </span>
           )}
         </button>
