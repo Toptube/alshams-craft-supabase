@@ -8,11 +8,15 @@
     "email": "Toptube@users.noreply.github.com"
   },
   "homepage": "https://alshamsawya.egcraft.workers.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Toptube/alshams-craft-supabase.git"
+  },
   "description": "منظومة الشمساوية — تطبيق سطح المكتب",
   "scripts": {
     "desktop:run": "electron .",
-    "desktop:dist:win": "electron-builder --win nsis --x64",
-    "desktop:dist:linux": "electron-builder --linux AppImage deb --x64"
+    "desktop:dist:win": "electron-builder --win nsis --x64 --publish never",
+    "desktop:dist:linux": "electron-builder --linux AppImage deb --x64 --publish never"
   },
   "devDependencies": {
     "electron": "^33.0.0",
