@@ -3,13 +3,19 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
+  "author": "AlShams Craft",
+  "description": "منظومة الشمساوية — تطبيق سطح المكتب",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && node scripts/clean-cf-dist.mjs",
     "start": "tsx server.ts",
     "lint": "tsc --noEmit",
     "android:sync": "node scripts/android-sync.mjs",
-    "android:prepare": "npm run build && node scripts/android-sync.mjs"
+    "android:prepare": "npm run build && node scripts/android-sync.mjs",
+    "desktop:run": "electron .",
+    "desktop:dist:win": "electron-builder --win nsis --x64",
+    "desktop:dist:linux": "electron-builder --linux AppImage deb --x64"
   },
   "dependencies": {
     "@capacitor/android": "8",
@@ -57,8 +63,49 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0",
     "esbuild": "^0.28.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
+  },
+  "build": {
+    "appId": "com.alshams.craft.desktop",
+    "productName": "AlShamsawiya",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "alshamsawya-setup.exe",
+      "shortcutName": "الشمساوية"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "build/icon.png",
+      "artifactName": "alshamsawya.${ext}"
+    }
   }
 }

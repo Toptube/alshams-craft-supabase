@@ -15,6 +15,10 @@ import {
 
 const ANDROID_APK_URL =
   'https://github.com/Toptube/alshams-craft-supabase/releases/download/android-latest/alshamsawya-latest.apk';
+const WINDOWS_EXE_URL =
+  'https://github.com/Toptube/alshams-craft-supabase/releases/download/desktop-latest/alshamsawya-setup.exe';
+const LINUX_APPIMAGE_URL =
+  'https://github.com/Toptube/alshams-craft-supabase/releases/download/desktop-latest/alshamsawya.AppImage';
 
 function isRunningInstalledOrNative(): boolean {
   try {
@@ -24,6 +28,9 @@ function isRunningInstalledOrNative(): boolean {
   }
   if (typeof window === 'undefined') return false;
   try {
+    if ((window as any)?.alshamsDesktop?.isDesktop === true) {
+      return true;
+    }
     if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
       return true;
     }
@@ -231,55 +238,55 @@ export const AppDownloadMenuButton: React.FC<AppDownloadMenuButtonProps> = ({
             )}
           </div>
 
-          {/* 3. Linux (Disabled - Coming Soon) */}
-          <button
-            type="button"
-            disabled
+          {/* 3. Linux (AppImage) */}
+          <a
+            href={LINUX_APPIMAGE_URL}
+            download="alshamsawya.AppImage"
+            rel="noopener noreferrer"
+            onClick={() => setIsOpen(false)}
             role="menuitem"
-            className="w-full px-2.5 py-2 rounded-xl bg-[#EFE8DA]/45 dark:bg-[#132040]/45 border border-[#D4CCBC]/60 dark:border-[#22355E]/60 flex items-center justify-between gap-2.5 opacity-60 cursor-not-allowed text-right"
+            className="w-full px-2.5 py-2.5 rounded-xl bg-stone-500/10 hover:bg-stone-500/20 dark:bg-stone-500/15 dark:hover:bg-stone-500/25 border border-stone-500/30 dark:border-stone-400/30 flex items-center justify-between gap-2.5 transition group text-right"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-stone-500 text-white flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-stone-600 dark:bg-stone-500 text-white flex items-center justify-center shrink-0">
                 <Terminal className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] block">
                   لينكس
                 </span>
-                <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] block">
-                  قريبًا
+                <span className="text-[10px] text-[#475569] dark:text-[#CBD5E1] block">
+                  AppImage — يعمل على أي توزيعة
                 </span>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded-md bg-stone-300/70 dark:bg-slate-700 text-[#475569] dark:text-[#CBD5E1] text-[10px] font-bold shrink-0">
-              قريبًا
-            </span>
-          </button>
+            <ExternalLink className="w-3.5 h-3.5 text-stone-600 dark:text-stone-300 shrink-0" />
+          </a>
 
-          {/* 4. Windows (EXE) (Disabled - Coming Soon) */}
-          <button
-            type="button"
-            disabled
+          {/* 4. Windows (EXE) */}
+          <a
+            href={WINDOWS_EXE_URL}
+            download="alshamsawya-setup.exe"
+            rel="noopener noreferrer"
+            onClick={() => setIsOpen(false)}
             role="menuitem"
-            className="w-full px-2.5 py-2 rounded-xl bg-[#EFE8DA]/45 dark:bg-[#132040]/45 border border-[#D4CCBC]/60 dark:border-[#22355E]/60 flex items-center justify-between gap-2.5 opacity-60 cursor-not-allowed text-right"
+            className="w-full px-2.5 py-2.5 rounded-xl bg-sky-600/10 hover:bg-sky-600/20 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-600/30 dark:border-sky-400/30 flex items-center justify-between gap-2.5 transition group text-right"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-sky-700/70 text-white flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-sky-700 text-white flex items-center justify-center shrink-0">
                 <Monitor className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] block">
                   ويندوز (EXE)
                 </span>
-                <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] block">
-                  قريبًا
+                <span className="text-[10px] text-[#475569] dark:text-[#CBD5E1] block">
+                  مثبّت Windows 10/11
                 </span>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded-md bg-stone-300/70 dark:bg-slate-700 text-[#475569] dark:text-[#CBD5E1] text-[10px] font-bold shrink-0">
-              قريبًا
-            </span>
-          </button>
+            <ExternalLink className="w-3.5 h-3.5 text-sky-700 dark:text-sky-300 shrink-0" />
+          </a>
         </div>
       )}
     </div>
