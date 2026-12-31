@@ -145,9 +145,9 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
         }}
         className="sticky top-0 z-40 w-full max-w-full overflow-x-clip border-b backdrop-blur-md bg-opacity-95"
       >
-        <div className="w-full max-w-7xl mx-auto px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-4 min-w-0">
+        <div className="w-full max-w-7xl mx-auto px-1.5 min-[375px]:px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1 min-[375px]:gap-1.5 sm:gap-4 min-w-0">
           {/* Zone 1 (Start): 3-Line Side Menu + Fluid Always-Visible Brand Mark */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial">
+          <div className="flex items-center gap-1 min-[375px]:gap-1.5 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial">
             <button
               type="button"
               onClick={handleOpenDrawer}
@@ -158,9 +158,9 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                 borderColor: theme.borderColor,
                 color: theme.inkColor,
               }}
-              className={`w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
+              className={`w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
             >
-              <Menu className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+              <Menu className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4 sm:w-[18px] sm:h-[18px]" />
             </button>
 
             <LandingBrandMark
@@ -261,29 +261,31 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
           </nav>
 
           {/* Zone 3 (End): Compact Icon Controls — Start Free + Audio + Download + Language + Theme */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-0.5 min-[375px]:gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenRegister}
               aria-label={isEn ? 'Start Free — Create Account' : 'ابدأ مجاناً — افتح حسابك'}
               title={isEn ? 'Start Free' : 'ابدأ مجاناً'}
               style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
-              className={`w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} inline-flex items-center justify-center shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs active:scale-95`}
+              className={`w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} inline-flex items-center justify-center shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs active:scale-95`}
             >
-              <UserPlus className="w-4 h-4" />
+              <UserPlus className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
             </button>
 
             {!isPreview && (
-              <AlShamsAudioPlayer
-                ref={externalAudioRef}
-                variant="header_icon"
-                buttonRadiusClass={theme.buttonRadius}
-                buttonStyle={{
-                  backgroundColor: theme.softSurfaceBg,
-                  borderColor: theme.borderColor,
-                  color: theme.inkColor,
-                }}
-              />
+              <div className="hidden min-[375px]:inline-flex shrink-0">
+                <AlShamsAudioPlayer
+                  ref={externalAudioRef}
+                  variant="header_icon"
+                  buttonRadiusClass={theme.buttonRadius}
+                  buttonStyle={{
+                    backgroundColor: theme.softSurfaceBg,
+                    borderColor: theme.borderColor,
+                    color: theme.inkColor,
+                  }}
+                />
+              </div>
             )}
 
             <AppDownloadMenuButton
@@ -293,7 +295,7 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                 color: theme.inkColor,
               }}
               buttonRadiusClass={theme.buttonRadius}
-              sizeClass="w-8 h-8 sm:w-9 sm:h-9"
+              sizeClass="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9"
             />
 
             <button
@@ -306,7 +308,7 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                 borderColor: theme.borderColor,
                 color: theme.inkColor,
               }}
-              className={`inline-flex items-center justify-center min-w-8 h-8 sm:min-w-9 sm:h-9 px-1.5 sm:px-2.5 ${theme.buttonRadius} border text-[11px] sm:text-xs font-black shrink-0 hover:opacity-85 transition cursor-pointer`}
+              className={`inline-flex items-center justify-center min-w-7 h-7 px-1 text-[10px] min-[375px]:min-w-8 min-[375px]:h-8 min-[375px]:px-1.5 min-[375px]:text-[11px] sm:min-w-9 sm:h-9 sm:px-2.5 sm:text-xs ${theme.buttonRadius} border font-black shrink-0 hover:opacity-85 transition cursor-pointer`}
             >
               {isEn ? 'عربي' : 'EN'}
             </button>
@@ -338,9 +340,13 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                   borderColor: theme.borderColor,
                   color: theme.inkColor,
                 }}
-                className={`flex w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
+                className={`flex w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
               >
-                {theme.isDarkTheme ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                {theme.isDarkTheme ? (
+                  <Sun className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
+                )}
               </button>
             )}
 

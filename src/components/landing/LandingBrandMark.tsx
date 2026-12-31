@@ -66,13 +66,13 @@ export const LandingBrandMark: React.FC<LandingBrandMarkProps> = ({
       type="button"
       onClick={handleClick}
       aria-label={isEn ? 'Al-Shamsawiya — Back to top' : 'الشمساوية — العودة لأعلى الصفحة'}
-      className="group flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 focus-visible:outline-none cursor-pointer text-start select-none"
+      className="group flex items-center gap-1 min-[375px]:gap-1.5 sm:gap-2 min-w-0 shrink-0 focus-visible:outline-none cursor-pointer text-start select-none"
     >
       <span className="inline-flex items-center justify-center shrink-0">
         <AlShamsBrandIcon
           size="sm"
           isDark={theme.isDarkTheme}
-          className="w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 shrink-0"
+          className="w-6 h-6 min-[375px]:w-7 min-[375px]:h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 shrink-0"
         />
       </span>
 
@@ -86,7 +86,7 @@ export const LandingBrandMark: React.FC<LandingBrandMarkProps> = ({
                 ? 'clamp(0.7rem, 3.1vw, 1.25rem)'
                 : 'clamp(0.74rem, 3.6vw, 1.38rem)',
             }}
-            className={`alshams-brand-hover-target alshams-word-shine inline-block whitespace-nowrap leading-none font-black tracking-tight transition-transform duration-300 ease-out group-hover:scale-[1.02] ${
+            className={`alshams-brand-hover-target alshams-word-shine inline-block whitespace-nowrap leading-none font-black tracking-tight max-[374px]:!text-[11px] transition-transform duration-300 ease-out group-hover:scale-[1.02] ${
               isFlashing ? 'alshams-brand-click-flash' : ''
             }`}
           >

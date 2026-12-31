@@ -627,7 +627,7 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
             <div className="w-12 h-14 sm:w-14 sm:h-16 relative transition-transform group-hover:scale-110">
               <ShamousaMascotFull height="100%" />
             </div>
-            <span className="-mt-1.5 px-2.5 py-0.5 rounded-full text-[9px] font-black tracking-wide bg-[#0B1739]/90 text-amber-300 border border-amber-400/40 shadow-md backdrop-blur-sm whitespace-nowrap">
+            <span className="-mt-1 px-3 py-1 rounded-full text-[11px] leading-none font-black tracking-wide bg-[#0B1739]/90 text-amber-300 border border-amber-400/40 shadow-md backdrop-blur-sm whitespace-nowrap">
               شموسة
             </span>
           </div>

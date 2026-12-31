@@ -1687,11 +1687,33 @@ async function handleNativeEdgeApi(
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 24), 1), 60);
     const res = await supabaseRestFetch(
       env,
-      `marketplace_products?select=id,product_name,craft_name,category,retail_price,store_price,image_url,brand_name,store_slug,currency_symbol&is_active=eq.true&order=created_at.desc&limit=${limit}`,
+      `public_marketplace_products?select=id,product_name,craft_name,category,retail_price,store_price,image_url,brand_name,artist_name,store_slug&order=created_at.desc&limit=${limit}`,
       { method: 'GET' }
     );
-    const products = res && res.ok ? await res.json().catch(() => []) : [];
-    return jsonResponse({ ok: true, products: Array.isArray(products) ? products : [] });
+    if (!res || !res.ok) {
+      const errBody = res ? await res.text().catch(() => '') : 'no_response';
+      console.error('[api/public/marketplace] Supabase query failed:', {
+        status: res?.status ?? 0,
+        body: errBody,
+      });
+      return jsonResponse(
+        { ok: false, error: 'تعذر تحميل منتجات السوق حالياً', products: [] },
+        res && res.status >= 400 ? res.status : 502
+      );
+    }
+    const rawProducts = await res.json().catch((err) => {
+      console.error('[api/public/marketplace] Failed to parse Supabase JSON:', err);
+      return null;
+    });
+    if (!Array.isArray(rawProducts)) {
+      console.error('[api/public/marketplace] Unexpected non-array payload from Supabase:', rawProducts);
+      return jsonResponse({ ok: false, error: 'استجابة غير متوقعة من قاعدة البيانات', products: [] }, 502);
+    }
+    const products = rawProducts.map((p: any) => ({
+      ...p,
+      currency_symbol: p?.currency_symbol || 'ج.م',
+    }));
+    return jsonResponse({ ok: true, products });
   }
 
   if (path === '/api/public/suppliers' && method === 'GET') {

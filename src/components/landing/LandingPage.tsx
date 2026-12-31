@@ -12,6 +12,11 @@ import {
   normalizeLandingMediaUrl,
 } from '../../types/landingCms';
 import { syncPlatformSettingsFromCloud } from '../../services/marketplaceCartService';
+import {
+  MarketplaceBuilderConfig,
+  getStoredMarketBuilderConfig,
+  saveStoredMarketBuilderConfig,
+} from '../../types/marketplaceBuilder';
 import { useFeatureFlags } from '../../types/featureFlags';
 import { supabase } from '../../lib/supabase';
 import { AlShamsWelcomeGate } from './AlShamsWelcomeGate';
@@ -157,6 +162,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     'ai_assistants',
   ]);
   const [liveCms, setLiveCms] = useState<LandingCmsConfig>(() => getStoredLandingCmsConfig());
+  const [marketBuilderConfig, setMarketBuilderConfig] = useState<MarketplaceBuilderConfig>(() =>
+    getStoredMarketBuilderConfig()
+  );
   const flags = useFeatureFlags();
 
   const cms = previewCmsOverride || liveCms;
@@ -217,15 +225,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const subscriptionPackages = useSubscriptionPackagesConfig();
 
   useEffect(() => {
+    const onMarketBuilderUpdated = (e: any) => {
+      if (e?.detail) {
+        setMarketBuilderConfig(e.detail);
+      } else {
+        setMarketBuilderConfig(getStoredMarketBuilderConfig());
+      }
+    };
+    window.addEventListener('alshams_market_builder_updated', onMarketBuilderUpdated);
+    return () => {
+      window.removeEventListener('alshams_market_builder_updated', onMarketBuilderUpdated);
+    };
+  }, []);
+
+  useEffect(() => {
     if (previewCmsOverride) return;
     let active = true;
     const onCmsUpdated = () => setLiveCms(getStoredLandingCmsConfig());
     window.addEventListener('alshams_landing_cms_updated', onCmsUpdated);
 
-    // Always pull the latest cloud landing CMS + active theme on mount (never rely solely on stale localStorage)
+    // Always pull the latest cloud landing CMS + active theme + marketBuilder config on mount
     syncPlatformSettingsFromCloud()
       .then(() => {
-        if (active) setLiveCms(getStoredLandingCmsConfig());
+        if (!active) return;
+        setLiveCms(getStoredLandingCmsConfig());
+        setMarketBuilderConfig(getStoredMarketBuilderConfig());
       })
       .catch(() => {});
 
@@ -237,6 +261,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         if (cloudCms && typeof cloudCms === 'object') {
           saveStoredLandingCmsConfig(cloudCms);
           setLiveCms(getStoredLandingCmsConfig());
+        }
+        const cloudMarketBuilder = json?.settings?.marketBuilder || json?.marketBuilder;
+        if (cloudMarketBuilder && typeof cloudMarketBuilder === 'object') {
+          saveStoredMarketBuilderConfig(cloudMarketBuilder);
+          setMarketBuilderConfig(getStoredMarketBuilderConfig());
         }
       })
       .catch(() => {});
@@ -267,15 +296,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           ? supRes.items
           : [];
 
-        // Direct Supabase fallback if API proxy is unavailable
+        // Direct Supabase fallback if API proxy is unavailable (reads from public_marketplace_products view)
         if (prods.length === 0) {
-          const { data: sbProds } = await supabase
-            .from('marketplace_products')
-            .select('id, product_name, craft_name, category, retail_price, store_price, image_url, brand_name, store_slug')
-            .eq('is_active', true)
+          const { data: sbProds, error: sbProdsError } = await supabase
+            .from('public_marketplace_products')
+            .select('id, product_name, craft_name, category, retail_price, store_price, image_url, brand_name, artist_name, store_slug')
             .order('created_at', { ascending: false })
             .limit(6);
-          if (Array.isArray(sbProds) && sbProds.length > 0) {
+          if (sbProdsError) {
+            console.error('[LandingPage] public_marketplace_products query failed:', sbProdsError);
+          } else if (Array.isArray(sbProds) && sbProds.length > 0) {
             prods = sbProds;
           }
         }
@@ -511,9 +541,9 @@ ${
         }}
         className="sticky top-0 z-40 w-full max-w-full overflow-x-clip border-b backdrop-blur-md bg-opacity-95"
       >
-        <div className="w-full max-w-7xl mx-auto px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-4 min-w-0">
+        <div className="w-full max-w-7xl mx-auto px-1.5 min-[375px]:px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1 min-[375px]:gap-1.5 sm:gap-4 min-w-0">
           {/* Zone 1 (Start): 3-Line Side Menu + Fluid Always-Visible Brand Mark */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial">
+          <div className="flex items-center gap-1 min-[375px]:gap-1.5 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial">
             <button
               type="button"
               onClick={handleOpenSystemsDrawer}
@@ -524,9 +554,9 @@ ${
                 borderColor: theme.borderColor,
                 color: theme.inkColor,
               }}
-              className={`w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
+              className={`w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
             >
-              <Menu className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+              <Menu className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4 sm:w-[18px] sm:h-[18px]" />
             </button>
 
             <LandingBrandMark theme={theme} isEn={isEn} showSubtitle={false} />
@@ -577,29 +607,31 @@ ${
           </nav>
 
           {/* Zone 3 (End): Compact Icon Controls — Start Free + Audio + Download + Language + Theme */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-0.5 min-[375px]:gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenRegister}
               aria-label={isEn ? 'Start Free — Create Account' : 'ابدأ مجاناً — افتح حسابك'}
               title={isEn ? 'Start Free' : 'ابدأ مجاناً'}
               style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
-              className={`w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} inline-flex items-center justify-center shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs active:scale-95`}
+              className={`w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} inline-flex items-center justify-center shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs active:scale-95`}
             >
-              <UserPlus className="w-4 h-4" />
+              <UserPlus className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
             </button>
 
             {!isPreview && (
-              <AlShamsAudioPlayer
-                ref={audioPlayerRef}
-                variant="header_icon"
-                buttonRadiusClass={theme.buttonRadius}
-                buttonStyle={{
-                  backgroundColor: theme.softSurfaceBg,
-                  borderColor: theme.borderColor,
-                  color: theme.inkColor,
-                }}
-              />
+              <div className="hidden min-[375px]:inline-flex shrink-0">
+                <AlShamsAudioPlayer
+                  ref={audioPlayerRef}
+                  variant="header_icon"
+                  buttonRadiusClass={theme.buttonRadius}
+                  buttonStyle={{
+                    backgroundColor: theme.softSurfaceBg,
+                    borderColor: theme.borderColor,
+                    color: theme.inkColor,
+                  }}
+                />
+              </div>
             )}
 
             <AppDownloadMenuButton
@@ -609,7 +641,7 @@ ${
                 color: theme.inkColor,
               }}
               buttonRadiusClass={theme.buttonRadius}
-              sizeClass="w-8 h-8 sm:w-9 sm:h-9"
+              sizeClass="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9"
             />
 
             <button
@@ -622,7 +654,7 @@ ${
                 borderColor: theme.borderColor,
                 color: theme.inkColor,
               }}
-              className={`inline-flex items-center justify-center min-w-8 h-8 sm:min-w-9 sm:h-9 px-1.5 sm:px-2.5 ${theme.buttonRadius} border text-[11px] sm:text-xs font-black shrink-0 hover:opacity-85 transition cursor-pointer`}
+              className={`inline-flex items-center justify-center min-w-7 h-7 px-1 text-[10px] min-[375px]:min-w-8 min-[375px]:h-8 min-[375px]:px-1.5 min-[375px]:text-[11px] sm:min-w-9 sm:h-9 sm:px-2.5 sm:text-xs ${theme.buttonRadius} border font-black shrink-0 hover:opacity-85 transition cursor-pointer`}
             >
               {isEn ? 'عربي' : 'EN'}
             </button>
@@ -654,9 +686,13 @@ ${
                   borderColor: theme.borderColor,
                   color: theme.inkColor,
                 }}
-                className={`flex w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
+                className={`flex w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
               >
-                {theme.isDarkTheme ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                {theme.isDarkTheme ? (
+                  <Sun className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
+                )}
               </button>
             )}
           </div>
@@ -1430,12 +1466,14 @@ ${
                       />
                     </div>
                     <div className="p-3.5 space-y-1">
-                      <p className="text-[11px] truncate" style={{ color: theme.mutedColor }}>
-                        {p.brand_name}{' '}
-                        {p.craft_name
-                          ? `· ${isEn ? localizeCraftTerm(p.craft_name, 'en') : p.craft_name}`
-                          : ''}
-                      </p>
+                      {marketBuilderConfig.showWorkshopOnCards && (
+                        <p className="text-[11px] truncate" style={{ color: theme.mutedColor }}>
+                          {p.brand_name}{' '}
+                          {p.craft_name
+                            ? `· ${isEn ? localizeCraftTerm(p.craft_name, 'en') : p.craft_name}`
+                            : ''}
+                        </p>
+                      )}
                       <h3 className="text-xs sm:text-sm font-black line-clamp-1">{p.product_name}</h3>
                       <p className="text-xs sm:text-sm font-mono font-black tabular-nums" style={{ color: theme.accentText }}>
                         {Number(p.store_price || p.retail_price || 0).toLocaleString(isEn ? 'en-US' : 'ar-EG')}{' '}

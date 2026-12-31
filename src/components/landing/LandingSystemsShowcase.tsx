@@ -1035,7 +1035,7 @@ export const LandingSystemsExplorerSection: React.FC<LandingSystemsExplorerProps
                     borderColor: isSelected ? theme.accentBg : theme.borderColor,
                     color: theme.inkColor,
                   }}
-                  className={`w-full ${isEn ? 'text-left' : 'text-right'} p-3.5 ${theme.cardRadius} border flex items-start gap-3 transition-all cursor-pointer ${
+                  className={`w-full min-h-[5.5rem] ${isEn ? 'text-left' : 'text-right'} p-3.5 ${theme.cardRadius} border flex items-start gap-3 transition-all cursor-pointer ${
                     isSelected ? theme.cardShadow : 'hover:opacity-95'
                   }`}
                 >
@@ -1048,17 +1048,17 @@ export const LandingSystemsExplorerSection: React.FC<LandingSystemsExplorerProps
                   >
                     <Icon className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs sm:text-sm font-black truncate">{mod.title}</span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-black line-clamp-2 leading-snug">{mod.title}</span>
                       <span
-                        className="text-[10px] font-mono font-bold shrink-0"
+                        className="text-[10px] font-mono font-bold shrink-0 pt-0.5"
                         style={{ color: isSelected ? theme.accentText : theme.mutedColor }}
                       >
                         {mod.code}
                       </span>
                     </div>
-                    <p className="text-[11px] line-clamp-1" style={{ color: theme.mutedColor }}>
+                    <p className="text-[11px] line-clamp-2 leading-snug" style={{ color: theme.mutedColor }}>
                       {mod.shortDesc}
                     </p>
                   </div>
