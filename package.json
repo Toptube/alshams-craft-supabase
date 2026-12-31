@@ -74,7 +74,7 @@
     "productName": "AlShamsawiya",
     "directories": {
       "output": "release",
-      "buildResources": "build"
+      "buildResources": "electron/assets"
     },
     "files": [
       "electron/**/*",
@@ -89,7 +89,7 @@
           ]
         }
       ],
-      "icon": "build/icon.png"
+      "icon": "electron/assets/icon.png"
     },
     "nsis": {
       "oneClick": false,
@@ -104,7 +104,7 @@
         "deb"
       ],
       "category": "Office",
-      "icon": "build/icon.png",
+      "icon": "electron/assets/icon.png",
       "artifactName": "alshamsawya.${ext}"
     }
   }

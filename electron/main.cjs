@@ -29,7 +29,7 @@ function isExternalNavigation(rawUrl) {
 }
 
 function createMainWindow() {
-  const iconPath = path.join(__dirname, '..', 'build', 'icon.png');
+  const iconPath = path.join(__dirname, 'assets', 'icon.png');
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
