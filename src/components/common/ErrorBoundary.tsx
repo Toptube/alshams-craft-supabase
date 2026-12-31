@@ -2,6 +2,7 @@ import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { RotateCcw, Home, Sparkles, AlertTriangle, ShieldCheck, ChevronDown, ChevronUp } from 'lucide-react';
 import { AlShamsBrandIcon } from '../brand/BrandAssets';
 import { isChunkLoadFailure, triggerSingleChunkReload } from '../../lib/lazyWithRetry';
+import { reportError } from '../../services/telemetry';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -36,6 +37,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return;
     }
     console.error('[Al-Shams ErrorBoundary Caught Fatal Component Crash]:', error, errorInfo);
+    reportError(error, { source: 'error_boundary' });
     this.setState({ errorInfo });
   }
 

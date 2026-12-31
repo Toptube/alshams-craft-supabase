@@ -6,6 +6,7 @@ import { ErrorBoundary } from './components/common/ErrorBoundary.tsx';
 import { initGlobalButtonFeedback } from './lib/sounds';
 import { capturePendingReferralCodeFromUrl } from './services/referralSystemService';
 import { installRuntimeApiInterceptor } from './lib/runtimeConfig';
+import { installGlobalErrorHandlers } from './services/telemetry';
 import './index.css';
 
 const SuperAdminUiCustomizer = lazy(() =>
@@ -15,6 +16,7 @@ const SuperAdminUiCustomizer = lazy(() =>
 );
 
 installRuntimeApiInterceptor();
+installGlobalErrorHandlers();
 initGlobalButtonFeedback();
 capturePendingReferralCodeFromUrl();
 

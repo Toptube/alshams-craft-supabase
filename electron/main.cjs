@@ -302,6 +302,36 @@ if (!gotSingleInstanceLock) {
 } else {
   let mainWindow = null;
 
+  function forwardMainProcessError(err, source) {
+    try {
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) {
+        return;
+      }
+      const payload = {
+        name: (err && typeof err.name === 'string' && err.name) || 'MainProcessError',
+        message:
+          err instanceof Error
+            ? err.message
+            : typeof err === 'string'
+            ? err
+            : (err && typeof err.message === 'string' && err.message) || String(err || 'Unknown main process error'),
+        stack: err && typeof err.stack === 'string' ? err.stack : '',
+        source: `electron.${source}`,
+      };
+      mainWindow.webContents.send('main-process-error', payload);
+    } catch {
+      // never throw from error reporter
+    }
+  }
+
+  process.on('uncaughtException', (err) => {
+    forwardMainProcessError(err, 'uncaughtException');
+  });
+
+  process.on('unhandledRejection', (reason) => {
+    forwardMainProcessError(reason, 'unhandledRejection');
+  });
+
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();

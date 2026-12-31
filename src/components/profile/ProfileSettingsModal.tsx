@@ -98,6 +98,7 @@ import { AlShamsBrandLogo, AlShamsBrandIcon } from '../brand/BrandAssets';
 import { archiveReplacedImage } from '../../services/imageRollbackService';
 import { ImageRollbackBar } from '../common/ImageRollbackBar';
 import { isAndroidNativeApp, openKeepAliveGuideModal } from '../../lib/shamsNativeBridge';
+import { hasConsent as hasTelemetryConsent, setConsent as setTelemetryConsent } from '../../services/telemetry';
 
 const SUPPLIER_BUSINESS_TYPE_OPTIONS: { id: SupplierBusinessType; label: string }[] = [
   { id: 'online', label: 'متجر أونلاين' },
@@ -166,7 +167,15 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     setMode: setExperienceMode,
     allowSwitch: allowExperienceModeSwitch,
   } = useExperienceMode(isSupplier ? 'supplier' : 'artisan', profile);
-  const [activeTab, setActiveTab] = useState<'profile' | 'language' | 'reminders' | 'export_data' | 'factory_reset'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'language' | 'reminders' | 'export_data' | 'error_reports' | 'factory_reset'>('profile');
+  const [errorReportsEnabled, setErrorReportsEnabled] = useState<boolean>(() => hasTelemetryConsent());
+
+  const handleToggleErrorReports = () => {
+    const next = !errorReportsEnabled;
+    setTelemetryConsent(next);
+    setErrorReportsEnabled(hasTelemetryConsent());
+    playTapSound();
+  };
 
   // Language & display currency settings state
   const [selectedAppLang, setSelectedAppLang] = useState<LanguageCode>(getStoredLanguage());
@@ -178,6 +187,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
       setSelectedAppLang(getStoredLanguage());
       setQuickSwitchLangs(getStoredQuickLanguages());
       setPreferredCurrency(getStoredCustomerDisplayCurrency());
+      setErrorReportsEnabled(hasTelemetryConsent());
     }
   }, [isOpen]);
 
@@ -1038,6 +1048,21 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
           >
             <Download className="w-3.5 h-3.5" />
             <span>تصدير البيانات</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playButtonClickSound();
+              setActiveTab('error_reports');
+            }}
+            className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'error_reports'
+                ? 'bg-[#EA580C] text-white shadow-sm'
+                : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>تقارير الأعطال</span>
           </button>
           {!isSupplier && (
             <button
@@ -2932,6 +2957,58 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               </button>
             </div>
           </form>
+        )}
+
+        {activeTab === 'error_reports' && (
+          <div className="mt-5 space-y-4">
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#0C1427] text-white border-2 border-amber-500/40 shadow-xl flex items-center justify-between gap-4">
+              <div className="space-y-1.5 text-right">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
+                    <ShieldCheck className="w-4 h-4 text-amber-400" />
+                  </div>
+                  <span className="text-xs sm:text-sm font-black text-amber-300">
+                    تقارير الأعطال
+                  </span>
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+                      errorReportsEnabled
+                        ? 'bg-amber-500 text-slate-950 shadow-xs'
+                        : 'bg-slate-800 text-slate-300 border border-slate-700'
+                    }`}
+                  >
+                    {errorReportsEnabled ? 'مفتوحة' : 'مقفولة'}
+                  </span>
+                </div>
+                <p className="text-xs text-amber-100/80 leading-relaxed pr-9">
+                  لما يحصل عطل في التطبيق، بيتبعتلنا سطر تقني بسيط بيقول إيه اللي حصل عشان نصلحه. سطور تقنية بس — من غير أي بيانات شغل، ولا أسماء عملاء، ولا فواتير. تقدر توقفها في أي وقت.
+                </p>
+                <div className="text-[11px] font-bold text-slate-300 pr-9">
+                  الحالة الحالية: <span className={errorReportsEnabled ? 'text-amber-300' : 'text-slate-400'}>{errorReportsEnabled ? 'مفتوحة' : 'مقفولة'}</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={errorReportsEnabled}
+                aria-label="تبديل إرسال تقارير الأعطال التقنية"
+                onClick={handleToggleErrorReports}
+                className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer p-0.5 shrink-0 ${
+                  errorReportsEnabled
+                    ? 'bg-amber-500 shadow-md ring-2 ring-amber-400/30'
+                    : 'bg-slate-800 border border-amber-500/30'
+                }`}
+                title="مفتاح تشغيل أو إيقاف تقارير الأعطال"
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                    errorReportsEnabled ? '-translate-x-6' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
