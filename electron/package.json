@@ -18,6 +18,9 @@
     "desktop:dist:win": "electron-builder --win nsis --x64 --publish never",
     "desktop:dist:linux": "electron-builder --linux AppImage deb --x64 --publish never"
   },
+  "dependencies": {
+    "electron-updater": "^6.3.0"
+  },
   "devDependencies": {
     "electron": "^33.0.0",
     "electron-builder": "^25.0.0"
@@ -34,6 +37,18 @@
       "preload.cjs",
       "assets/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist",
+        "to": "app-dist"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/Toptube/alshams-craft-supabase/releases/download/desktop-latest"
+      }
     ],
     "win": {
       "target": [

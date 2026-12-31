@@ -33,6 +33,11 @@ jobs:
       - name: Install Electron dependencies
         working-directory: electron
         run: npm install --no-audit --no-fund
+      - name: Build web bundle
+        run: npm run build
+      - name: Bump desktop version
+        working-directory: electron
+        run: npm version 1.0.${{ github.run_number }} --no-git-tag-version --allow-same-version
       - name: Build desktop app
         run: npm run ${{ matrix.script }}
         env:
@@ -45,6 +50,8 @@ jobs:
             release/*.exe
             release/*.AppImage
             release/*.deb
+            release/latest*.yml
+            release/*.blockmap
           if-no-files-found: error
 
   publish:
@@ -67,3 +74,5 @@ jobs:
             artifacts/**/*.exe
             artifacts/**/*.AppImage
             artifacts/**/*.deb
+            artifacts/**/*.yml
+            artifacts/**/*.blockmap
