@@ -15910,7 +15910,22 @@ async function startServer() {
       viteReadyPromise = (async () => {
         const { createServer: createViteServer } = await import('vite');
         const server = await createViteServer({
-          server: { middlewareMode: true, hmr: false, ws: false },
+          server: {
+            middlewareMode: true,
+            hmr: false,
+            ws: false,
+            watch: {
+              ignored: [
+                '**/dist/**',
+                '**/android/**',
+                '**/android-native-src/**',
+                '**/electron/**',
+                '**/data/**',
+                '**/worker/**',
+                '**/public/android-ota.json',
+              ],
+            },
+          },
           appType: 'spa',
         });
         viteDevServer = server;
@@ -15925,6 +15940,19 @@ async function startServer() {
   };
 
   if (!isProduction) {
+    // Self-unregister any stale Service Worker from previous builds in dev mode so it never hijacks Vite modules
+    app.get('/sw.js', (_req: Request, res: Response) => {
+      res
+        .status(200)
+        .set({
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+        })
+        .send(
+          'self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",(e)=>e.waitUntil(self.registration.unregister().then(()=>self.clients.matchAll()).then((cs)=>cs.forEach((c)=>c.navigate(c.url)))));'
+        );
+    });
+
     // Prevent Vite 8 @vite/client from attempting HMR WebSocket connections or throwing SendBeforeConnectError when HMR is disabled
     app.get('/@vite/client', async (_req: Request, res: Response, next: NextFunction) => {
       try {
@@ -16113,6 +16141,7 @@ async function startServer() {
             if (srv?.transformRequest) {
               void srv.transformRequest('/src/main.tsx').catch(() => {});
               void srv.transformRequest('/src/App.tsx').catch(() => {});
+              void srv.transformRequest('/src/components/landing/LandingPage.tsx').catch(() => {});
             }
           })
           .catch(() => {});

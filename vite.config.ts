@@ -240,14 +240,33 @@ export default defineConfig(({ command }) => {
         'react',
         'react-dom',
         'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
         'lucide-react',
         '@supabase/supabase-js',
         'dexie',
+        'canvas-confetti',
+        'motion/react',
+        '@capacitor/core',
+        '@capacitor/app',
       ],
     },
     server: {
       allowedHosts: true as const,
-      ...(process.env.VITE_CLOUD_PREVIEW === '1'
+      watch: {
+        ignored: [
+          '**/dist/**',
+          '**/android/**',
+          '**/android-native-src/**',
+          '**/electron/**',
+          '**/data/**',
+          '**/worker/**',
+          '**/public/android-ota.json',
+        ],
+      },
+      ...(process.env.VITE_CLOUD_PREVIEW === '1' ||
+      process.env.K_SERVICE ||
+      process.env.CLOUD_RUN_TIMEOUT_SECONDS
         ? {
             // HMR and Vite dev WebSocket are disabled only in cloud preview to prevent WebSocket closed errors
             hmr: false as const,

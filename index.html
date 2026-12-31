@@ -131,11 +131,39 @@
   </head>
   <body class="bg-[#F2ECE1] text-[#0C1427] dark:bg-[#060B18] dark:text-[#F7F3EA] antialiased selection:bg-[#EA580C] selection:text-white">
     <div id="root">
-      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:Cairo,system-ui,-apple-system,sans-serif;direction:rtl;">
+      <div id="alshams-boot-splash" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:Cairo,system-ui,-apple-system,sans-serif;direction:rtl;">
         <img src="/pwa-192x192.png" alt="الشمساوية" width="60" height="60" style="border-radius:16px;box-shadow:0 8px 24px rgba(11,21,43,0.16);" />
         <div style="width:28px;height:28px;border:3px solid rgba(234,88,12,0.22);border-top-color:#EA580C;border-radius:9999px;animation:alshamsSpin 0.75s linear infinite;"></div>
+        <button id="alshams-boot-retry" type="button" onclick="window.location.reload()" style="display:none;margin-top:8px;padding:8px 18px;border-radius:12px;border:none;background:#EA580C;color:#fff;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;">إعادة تحميل الصفحة</button>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      (function() {
+        var RECOVER_KEY = 'alshams_boot_auto_recover_v1';
+        setTimeout(function() {
+          var splash = document.getElementById('alshams-boot-splash');
+          if (!splash) return;
+          try {
+            var last = Number(sessionStorage.getItem(RECOVER_KEY) || 0);
+            if (!last || Date.now() - last > 30000) {
+              sessionStorage.setItem(RECOVER_KEY, String(Date.now()));
+              if ('serviceWorker' in navigator && (location.hostname === 'localhost' || location.hostname.indexOf('run.app') !== -1)) {
+                navigator.serviceWorker.getRegistrations().then(function(regs) {
+                  return Promise.all(regs.map(function(r) { return r.unregister(); }));
+                }).catch(function() {}).finally(function() {
+                  window.location.reload();
+                });
+                return;
+              }
+              window.location.reload();
+              return;
+            }
+          } catch(e) {}
+          var btn = document.getElementById('alshams-boot-retry');
+          if (btn) btn.style.display = 'inline-block';
+        }, 10000);
+      })();
+    </script>
   </body>
 </html>

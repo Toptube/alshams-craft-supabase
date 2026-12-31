@@ -53,7 +53,13 @@ if (typeof window !== 'undefined') {
 }
 
 // Controlled background PWA auto-update (strict cooldown prevents reload loops on mobile browsers)
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+// In dev mode, unregister any stale Service Worker so it never hijacks Vite module requests
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.DEV) {
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+    .catch(() => {});
+} else if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   try {
     let hasReloadedForNewSw = false;
     const hadControllerInitially = Boolean(navigator.serviceWorker.controller);
