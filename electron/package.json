@@ -3,7 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "main": "main.cjs",
-  "author": "AlShams Craft",
+  "author": {
+    "name": "AlShams Craft",
+    "email": "Toptube@users.noreply.github.com"
+  },
+  "homepage": "https://alshamsawya.egcraft.workers.dev",
   "description": "منظومة الشمساوية — تطبيق سطح المكتب",
   "scripts": {
     "desktop:run": "electron .",
@@ -52,7 +56,8 @@
       ],
       "category": "Office",
       "icon": "assets/icon.png",
-      "artifactName": "alshamsawya.${ext}"
+      "artifactName": "alshamsawya.${ext}",
+      "maintainer": "AlShams Craft <Toptube@users.noreply.github.com>"
     }
   }
 }
