@@ -35,6 +35,8 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "update-chip.html",
+      "update-chip-preload.cjs",
       "assets/**/*",
       "package.json"
     ],

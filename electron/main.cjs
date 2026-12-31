@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, protocol, net } = require('electron');
+const { app, BrowserWindow, Menu, shell, protocol, net, ipcMain, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -7,6 +7,14 @@ const LOCAL_APP_URL = 'app://alshamsawya/';
 const LOCAL_APP_ORIGIN = 'app://alshamsawya';
 const FALLBACK_LIVE_URL = 'https://alshamsawya.egcraft.workers.dev/';
 const FALLBACK_LIVE_ORIGIN = new URL(FALLBACK_LIVE_URL).origin;
+
+const CHIP_WIDTH = 260;
+const CHIP_HEIGHT = 64;
+const CHIP_MARGIN = 20;
+
+let chipWindow = null;
+let chipLoadListenerAttached = false;
+let currentUpdateState = { status: 'idle', percent: 0 };
 
 // Must be called before app.whenReady()
 protocol.registerSchemesAsPrivileged([
@@ -100,18 +108,133 @@ function registerAppProtocol() {
   });
 }
 
+function positionChipBottomLeft(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const { x, y, height } = screen.getPrimaryDisplay().workArea;
+    const chipX = x + CHIP_MARGIN;
+    const chipY = y + height - CHIP_HEIGHT - CHIP_MARGIN;
+    win.setPosition(chipX, chipY, false);
+  } catch {
+    // ignore positioning issues
+  }
+}
+
+function createChipWindow() {
+  const win = new BrowserWindow({
+    width: CHIP_WIDTH,
+    height: CHIP_HEIGHT,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'update-chip-preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  win.on('closed', () => {
+    chipWindow = null;
+    chipLoadListenerAttached = false;
+  });
+
+  win.loadFile(path.join(__dirname, 'update-chip.html'));
+  return win;
+}
+
+function pushUpdateState(next) {
+  currentUpdateState = next || { status: 'idle', percent: 0 };
+
+  // Silent chip only runs in packaged builds
+  if (!app.isPackaged) return;
+
+  if (currentUpdateState.status === 'idle') {
+    if (chipWindow && !chipWindow.isDestroyed()) {
+      chipWindow.hide();
+    }
+    return;
+  }
+
+  if (!chipWindow || chipWindow.isDestroyed()) {
+    chipWindow = createChipWindow();
+    chipLoadListenerAttached = false;
+  }
+
+  const syncAndShow = () => {
+    if (!chipWindow || chipWindow.isDestroyed()) return;
+    if (currentUpdateState.status === 'idle') {
+      chipWindow.hide();
+      return;
+    }
+    const wasVisible = chipWindow.isVisible();
+    if (!wasVisible) {
+      positionChipBottomLeft(chipWindow);
+    }
+    chipWindow.webContents.send('update-state', currentUpdateState);
+    if (!wasVisible) {
+      chipWindow.showInactive();
+    }
+  };
+
+  if (chipWindow.webContents.isLoading()) {
+    if (!chipLoadListenerAttached) {
+      chipLoadListenerAttached = true;
+      chipWindow.webContents.once('did-finish-load', () => {
+        chipLoadListenerAttached = false;
+        syncAndShow();
+      });
+    }
+  } else {
+    syncAndShow();
+  }
+}
+
 function setupAutoUpdater() {
   if (!app.isPackaged) return;
   try {
     const { autoUpdater } = require('electron-updater');
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+
+    autoUpdater.on('update-available', () => {
+      pushUpdateState({ status: 'downloading', percent: 0 });
+    });
+
+    autoUpdater.on('download-progress', (progress) => {
+      const percent = Math.max(0, Math.min(100, Math.round(Number(progress?.percent) || 0)));
+      pushUpdateState({ status: 'downloading', percent });
+    });
+
+    autoUpdater.on('update-downloaded', () => {
+      pushUpdateState({ status: 'ready', percent: 100 });
+    });
+
+    autoUpdater.on('error', () => {
+      pushUpdateState({ status: 'idle', percent: 0 });
+    });
+
+    ipcMain.removeAllListeners('update-chip-action');
+    ipcMain.on('update-chip-action', () => {
+      if (currentUpdateState.status !== 'ready') return;
+      try {
+        autoUpdater.quitAndInstall();
+      } catch {
+        pushUpdateState({ status: 'idle', percent: 0 });
+      }
+    });
+
+    autoUpdater.checkForUpdates().catch(() => {});
     setInterval(() => {
-      autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+      autoUpdater.checkForUpdates().catch(() => {});
     }, 6 * 60 * 60 * 1000);
-  } catch (err) {
-    console.warn('[AutoUpdater] Setup skipped:', err?.message || err);
+  } catch {
+    pushUpdateState({ status: 'idle', percent: 0 });
   }
 }
 
@@ -143,6 +266,13 @@ function createMainWindow() {
   win.once('ready-to-show', () => {
     win.maximize();
     win.show();
+  });
+
+  win.on('closed', () => {
+    if (chipWindow && !chipWindow.isDestroyed()) {
+      chipWindow.destroy();
+      chipWindow = null;
+    }
   });
 
   // Open new-window / target="_blank" links in the user's default browser
