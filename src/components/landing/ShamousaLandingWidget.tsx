@@ -255,7 +255,6 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
   onStartCurrentFunnelSignup,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [showGreetingBubble, setShowGreetingBubble] = useState(true);
   const [orbitNonce, setOrbitNonce] = useState(0);
   const [visitorRole, setVisitorRole] = useState<LandingVisitorRole | undefined>(
     funnelContext?.role
@@ -272,12 +271,11 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
 
   const endRef = useRef<HTMLDivElement>(null);
 
-  // Reset Shamousa welcome greeting whenever the visitor switches to a different funnel landing page
+  // Reset Shamousa conversation whenever the visitor switches to a different funnel landing page
   useEffect(() => {
     if (!funnelContext) return;
     setVisitorRole(funnelContext.role);
     setMessages([buildFunnelInitialMessage(funnelContext)]);
-    setShowGreetingBubble(true);
   }, [funnelContext?.key]);
 
   useEffect(() => {
@@ -611,51 +609,14 @@ export const ShamousaLandingWidget: React.FC<ShamousaLandingWidgetProps> = ({
 
   return (
     <>
-      {/* First-Minute Welcome Speech Bubble above Shamousa (Dismissible) */}
-      {!isOpen && showGreetingBubble && (
-        <div
-          className="fixed bottom-24 left-4 z-[94] max-w-[270px] rounded-2xl border border-[#EA580C]/40 bg-white/95 dark:bg-[#0D162E]/95 backdrop-blur-md shadow-xl p-3 text-right"
-          dir="rtl"
-        >
-          <button
-            type="button"
-            onClick={() => setShowGreetingBubble(false)}
-            className="absolute top-2 left-2 p-1 rounded-md text-[#94A3B8] hover:text-[#0C1427] dark:hover:text-white cursor-pointer"
-            aria-label="إخفاء الترحيب"
-          >
-            <X className="w-3 h-3" />
-          </button>
-          <p className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] pl-5">
-            أهلاً بيك! أنا <span className="text-[#EA580C] dark:text-[#FBBF24]">شموسة</span> ☀️
-          </p>
-          <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1] mt-1 leading-snug">
-            {funnelContext
-              ? `محتار لو «${funnelContext.shortLabelAr}» مناسبة لشغلك ولا محتاج باقة تانية؟ اسألني وهقولك الأنسب ليك بالظبط!`
-              : 'اسألني في أي حاجة عن التكاليف أو التسويق أو سوق الشمساوية أو الموردين — سريعة وذكية، شغالة معاك أونلاين وأوفلاين بخصوصية تامة!'}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              playButtonClickSound();
-              setShowGreetingBubble(false);
-              setIsOpen(true);
-            }}
-            className="mt-2 w-full px-3 py-1.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black cursor-pointer"
-          >
-            كلّم شموسة دلوقتي ✨
-          </button>
-        </div>
-      )}
-
       {/* Real Animated Draggable Shamousa Character (Matching Studio Identity, 100% Offline) */}
       {!isOpen && (
         <DraggableShamosa
           storageKey="shamousa_landing_fab_pos"
           orbitTriggerNonce={orbitNonce}
-          isGlowingAlert={Boolean(activeFilter) || showGreetingBubble}
+          isGlowingAlert={Boolean(activeFilter)}
           onClick={() => {
             playButtonClickSound();
-            setShowGreetingBubble(false);
             setIsOpen(true);
           }}
         >

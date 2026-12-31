@@ -20,6 +20,9 @@ import {
   User,
   Store,
   Scale,
+  GitBranch,
+  Monitor,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface UserGuideModalProps {
@@ -52,6 +55,12 @@ const getSectionIcon = (iconName: string) => {
       return Store;
     case 'Scale':
       return Scale;
+    case 'GitBranch':
+      return GitBranch;
+    case 'Monitor':
+      return Monitor;
+    case 'ShieldCheck':
+      return ShieldCheck;
     default:
       return HelpCircle;
   }
