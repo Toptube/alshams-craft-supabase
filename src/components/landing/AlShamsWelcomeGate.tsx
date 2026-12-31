@@ -232,7 +232,7 @@ export const AlShamsWelcomeGate: React.FC<AlShamsWelcomeGateProps> = ({
                 onClick={handleEnterClick}
                 className="w-full sm:w-auto px-8 py-4 rounded-2xl font-black text-base sm:text-lg bg-gradient-to-r from-amber-500 via-amber-400 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-stone-950 shadow-2xl shadow-amber-500/50 hover:shadow-amber-400/70 border-2 border-yellow-200 active:scale-95 transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer group"
               >
-                <Sparkles className="w-5 h-5 text-stone-950 animate-spin-slow group-hover:rotate-45 transition-transform" />
+                <Sparkles className="w-5 h-5 text-stone-950 group-hover:rotate-45 transition-transform" />
                 <span className="tracking-wide">
                   {isEn ? 'Enter Al-Shamsawiya World' : gateCopy.ctaText}
                 </span>

@@ -17,6 +17,7 @@ import { supabase } from '../../lib/supabase';
 import { AlShamsWelcomeGate } from './AlShamsWelcomeGate';
 import { AlShamsAudioPlayer, AlShamsAudioPlayerHandle } from './AlShamsAudioPlayer';
 import { InjectedLandingRenderer } from './InjectedLandingRenderer';
+import { LandingBrandMark } from './LandingBrandMark';
 import { LandingSystemsDrawer, LandingSystemsExplorerSection } from './LandingSystemsShowcase';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { AppDownloadMenuButton } from '../layout/AppDownloadMenuButton';
@@ -55,6 +56,7 @@ import {
   Sun,
   Truck,
   User,
+  UserPlus,
   X,
 } from 'lucide-react';
 
@@ -136,6 +138,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     }
   });
   const [isSystemsDrawerOpen, setIsSystemsDrawerOpen] = useState(false);
+  const [isDrawerAudioPlaying, setIsDrawerAudioPlaying] = useState(false);
+
+  const handleOpenSystemsDrawer = () => {
+    setIsDrawerAudioPlaying(Boolean(audioPlayerRef.current?.isPlaying));
+    setIsSystemsDrawerOpen(true);
+  };
+
+  const handleToggleLandingAudio = () => {
+    const wasPlaying = Boolean(audioPlayerRef.current?.isPlaying);
+    audioPlayerRef.current?.togglePlay();
+    setIsDrawerAudioPlaying(!wasPlaying);
+  };
   const [pkgPreviewTrack, setPkgPreviewTrack] = useState<'artisan' | 'supplier'>('artisan');
   const [demoSelectedPkgIds, setDemoSelectedPkgIds] = useState<string[]>([
     'core_free',
@@ -489,7 +503,7 @@ ${
           }
         }}
       />
-      {/* 1. Clean Single-Row Top Bar: 3-Line Menu + Crisp Brand | Desktop Nav | Start Free + Day/Night + Audio */}
+      {/* 1. Clean Single-Row Top Bar: Menu + Fluid Brand | Desktop Nav | Compact Icon Actions */}
       <header
         style={{
           backgroundColor: theme.pageBg,
@@ -497,12 +511,12 @@ ${
         }}
         className="sticky top-0 z-40 w-full max-w-full overflow-x-clip border-b backdrop-blur-md bg-opacity-95"
       >
-        <div className="w-full max-w-7xl mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-4 min-w-0">
-          {/* Zone 1 (Start): 3-Line Side Menu + Crisp Brand Mark */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
+        <div className="w-full max-w-7xl mx-auto px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-4 min-w-0">
+          {/* Zone 1 (Start): 3-Line Side Menu + Fluid Always-Visible Brand Mark */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial">
             <button
               type="button"
-              onClick={() => setIsSystemsDrawerOpen(true)}
+              onClick={handleOpenSystemsDrawer}
               aria-label={isEn ? 'Systems menu and explorer' : 'القائمة الجانبية واستكشاف الأنظمة'}
               title={isEn ? 'Explore Systems' : 'القائمة الجانبية والأنظمة'}
               style={{
@@ -510,35 +524,12 @@ ${
                 borderColor: theme.borderColor,
                 color: theme.inkColor,
               }}
-              className={`w-8 h-8 sm:w-10 sm:h-10 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
+              className={`w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
             >
-              <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
+              <Menu className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
             </button>
 
-            <a
-              href="#top"
-              className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink focus-visible:outline-none"
-            >
-              <AlShamsBrandIcon
-                size="sm"
-                isDark={theme.isDarkTheme}
-                className="w-7 h-7 sm:w-9 sm:h-9 shrink-0"
-              />
-              <div className="min-w-0 leading-tight">
-                <span
-                  style={{ color: theme.inkColor }}
-                  className="block text-[13px] sm:text-base font-black tracking-tight truncate"
-                >
-                  {isEn ? 'Al-Shamsawiya' : 'الشمساوية'}
-                </span>
-                <span
-                  style={{ color: theme.mutedColor }}
-                  className="hidden sm:block text-[10px] font-bold truncate"
-                >
-                  {isEn ? 'Workshops & Suppliers Cloud' : 'منظومة الورش والموردين'}
-                </span>
-              </div>
-            </a>
+            <LandingBrandMark theme={theme} isEn={isEn} showSubtitle={false} />
           </div>
 
           {/* Zone 2: Concise Single-Line Navigation Links (Desktop Only) */}
@@ -585,16 +576,41 @@ ${
             </button>
           </nav>
 
-          {/* Zone 3 (End): "Start Free" + Sleek AR/EN Toggle + Day/Night + Audio */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Zone 3 (End): Compact Icon Controls — Start Free + Audio + Download + Language + Theme */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenRegister}
+              aria-label={isEn ? 'Start Free — Create Account' : 'ابدأ مجاناً — افتح حسابك'}
+              title={isEn ? 'Start Free' : 'ابدأ مجاناً'}
               style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
-              className={`px-2.5 sm:px-5 h-8 sm:h-10 ${theme.buttonRadius} text-[11px] sm:text-sm font-black whitespace-nowrap shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs`}
+              className={`w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} inline-flex items-center justify-center shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs active:scale-95`}
             >
-              {isEn ? 'Start Free' : 'ابدأ مجاناً'}
+              <UserPlus className="w-4 h-4" />
             </button>
+
+            {!isPreview && (
+              <AlShamsAudioPlayer
+                ref={audioPlayerRef}
+                variant="header_icon"
+                buttonRadiusClass={theme.buttonRadius}
+                buttonStyle={{
+                  backgroundColor: theme.softSurfaceBg,
+                  borderColor: theme.borderColor,
+                  color: theme.inkColor,
+                }}
+              />
+            )}
+
+            <AppDownloadMenuButton
+              buttonStyle={{
+                backgroundColor: theme.softSurfaceBg,
+                borderColor: theme.borderColor,
+                color: theme.inkColor,
+              }}
+              buttonRadiusClass={theme.buttonRadius}
+              sizeClass="w-8 h-8 sm:w-9 sm:h-9"
+            />
 
             <button
               type="button"
@@ -606,7 +622,7 @@ ${
                 borderColor: theme.borderColor,
                 color: theme.inkColor,
               }}
-              className={`h-8 sm:h-10 px-2 sm:px-3 ${theme.buttonRadius} border text-[11px] sm:text-xs font-black shrink-0 hover:opacity-85 transition cursor-pointer`}
+              className={`inline-flex items-center justify-center min-w-8 h-8 sm:min-w-9 sm:h-9 px-1.5 sm:px-2.5 ${theme.buttonRadius} border text-[11px] sm:text-xs font-black shrink-0 hover:opacity-85 transition cursor-pointer`}
             >
               {isEn ? 'عربي' : 'EN'}
             </button>
@@ -638,33 +654,10 @@ ${
                   borderColor: theme.borderColor,
                   color: theme.inkColor,
                 }}
-                className={`w-8 h-8 sm:w-10 sm:h-10 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
+                className={`flex w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
               >
                 {theme.isDarkTheme ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
-            )}
-
-            <AppDownloadMenuButton
-              buttonStyle={{
-                backgroundColor: theme.softSurfaceBg,
-                borderColor: theme.borderColor,
-                color: theme.inkColor,
-              }}
-              buttonRadiusClass={theme.buttonRadius}
-              sizeClass="w-8 h-8 sm:w-10 sm:h-10"
-            />
-
-            {!isPreview && (
-              <AlShamsAudioPlayer
-                ref={audioPlayerRef}
-                variant="header_icon"
-                buttonRadiusClass={theme.buttonRadius}
-                buttonStyle={{
-                  backgroundColor: theme.softSurfaceBg,
-                  borderColor: theme.borderColor,
-                  color: theme.inkColor,
-                }}
-              />
             )}
           </div>
         </div>
@@ -688,7 +681,7 @@ ${
       <section
         id="top"
         style={{ backgroundImage: theme.heroGradient }}
-        className="relative py-10 sm:py-16 lg:py-20 px-4 sm:px-6 overflow-hidden"
+        className="relative pt-7 pb-10 sm:pt-14 sm:pb-16 lg:pt-20 lg:pb-20 px-4 sm:px-6 overflow-hidden"
       >
         {/* Translucent Behind-Text Backdrop Image — genuinely visible with Super Admin live Opacity, Scrim & Blur */}
         {heroPlacement !== 'hidden' && !heroImgFailed && heroImageSrc && (
@@ -701,8 +694,8 @@ ${
               style={{
                 opacity:
                   heroPlacement === 'behind'
-                    ? Math.max(0.18, heroBackdropOpacity / 100)
-                    : Math.min(0.24, Math.max(0.14, (heroBackdropOpacity / 100) * 0.22)),
+                    ? Math.max(0.16, heroBackdropOpacity / 100)
+                    : Math.min(0.22, Math.max(0.12, (heroBackdropOpacity / 100) * 0.2)),
                 filter: heroBlurAmount > 0 ? `blur(${heroBlurAmount}px)` : undefined,
               }}
               className="w-full h-full object-cover scale-105"
@@ -711,9 +704,9 @@ ${
               className="absolute inset-0"
               style={{
                 background: theme.isDarkTheme
-                  ? `linear-gradient(90deg, rgba(7,11,20,0.55) 0%, rgba(7,11,20,0.32) 55%, rgba(7,11,20,0.58) 100%)`
-                  : `linear-gradient(90deg, rgba(250,246,238,0.52) 0%, rgba(250,246,238,0.28) 55%, rgba(250,246,238,0.54) 100%)`,
-                opacity: heroPlacement === 'behind' ? Math.min(0.65, heroScrimOpacity / 100) : 0.45,
+                  ? `linear-gradient(180deg, rgba(7,11,20,0.72) 0%, rgba(7,11,20,0.52) 50%, rgba(7,11,20,0.78) 100%)`
+                  : `linear-gradient(180deg, rgba(247,243,234,0.78) 0%, rgba(247,243,234,0.56) 50%, rgba(247,243,234,0.82) 100%)`,
+                opacity: heroPlacement === 'behind' ? Math.min(0.82, Math.max(0.58, heroScrimOpacity / 100)) : 0.62,
               }}
             />
           </div>
@@ -722,7 +715,7 @@ ${
         <div
           className={`relative z-10 max-w-7xl mx-auto ${
             isCenteredHero || heroPlacement === 'hidden'
-              ? 'flex flex-col items-center text-center gap-10'
+              ? 'flex flex-col items-center text-center gap-8 sm:gap-10'
               : 'grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch'
           }`}
         >
@@ -730,30 +723,37 @@ ${
           <div
             className={`${
               isCenteredHero || heroPlacement === 'hidden'
-                ? 'max-w-3xl space-y-6'
-                : 'lg:col-span-6 flex flex-col justify-center space-y-6'
+                ? 'max-w-3xl space-y-4 sm:space-y-5'
+                : 'lg:col-span-6 flex flex-col justify-center space-y-4 sm:space-y-5'
             }`}
           >
+            {/* Clean Unboxed Architectural Kicker — Zero Ragged Wrapping */}
             <div
-              className={`flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-bold ${
+              className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-extrabold tracking-wide ${
                 isCenteredHero || heroPlacement === 'hidden' ? 'justify-center' : ''
               }`}
               style={{ color: theme.accentText }}
             >
-              <span>{isEn ? 'Al-Shamsawiya Cloud Platform' : 'منظومة الشمساوية السحابية'}</span>
-              <span aria-hidden="true">·</span>
-              <span>{isEn ? 'For Handmade Workshops & Suppliers' : 'للورش الحرفية ومورّدي الخامات'}</span>
-              <span aria-hidden="true">·</span>
-              <span>{isEn ? 'Works Online & Offline' : 'شغّالة أونلاين وأوفلاين'}</span>
+              <span className="whitespace-nowrap">
+                {isEn ? 'Al-Shamsawiya Cloud' : 'منظومة الشمساوية السحابية'}
+              </span>
+              <span aria-hidden="true" className="opacity-50">·</span>
+              <span className="whitespace-nowrap">
+                {isEn ? 'Workshops & Suppliers' : 'للورش والموردين'}
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline opacity-50">·</span>
+              <span className="hidden sm:inline whitespace-nowrap">
+                {isEn ? 'Online & Offline' : 'أونلاين وأوفلاين'}
+              </span>
             </div>
 
             <h1
               style={{
-                fontSize: `clamp(${(1.42 * landingHeadingScale).toFixed(2)}rem, ${(3.05 * landingHeadingScale).toFixed(2)}vw, ${(2.55 * landingHeadingScale).toFixed(2)}rem)`,
+                fontSize: `clamp(${(1.22 * landingHeadingScale).toFixed(2)}rem, ${(2.5 * landingHeadingScale).toFixed(2)}vw, ${(2.15 * landingHeadingScale).toFixed(2)}rem)`,
                 textWrap: 'balance',
                 color: theme.inkColor,
               }}
-              className="font-black leading-[1.28] tracking-tight"
+              className="font-black leading-[1.26] sm:leading-[1.2] tracking-tight"
             >
               {isEn
                 ? 'Run Your Workshop or Trade, Launch Your Store, and Build Your Plan Your Way.'
@@ -762,35 +762,43 @@ ${
 
             <p
               style={{ color: theme.mutedColor }}
-              className="text-sm sm:text-[16px] font-semibold leading-relaxed max-w-xl"
+              className={`text-[13.5px] sm:text-[15.5px] font-medium leading-[1.75] max-w-xl ${
+                isCenteredHero || heroPlacement === 'hidden' ? 'mx-auto' : ''
+              }`}
             >
               {isEn ? (
                 <>
                   Everything you need in one place: smart costing & stock (ERP), treasuries & net profits (FCA), fast supplier POS, and an online storefront with{' '}
-                  <strong style={{ color: theme.inkColor }}>{storefrontThemesCount} architectural themes</strong> — pick only the packages that fit your work, with your Personal Profile free forever.
+                  <strong className="font-black" style={{ color: theme.inkColor }}>
+                    {storefrontThemesCount} architectural themes
+                  </strong>{' '}
+                  — pick only what fits your work, with your Personal Profile free forever.
                 </>
               ) : (
                 <>
-                  كل اللي محتاجه في مكان واحد: حاسبة تكاليف وهالك، مخازن وخزائن، كاشير سريع للموردين، ومتجر إلكتروني بـ{' '}
-                  <strong style={{ color: theme.inkColor }}>{storefrontThemesCount} سمة عالمية</strong> + صفحتك الشخصية المجانية للأبد — ومش مجبر تاخد حاجة مش محتاجها، بتفصّل باقاتك على قد شغلك خطوة بخطوة!
+                  حاسبة تكاليف وهالك، مخازن وخزائن، كاشير سريع للموردين، ومتجر إلكتروني بـ{' '}
+                  <strong className="font-black" style={{ color: theme.inkColor }}>
+                    {storefrontThemesCount} سمة عالمية
+                  </strong>{' '}
+                  + صفحتك الشخصية المجانية للأبد — فصّل باقاتك على قد شغلك خطوة بخطوة بدون ما تدفع في حاجة مش محتاجها.
                 </>
               )}
             </p>
 
-            {/* Primary & Secondary Decision Actions */}
+            {/* Primary & Secondary Decision Actions — Balanced Mobile Stack + Crisp Desktop Row */}
             <div
-              className={`flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1 ${
-                isCenteredHero || heroPlacement === 'hidden' ? 'justify-center' : ''
+              className={`flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1.5 ${
+                isCenteredHero || heroPlacement === 'hidden' ? 'sm:justify-center' : ''
               }`}
             >
               <button
                 type="button"
                 onClick={onOpenRegister}
                 style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
-                className={`px-5 sm:px-6 py-3 ${theme.buttonRadius} text-xs sm:text-sm font-black inline-flex items-center gap-2 hover:opacity-90 transition cursor-pointer shadow-sm`}
+                className={`w-full sm:w-auto px-5 sm:px-6 py-3.5 sm:py-3 ${theme.buttonRadius} text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 hover:opacity-92 transition cursor-pointer shadow-sm whitespace-nowrap`}
               >
                 <span>{isEn ? 'Create Free Artisan / Workshop Account' : 'افتح حساب ورشة / فنان مجاناً'}</span>
-                <DirectionalArrow className="w-4 h-4" />
+                <DirectionalArrow className="w-4 h-4 shrink-0" />
               </button>
 
               {flags.supplierRegistrationEnabled && (
@@ -802,16 +810,16 @@ ${
                     borderColor: theme.borderColor,
                     color: theme.inkColor,
                   }}
-                  className={`px-4 sm:px-5 py-3 ${theme.buttonRadius} border text-xs sm:text-sm font-black inline-flex items-center gap-2 hover:opacity-90 transition cursor-pointer`}
+                  className={`w-full sm:w-auto px-4 sm:px-5 py-3 ${theme.buttonRadius} border text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 hover:opacity-90 transition cursor-pointer whitespace-nowrap`}
                 >
-                  <Truck className="w-4 h-4" style={{ color: theme.accentText }} />
+                  <Truck className="w-4 h-4 shrink-0" style={{ color: theme.accentText }} />
                   <span>{isEn ? 'Supplier / Raw Materials Account' : 'حساب مورّد / تاجر خامات'}</span>
                 </button>
               )}
 
               <a
                 href="#packages"
-                className="px-2.5 py-2 text-xs sm:text-sm font-black underline underline-offset-4 hover:opacity-80 cursor-pointer"
+                className="inline-flex items-center justify-center sm:justify-start px-2 py-1.5 text-xs sm:text-sm font-black underline underline-offset-4 hover:opacity-80 cursor-pointer whitespace-nowrap"
                 style={{ color: theme.accentText }}
               >
                 {isEn ? 'Build your plan now' : 'فصّل اشتراكك بمزاجك'}
@@ -820,16 +828,16 @@ ${
 
             {/* Quiet Unboxed Proof Line */}
             <div
-              className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11px] sm:text-xs font-bold ${
+              className={`flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] sm:text-xs font-bold ${
                 isCenteredHero || heroPlacement === 'hidden' ? 'justify-center' : ''
               }`}
               style={{ color: theme.mutedColor }}
             >
-              <span>{isEn ? 'Tailor-made modular plans' : 'فصّل اشتراكك على قد احتياجك'}</span>
-              <span aria-hidden="true">·</span>
-              <span>{isEn ? 'Core + Personal Profile Free Forever' : 'الأساسي + صفحتك الشخصية مجاناً للأبد'}</span>
-              <span aria-hidden="true">·</span>
-              <span>{isEn ? 'Launch Offer: All Packages Free for a Limited Time' : 'عرض الإطلاق: اشترك الآن مجاناً لفترة محدودة'}</span>
+              <span>{isEn ? 'Modular tailor-made plans' : 'فصّل اشتراكك على قد احتياجك'}</span>
+              <span aria-hidden="true" className="opacity-45">·</span>
+              <span>{isEn ? 'Personal Profile Free Forever' : 'الأساسي وصفحتك مجاناً للأبد'}</span>
+              <span aria-hidden="true" className="opacity-45">·</span>
+              <span>{isEn ? 'Launch Offer: All Packages Free' : 'عرض الإطلاق: كل الباقات مجاناً لفترة محدودة'}</span>
             </div>
           </div>
 
@@ -931,7 +939,10 @@ ${
         )}
 
         {/* Full-Width 4-Column Quantitative Strip Below Hero Split */}
-        <div className="relative z-10 max-w-7xl mx-auto mt-10 pt-8 border-t grid grid-cols-2 lg:grid-cols-4 gap-5" style={{ borderColor: theme.borderColor }}>
+        <div
+          className="relative z-10 max-w-7xl mx-auto mt-8 sm:mt-12 pt-6 sm:pt-8 border-t grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6"
+          style={{ borderColor: theme.borderColor }}
+        >
           {(isEn
             ? [
                 { num: `${storefrontThemesCount}`, label: 'Ready Global Storefront Themes (Growing Automatically)' },
@@ -946,14 +957,21 @@ ${
                 { num: '100%', label: 'يعمل أونلاين سحابياً وأوفلاين بدون إنترنت' },
               ]
           ).map((kpi, idx) => (
-            <div key={idx} className="space-y-1">
+            <div
+              key={idx}
+              style={{
+                backgroundColor: theme.surfaceBg,
+                borderColor: theme.borderColor,
+              }}
+              className={`p-3.5 sm:p-4 ${theme.cardRadius} border space-y-1 transition-colors`}
+            >
               <p
                 style={{ color: theme.accentText }}
-                className="text-2xl sm:text-3xl font-black font-mono tabular-nums"
+                className="text-xl sm:text-3xl font-black font-mono tabular-nums leading-none"
               >
                 {kpi.num}
               </p>
-              <p style={{ color: theme.mutedColor }} className="text-xs font-bold leading-relaxed">
+              <p style={{ color: theme.mutedColor }} className="text-[11px] sm:text-xs font-bold leading-relaxed">
                 {kpi.label}
               </p>
             </div>
@@ -975,24 +993,27 @@ ${
 
       {/* 4. Section 02 — Asymmetric Visual Editorial Showcase (Artisans + Suppliers) */}
       {isLandingSectionVisible('landing-markets') && (
-      <section id="landing-markets" className="py-12 sm:py-16 px-4 sm:px-6">
-        <div className="max-w-6xl mx-auto space-y-8">
+      <section id="landing-markets" className="py-12 sm:py-20 px-4 sm:px-6">
+        <div className="max-w-6xl mx-auto space-y-8 sm:space-y-10">
           <div className="space-y-2 max-w-2xl">
-            <p className="text-xs font-black" style={{ color: theme.accentText }}>
+            <p className="text-xs font-black tracking-wide" style={{ color: theme.accentText }}>
               {isEn ? '02 · Two Connected Worlds in One Ecosystem' : '02 · عالمين متصلين في منظومة واحدة'}
             </p>
-            <h2 className="text-2xl sm:text-4xl font-black tracking-tight">
+            <h2
+              style={{ textWrap: 'balance' }}
+              className="text-2xl sm:text-4xl font-black tracking-tight leading-[1.2]"
+            >
               {isEn
                 ? 'Real Value for the Artisan, the Supplier, and the Buyer'
                 : 'منفعة حقيقية للفنان، وللمورد، وللمشتري'}
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
             {/* Wide Card: Artisans & Personal Page + Global Store */}
             <div
               style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
-              className={`lg:col-span-7 ${theme.cardRadius} border ${theme.cardShadow} overflow-hidden flex flex-col justify-between`}
+              className={`group lg:col-span-7 ${theme.cardRadius} border ${theme.cardShadow} overflow-hidden flex flex-col`}
             >
               <div className="aspect-[16/10] w-full overflow-hidden">
                 {!galleryImgFailed ? (
@@ -1001,17 +1022,17 @@ ${
                     alt={isEn ? 'Curated Handmade Craft Gallery' : 'معرض مشغولات يدوية راقية'}
                     referrerPolicy="no-referrer"
                     onError={() => setGalleryImgFailed(true)}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                   />
                 ) : (
                   <div style={{ backgroundColor: theme.softSurfaceBg }} className="w-full h-full" />
                 )}
               </div>
-              <div className="p-5 sm:p-6 space-y-3">
+              <div className="p-5 sm:p-7 flex-1 flex flex-col gap-3">
                 <p className="text-xs font-black" style={{ color: theme.accentText }}>
                   {isEn ? 'For Artisans & Handmade Workshops' : 'للفنانين وأصحاب الورش اليدوية'}
                 </p>
-                <h3 className="text-lg sm:text-2xl font-black">
+                <h3 style={{ textWrap: 'balance' }} className="text-lg sm:text-2xl font-black leading-snug">
                   {isEn
                     ? 'Your Free Personal Profile + Global Storefront + Profit-Protecting Cost Calculator'
                     : 'صفحتك الشخصية المجانية + متجرك العالمي + حاسبة تكاليف تحمي ربحك'}
@@ -1021,7 +1042,7 @@ ${
                     ? 'Start immediately with your Personal Profile to showcase your craft level, story, and portfolio — and transform your workshop into a structured brand with an independent storefront, animated banners, coupons, and offers.'
                     : 'ابدأ فوراً بصفحتك الشخصية لتحديد مستواك وعرض أعمالك ومشاركاتك التدريبية، وحوّل ورشتك إلى براند منظم بمتجر مستقل وبانرات متحركة وأكواد خصم وعروض قبل وبعد.'}
                 </p>
-                <div className="pt-2">
+                <div className="mt-auto pt-4 border-t" style={{ borderColor: theme.borderColor }}>
                   <button
                     type="button"
                     onClick={onOpenRegister}
@@ -1038,26 +1059,26 @@ ${
             {/* Companion Card: Suppliers & Raw Materials ERP/POS */}
             <div
               style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
-              className={`lg:col-span-5 ${theme.cardRadius} border ${theme.cardShadow} overflow-hidden flex flex-col justify-between`}
+              className={`group lg:col-span-5 ${theme.cardRadius} border ${theme.cardShadow} overflow-hidden flex flex-col`}
             >
-              <div className="aspect-[4/3] w-full overflow-hidden">
+              <div className="aspect-[16/10] lg:aspect-[4/3] w-full overflow-hidden">
                 {!supplierImgFailed ? (
                   <img
                     src={supplierImageSrc}
                     alt={isEn ? 'Raw Materials Supplier Warehouse & Showroom' : 'معرض ومخزن موردي خامات الحرف'}
                     referrerPolicy="no-referrer"
                     onError={() => setSupplierImgFailed(true)}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                   />
                 ) : (
                   <div style={{ backgroundColor: theme.softSurfaceBg }} className="w-full h-full" />
                 )}
               </div>
-              <div className="p-5 sm:p-6 space-y-3">
+              <div className="p-5 sm:p-7 flex-1 flex flex-col gap-3">
                 <p className="text-xs font-black" style={{ color: theme.accentText }}>
                   {isEn ? 'For Raw Material Suppliers & Factories' : 'لموردي وتجار ومصانع الخامات'}
                 </p>
-                <h3 className="text-lg sm:text-xl font-black">
+                <h3 style={{ textWrap: 'balance' }} className="text-lg sm:text-xl font-black leading-snug">
                   {isEn
                     ? 'Central Warehouse + Branches + Fast POS + B2B Wholesale Store'
                     : 'مخزن مركزي + فروع + كاشير POS سريع + متجر جملة B2B'}
@@ -1067,7 +1088,7 @@ ${
                     ? 'Connect every branch and high-speed checkout terminal with an automatic wholesale/retail catalog and reach thousands of active workshops directly.'
                     : 'اربط كل فروعك وكاشير المبيعات السريع مع كتالوج جملة وقطاعي بشرائح أسعار أوتوماتيكية وتواصل مباشر مع آلاف الورش.'}
                 </p>
-                <div className="pt-2">
+                <div className="mt-auto pt-4 border-t" style={{ borderColor: theme.borderColor }}>
                   <button
                     type="button"
                     onClick={handleOpenSupplierRegister}
@@ -1529,9 +1550,9 @@ ${
       {/* 8. Quiet Editorial Footer */}
       <footer
         style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
-        className="border-t py-8 px-4 sm:px-6"
+        className="border-t pt-9 pb-24 sm:py-10 px-4 sm:px-6"
       >
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-5">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3">
             <AlShamsBrandLogo maxWidth={112} maxHeight={28} className="h-7 w-auto object-contain" isDark={theme.isDarkTheme} />
             <span className="text-xs font-bold" style={{ color: theme.mutedColor }}>
@@ -1541,7 +1562,7 @@ ${
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             {onOpenAbout && (
               <button
                 type="button"
@@ -1584,6 +1605,10 @@ ${
             document.getElementById('packages')?.scrollIntoView({ behavior: 'smooth' });
           }, 90);
         }}
+        onToggleLanguage={handleQuickToggleLandingLang}
+        onToggleTheme={onToggleTheme}
+        onToggleAudio={!isPreview ? handleToggleLandingAudio : undefined}
+        isAudioPlaying={isDrawerAudioPlaying}
       />
 
       {/* البوابة الترحيبية الافتتاحية (تفتح تلقائياً فقط على الرابط الأساسي / ولا تظهر أبداً على أي رابط فرعي) */}

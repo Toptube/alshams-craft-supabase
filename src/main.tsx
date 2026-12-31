@@ -18,6 +18,22 @@ installRuntimeApiInterceptor();
 initGlobalButtonFeedback();
 capturePendingReferralCodeFromUrl();
 
+// Apply saved global text/UI zoom scale (50%–200%) immediately on boot before first paint
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  try {
+    const rawScale = localStorage.getItem('alshams_text_scale');
+    if (rawScale !== null) {
+      const parsed = Number(rawScale);
+      if (Number.isFinite(parsed)) {
+        const clamped = Math.min(200, Math.max(50, Math.round(parsed / 10) * 10));
+        document.documentElement.style.setProperty('--alshams-text-scale', String(clamped / 100));
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 // Auto-recover once per session if a stale Service Worker or old HTML references a rotated Vite chunk hash
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {

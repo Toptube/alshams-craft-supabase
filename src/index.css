@@ -29,10 +29,19 @@
     --alshams-ink-muted: #CBD5E1;
   }
 
-  html, body, #root {
+  html, body {
     overflow-x: clip !important;
     max-width: 100%;
     width: 100%;
+    overscroll-behavior-x: none !important;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  #root {
+    zoom: var(--alshams-text-scale, 1);
+    overflow-x: clip !important;
+    max-width: 100%;
     overscroll-behavior-x: none !important;
     overscroll-behavior-y: contain;
     touch-action: pan-y pinch-zoom;
@@ -689,5 +698,93 @@ html.sa-edit-mode-active [data-card-title]:not([data-sa-customizer="true"]):not(
 .alshams-float-3d {
   animation: alshamsFloat3D 5.5s ease-in-out infinite;
 }
+
+/* ============================================================================
+   Landing Header Brand Identity Motion (respects prefers-reduced-motion)
+   ============================================================================ */
+@keyframes alshamsBrandSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes alshamsBrandMobileEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes alshamsBrandClickFlash {
+  0% {
+    filter: brightness(1);
+  }
+  35% {
+    filter: brightness(1.45) drop-shadow(0 0 8px rgba(245, 158, 11, 0.55));
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+
+.alshams-brand-spin-slow {
+  animation: alshamsBrandSpinSlow 30s linear infinite;
+  will-change: transform;
+}
+
+@media (max-width: 639px) {
+  .alshams-brand-mobile-enter {
+    animation: alshamsBrandMobileEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) 1 both;
+  }
+}
+
+.alshams-brand-click-flash {
+  animation: alshamsBrandClickFlash 0.65s ease-out 1 both;
+}
+
+@keyframes alshamsWordShine {
+  0%        { background-position: -180% 0; }
+  55%, 100% { background-position:  180% 0; }
+}
+
+.alshams-word-shine {
+  background-image: linear-gradient(100deg,
+    currentColor 0%, currentColor 42%,
+    rgba(255,255,255,0.85) 50%,
+    currentColor 58%, currentColor 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: alshamsWordShine 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alshams-brand-spin-slow,
+  .alshams-brand-mobile-enter,
+  .alshams-brand-click-flash,
+  .alshams-word-shine {
+    animation: none !important;
+    transform: none !important;
+    filter: none !important;
+  }
+  .alshams-word-shine {
+    background-image: none !important;
+    -webkit-text-fill-color: currentColor !important;
+  }
+  .alshams-brand-hover-target,
+  .alshams-brand-underline {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
 
 

@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Layers, Menu, Moon, Sun } from 'lucide-react';
-import { AlShamsBrandIcon } from '../brand/BrandAssets';
-import { AlShamsAudioPlayer, AlShamsAudioPlayerHandle } from './AlShamsAudioPlayer';
+import React, { useEffect, useState } from 'react';
+import { Layers, Menu, Moon, Sun, UserPlus } from 'lucide-react';
+import { AlShamsAudioPlayer, type AlShamsAudioPlayerHandle } from './AlShamsAudioPlayer';
+import { LandingBrandMark } from './LandingBrandMark';
 import { LandingSystemsDrawer } from './LandingSystemsShowcase';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { AppDownloadMenuButton } from '../layout/AppDownloadMenuButton';
@@ -118,8 +118,6 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
   const { lang } = useTranslation();
   const isEn = typeof isEnProp === 'boolean' ? isEnProp : lang !== 'ar';
   const flags = useFeatureFlags();
-  const internalAudioRef = useRef<AlShamsAudioPlayerHandle | null>(null);
-  const activeAudioRef = externalAudioRef || internalAudioRef;
   const [internalDrawerOpen, setInternalDrawerOpen] = useState(false);
 
   const handleOpenDrawer = () => {
@@ -147,9 +145,9 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
         }}
         className="sticky top-0 z-40 w-full max-w-full overflow-x-clip border-b backdrop-blur-md bg-opacity-95"
       >
-        <div className="w-full max-w-7xl mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-4 min-w-0">
-          {/* Zone 1 (Start): 3-Line Side Menu + Crisp Brand Mark */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
+        <div className="w-full max-w-7xl mx-auto px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-4 min-w-0">
+          {/* Zone 1 (Start): 3-Line Side Menu + Fluid Always-Visible Brand Mark */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial">
             <button
               type="button"
               onClick={handleOpenDrawer}
@@ -160,53 +158,16 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                 borderColor: theme.borderColor,
                 color: theme.inkColor,
               }}
-              className={`w-8 h-8 sm:w-10 sm:h-10 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
+              className={`w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
             >
-              <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
+              <Menu className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
             </button>
 
-            {mode === 'main' ? (
-              <a
-                href="#top"
-                aria-label={isEn ? 'Al-Shamsawiya' : 'منظومة الشمساوية'}
-                className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink focus-visible:outline-none"
-              >
-                <AlShamsBrandIcon
-                  size="sm"
-                  isDark={theme.isDarkTheme}
-                  className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
-                />
-                <div className="hidden md:block min-w-0 leading-tight">
-                  <span
-                    style={{ color: theme.inkColor }}
-                    className="block text-sm sm:text-base font-black tracking-tight truncate"
-                  >
-                    {isEn ? 'Al-Shamsawiya' : 'الشمساوية'}
-                  </span>
-                </div>
-              </a>
-            ) : (
-              <button
-                type="button"
-                onClick={onGoHome}
-                aria-label={isEn ? 'Al-Shamsawiya' : 'منظومة الشمساوية'}
-                className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink focus-visible:outline-none text-start cursor-pointer"
-              >
-                <AlShamsBrandIcon
-                  size="sm"
-                  isDark={theme.isDarkTheme}
-                  className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
-                />
-                <div className="hidden md:block min-w-0 leading-tight">
-                  <span
-                    style={{ color: theme.inkColor }}
-                    className="block text-sm sm:text-base font-black tracking-tight truncate"
-                  >
-                    {isEn ? 'Al-Shamsawiya' : 'الشمساوية'}
-                  </span>
-                </div>
-              </button>
-            )}
+            <LandingBrandMark
+              theme={theme}
+              isEn={isEn}
+              onNavigateHome={mode === 'funnel' ? onGoHome : undefined}
+            />
           </div>
 
           {/* Zone 2: Concise Single-Line Navigation Links (Desktop Only) */}
@@ -299,16 +260,31 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
             </button>
           </nav>
 
-          {/* Zone 3 (End): "Start Free" + Sleek AR/EN Toggle + Day/Night + Audio */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Zone 3 (End): Compact Icon Controls — Start Free + Audio + Download + Language + Theme */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenRegister}
+              aria-label={isEn ? 'Start Free — Create Account' : 'ابدأ مجاناً — افتح حسابك'}
+              title={isEn ? 'Start Free' : 'ابدأ مجاناً'}
               style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
-              className={`px-2.5 sm:px-5 h-8 sm:h-10 ${theme.buttonRadius} text-[11px] sm:text-sm font-black whitespace-nowrap shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs`}
+              className={`w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} inline-flex items-center justify-center shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs active:scale-95`}
             >
-              {isEn ? 'Start Free' : 'ابدأ مجاناً'}
+              <UserPlus className="w-4 h-4" />
             </button>
+
+            {!isPreview && (
+              <AlShamsAudioPlayer
+                ref={externalAudioRef}
+                variant="header_icon"
+                buttonRadiusClass={theme.buttonRadius}
+                buttonStyle={{
+                  backgroundColor: theme.softSurfaceBg,
+                  borderColor: theme.borderColor,
+                  color: theme.inkColor,
+                }}
+              />
+            )}
 
             <AppDownloadMenuButton
               buttonStyle={{
@@ -317,7 +293,7 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                 color: theme.inkColor,
               }}
               buttonRadiusClass={theme.buttonRadius}
-              sizeClass="w-8 h-8 sm:w-10 sm:h-10"
+              sizeClass="w-8 h-8 sm:w-9 sm:h-9"
             />
 
             <button
@@ -330,7 +306,7 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                 borderColor: theme.borderColor,
                 color: theme.inkColor,
               }}
-              className={`h-8 sm:h-10 px-2 sm:px-3 ${theme.buttonRadius} border text-[11px] sm:text-xs font-black shrink-0 hover:opacity-85 transition cursor-pointer`}
+              className={`inline-flex items-center justify-center min-w-8 h-8 sm:min-w-9 sm:h-9 px-1.5 sm:px-2.5 ${theme.buttonRadius} border text-[11px] sm:text-xs font-black shrink-0 hover:opacity-85 transition cursor-pointer`}
             >
               {isEn ? 'عربي' : 'EN'}
             </button>
@@ -362,35 +338,24 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                   borderColor: theme.borderColor,
                   color: theme.inkColor,
                 }}
-                className={`w-8 h-8 sm:w-10 sm:h-10 ${theme.buttonRadius} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
+                className={`flex w-8 h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
               >
                 {theme.isDarkTheme ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
             )}
 
             {!isPreview && (
-              <PWAInstallButton
-                variant="landing"
-                buttonRadiusClass={theme.buttonRadius}
-                buttonStyle={{
-                  backgroundColor: theme.accentBg,
-                  borderColor: theme.accentBg,
-                  color: theme.accentInk,
-                }}
-              />
-            )}
-
-            {!isPreview && (
-              <AlShamsAudioPlayer
-                ref={activeAudioRef}
-                variant="header_icon"
-                buttonRadiusClass={theme.buttonRadius}
-                buttonStyle={{
-                  backgroundColor: theme.softSurfaceBg,
-                  borderColor: theme.borderColor,
-                  color: theme.inkColor,
-                }}
-              />
+              <div className="hidden sm:inline-flex shrink-0">
+                <PWAInstallButton
+                  variant="landing"
+                  buttonRadiusClass={theme.buttonRadius}
+                  buttonStyle={{
+                    backgroundColor: theme.accentBg,
+                    borderColor: theme.accentBg,
+                    color: theme.accentInk,
+                  }}
+                />
+              </div>
             )}
           </div>
         </div>

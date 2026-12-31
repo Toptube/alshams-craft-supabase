@@ -1134,7 +1134,7 @@ export const DEFAULT_LANDING_CMS_CONFIG: LandingCmsConfig = {
     description:
       'المنظومة الأولى المصممة على يد حرفيين لأجل صناع وفناني وموردي مصر والوطن العربي.. هنا حساباتك مضبوطة، خاماتك موحدة، ومساعدك الذكي دايماً جنبك.',
     ctaText: 'ادخل إلى منظومة الشمساوية',
-    anthemHintText: 'يصاحبه نشيد المنظومة الترحيبي',
+    anthemHintText: 'يصاحبه صوت المنظومة الترحيبي',
   },
   aboutPageConfig: DEFAULT_ABOUT_PAGE_CMS,
 };

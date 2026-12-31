@@ -12,7 +12,7 @@ export interface AlShamsAudioPlayerHandle {
 interface AlShamsAudioPlayerProps {
   className?: string;
   autoPlayOnMount?: boolean;
-  variant?: 'pill' | 'header_icon';
+  variant?: 'pill' | 'header_icon' | 'hero_icon';
   buttonStyle?: React.CSSProperties;
   buttonRadiusClass?: string;
 }
@@ -99,6 +99,30 @@ export const AlShamsAudioPlayer = forwardRef<AlShamsAudioPlayerHandle, AlShamsAu
       };
     }, []);
 
+    if (variant === 'hero_icon') {
+      return (
+        <div className={`inline-flex items-center shrink-0 ${className}`}>
+          <audio ref={audioRef} src={anthemUrl} preload="auto" />
+          <button
+            type="button"
+            onClick={togglePlay}
+            style={buttonStyle}
+            className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer select-none active:scale-95 ${
+              isPlaying ? 'ring-2 ring-amber-400/70 border-amber-400' : ''
+            }`}
+            title={isPlaying ? 'إيقاف صوت الشمساوية' : 'تشغيل صوت الشمساوية'}
+            aria-label={isPlaying ? 'إيقاف صوت الشمساوية' : 'تشغيل صوت الشمساوية'}
+          >
+            {isPlaying ? (
+              <Pause className="w-4 h-4 text-amber-500 fill-current" />
+            ) : (
+              <Volume2 className="w-4 h-4" />
+            )}
+          </button>
+        </div>
+      );
+    }
+
     if (variant === 'header_icon') {
       return (
         <div className={`inline-flex items-center shrink-0 ${className}`}>
@@ -107,16 +131,16 @@ export const AlShamsAudioPlayer = forwardRef<AlShamsAudioPlayerHandle, AlShamsAu
             type="button"
             onClick={togglePlay}
             style={buttonStyle}
-            className={`w-8 h-8 sm:w-10 sm:h-10 ${buttonRadiusClass} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer select-none active:scale-95 ${
-              isPlaying ? 'ring-2 ring-amber-400/50' : ''
+            className={`w-8 h-8 sm:w-9 sm:h-9 ${buttonRadiusClass} border flex items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer select-none active:scale-95 ${
+              isPlaying ? 'ring-2 ring-amber-400/70 border-amber-400' : ''
             }`}
-            title={isPlaying ? 'إيقاف نشيد الشمساوية' : 'تشغيل نشيد الشمساوية'}
-            aria-label={isPlaying ? 'إيقاف النشيد' : 'تشغيل النشيد'}
+            title={isPlaying ? 'إيقاف صوت الشمساوية' : 'تشغيل صوت الشمساوية'}
+            aria-label={isPlaying ? 'إيقاف صوت الشمساوية' : 'تشغيل صوت الشمساوية'}
           >
             {isPlaying ? (
-              <Pause className="w-4 h-4 text-amber-500 fill-current" />
+              <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 fill-current" />
             ) : (
-              <Volume2 className="w-4 h-4" />
+              <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             )}
           </button>
         </div>
@@ -135,8 +159,8 @@ export const AlShamsAudioPlayer = forwardRef<AlShamsAudioPlayerHandle, AlShamsAu
               ? 'bg-amber-500 text-stone-950 border-amber-400 ring-2 ring-amber-400/30'
               : 'bg-stone-100 hover:bg-amber-50 dark:bg-stone-850 dark:hover:bg-amber-950/30 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:border-amber-400'
           }`}
-          title={isPlaying ? 'إيقاف نشيد الشمساوية' : 'تشغيل نشيد الشمساوية 🎵'}
-          aria-label={isPlaying ? 'إيقاف النشيد' : 'تشغيل النشيد'}
+          title={isPlaying ? 'إيقاف صوت الشمساوية' : 'تشغيل صوت الشمساوية'}
+          aria-label={isPlaying ? 'إيقاف صوت الشمساوية' : 'تشغيل صوت الشمساوية'}
         >
           <Volume2 className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isPlaying ? 'text-stone-950 animate-pulse' : 'text-amber-600 dark:text-amber-400'}`} />
           {isPlaying ? (
@@ -144,7 +168,6 @@ export const AlShamsAudioPlayer = forwardRef<AlShamsAudioPlayerHandle, AlShamsAu
           ) : (
             <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current text-stone-700 dark:text-stone-300 ml-0.5" />
           )}
-          <span className="hidden xl:inline text-[11px] font-black">النشيد</span>
         </button>
       </div>
     );

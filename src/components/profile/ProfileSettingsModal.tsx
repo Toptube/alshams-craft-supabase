@@ -78,6 +78,8 @@ import {
   ChevronDown,
   ChevronUp,
   Truck,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { supabase, supabaseConfig } from '../../lib/supabase';
@@ -371,6 +373,33 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   const handleToggleSound = () => {
     const next = toggleSound();
     setSoundActive(next);
+  };
+
+  // Global text scale (zoom 50%–200%, step 10%)
+  const [textScalePct, setTextScalePct] = useState<number>(() => {
+    if (typeof window === 'undefined') return 100;
+    try {
+      const raw = localStorage.getItem('alshams_text_scale');
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) {
+          return Math.min(200, Math.max(50, Math.round(parsed / 10) * 10));
+        }
+      }
+    } catch {}
+    return 100;
+  });
+
+  const applyTextScale = (nextPct: number) => {
+    const clamped = Math.min(200, Math.max(50, Math.round(nextPct / 10) * 10));
+    setTextScalePct(clamped);
+    try {
+      localStorage.setItem('alshams_text_scale', String(clamped));
+    } catch {}
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--alshams-text-scale', String(clamped / 100));
+    }
+    playTapSound();
   };
 
   // Factory reset state
@@ -1722,6 +1751,59 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Font Size / Global Zoom Setting (50%–200%, step 10%) */}
+              <div className="sm:col-span-2 p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-stone-800 dark:text-stone-200">
+                    حجم الخط
+                  </div>
+                  <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                    كبّر أو صغّر حجم الخطوط والواجهة بالكامل من 50% حتى 200%
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+                  <div
+                    dir="ltr"
+                    className="inline-flex items-center gap-1.5 bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applyTextScale(textScalePct - 10)}
+                      disabled={textScalePct <= 50}
+                      aria-label="تصغير حجم الخط"
+                      title="تصغير حجم الخط (-10%)"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center bg-stone-100 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-stone-700 dark:text-stone-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+                    >
+                      <ZoomOut size={16} />
+                    </button>
+                    <span
+                      className="min-w-[3.25rem] text-center text-xs font-black font-mono tabular-nums text-stone-900 dark:text-amber-300 select-none"
+                      aria-live="polite"
+                    >
+                      {textScalePct}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => applyTextScale(textScalePct + 10)}
+                      disabled={textScalePct >= 200}
+                      aria-label="تكبير حجم الخط"
+                      title="تكبير حجم الخط (+10%)"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center bg-stone-100 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-stone-700 dark:text-stone-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+                    >
+                      <ZoomIn size={16} />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => applyTextScale(100)}
+                    disabled={textScalePct === 100}
+                    className="px-3 py-2 rounded-xl text-xs font-bold bg-stone-200 dark:bg-stone-700 hover:bg-stone-300 dark:hover:bg-stone-600 text-stone-800 dark:text-stone-100 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition shrink-0"
+                  >
+                    إرجاع للطبيعي
+                  </button>
+                </div>
+              </div>
 
               {/* Wholesale margin discount percent (Artisans only) */}
               {!isSupplier && (

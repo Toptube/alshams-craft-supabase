@@ -23,6 +23,11 @@ import {
   Users,
   Wallet,
   X,
+  Globe,
+  Moon,
+  Sun,
+  Volume2,
+  Pause,
 } from 'lucide-react';
 import { WorldLandingThemeSpec } from '../../lib/landingThemes';
 import { WORLD_STOREFRONT_THEMES_LIST } from '../../lib/storefrontThemes';
@@ -569,7 +574,11 @@ const LiveSystemMiniSimulation: React.FC<{
               style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
               className={`px-3.5 py-2 ${theme.buttonRadius} text-xs font-black flex items-center gap-1.5 cursor-pointer hover:opacity-90`}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${!isOnlineSync ? '' : 'animate-spin'}`} style={{ animationDuration: '4s' }} />
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full shrink-0 ${isOnlineSync ? 'bg-emerald-400' : 'bg-amber-300'}`}
+              />
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {isEn
                   ? isOnlineSync
@@ -1144,6 +1153,10 @@ interface LandingSystemsDrawerProps {
   onOpenPackages?: () => void;
   onOpenAbout?: () => void;
   isEn?: boolean;
+  onToggleLanguage?: () => void;
+  onToggleTheme?: () => void;
+  onToggleAudio?: () => void;
+  isAudioPlaying?: boolean;
 }
 
 /**
@@ -1161,6 +1174,10 @@ export const LandingSystemsDrawer: React.FC<LandingSystemsDrawerProps> = ({
   onOpenPackages,
   onOpenAbout,
   isEn = false,
+  onToggleLanguage,
+  onToggleTheme,
+  onToggleAudio,
+  isAudioPlaying = false,
 }) => {
   const catalog = getLandingSystemsCatalog(isEn);
   const [audience, setAudience] = useState<LandingAudience>('artisan');
@@ -1208,6 +1225,88 @@ export const LandingSystemsDrawer: React.FC<LandingSystemsDrawerProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Mobile-only Quick Controls (moved from top header on < 640px: Language + Theme + Audio) */}
+        {(onToggleLanguage || onToggleTheme || onToggleAudio) && (
+          <div
+            className="sm:hidden px-3 py-2.5 border-b flex items-center gap-2 shrink-0"
+            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
+          >
+            {onToggleLanguage && (
+              <button
+                type="button"
+                onClick={onToggleLanguage}
+                style={{
+                  backgroundColor: theme.softSurfaceBg,
+                  borderColor: theme.borderColor,
+                  color: theme.inkColor,
+                }}
+                className={`flex-1 h-9 px-2.5 ${theme.buttonRadius} border text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85 transition`}
+              >
+                <Globe className="w-3.5 h-3.5 shrink-0" />
+                <span>{isEn ? 'عربي' : 'EN'}</span>
+              </button>
+            )}
+
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                style={{
+                  backgroundColor: theme.softSurfaceBg,
+                  borderColor: theme.borderColor,
+                  color: theme.inkColor,
+                }}
+                className={`flex-1 h-9 px-2.5 ${theme.buttonRadius} border text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85 transition`}
+              >
+                {theme.isDarkTheme ? (
+                  <Sun className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {isEn
+                    ? theme.isDarkTheme
+                      ? 'Light'
+                      : 'Dark'
+                    : theme.isDarkTheme
+                    ? 'نهاري'
+                    : 'ليلي'}
+                </span>
+              </button>
+            )}
+
+            {onToggleAudio && (
+              <button
+                type="button"
+                onClick={onToggleAudio}
+                style={{
+                  backgroundColor: theme.softSurfaceBg,
+                  borderColor: theme.borderColor,
+                  color: theme.inkColor,
+                }}
+                className={`flex-1 h-9 px-2.5 ${theme.buttonRadius} border text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85 transition ${
+                  isAudioPlaying ? 'ring-2 ring-amber-400/50' : ''
+                }`}
+              >
+                {isAudioPlaying ? (
+                  <Pause className="w-3.5 h-3.5 shrink-0 text-amber-500 fill-current" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {isEn
+                    ? isAudioPlaying
+                      ? 'Pause'
+                      : 'Audio'
+                    : isAudioPlaying
+                    ? 'إيقاف'
+                    : 'الصوت'}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Two Main Tracks: Artisans vs Suppliers */}
         <div className="p-3 border-b shrink-0" style={{ borderColor: theme.borderColor }}>

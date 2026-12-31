@@ -2060,7 +2060,7 @@ export const AdminLandingCmsPage: React.FC<AdminLandingCmsPageProps> = ({
                     welcomeGate: { ...p.welcomeGate, anthemHintText: e.target.value },
                   }))
                 }
-                placeholder="ملاحظة النشيد"
+                placeholder="ملاحظة الصوت"
                 className="px-3 py-2 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border text-xs font-bold"
               />
             </div>
