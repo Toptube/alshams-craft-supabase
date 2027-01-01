@@ -1816,10 +1816,12 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
       window.dispatchEvent(new CustomEvent('alshams_products_changed'));
       setExistingRecordId(recordId);
       pendingNewIdRef.current = null;
+      let storeSynced = true;
       if (savedRecord.inStore || savedRecord.inMarket) {
-        await publishProductToMarketplace(savedRecord, profile).catch(() => {});
+        const pubRes = await publishProductToMarketplace(savedRecord, profile).catch(() => null);
+        storeSynced = Boolean(pubRes?.cloudSynced);
       }
-      let cloudSynced = false;
+      let catalogSynced = false;
       try {
         const primaryName = basicMaterials.find((m) => m.id === cordTypeId)?.materialName;
         if (tenantId) {
@@ -1829,12 +1831,12 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
             if (isPending(tenantId, savedRecord.id) && navigator.onLine) await flushProductSync(tenantId);
           };
           await Promise.race([attempt().catch(() => {}), new Promise((r) => setTimeout(r, 6000))]);
-          cloudSynced = !isPending(tenantId, savedRecord.id);
+          catalogSynced = !isPending(tenantId, savedRecord.id);
         }
-      } catch (e) {
-        console.warn('Supabase product sync deferred:', e);
-        cloudSynced = false;
+      } catch {
+        catalogSynced = false;
       }
+      const cloudSynced = catalogSynced && storeSynced;
 
       setSyncStatus(cloudSynced ? 'synced' : 'local_only');
 
@@ -1878,7 +1880,7 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
       setSaveStatus(
         cloudSynced
           ? `تم حفظ المنتج #${serialNum} (${productCode}) ومزامنته سحابياً مع كل أجهزتك بنجاح!`
-          : `تم حفظ المنتج #${serialNum} (${productCode}) وسيتم رفعه سحابياً تلقائياً فور توفر الاتصال.`
+          : 'اتحفظ على جهازك، وهنرفعه أول ما المشكلة تتحل'
       );
       setTimeout(() => setSaveStatus(''), 3500);
 

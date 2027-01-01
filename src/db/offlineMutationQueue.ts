@@ -298,9 +298,29 @@ export async function flushOfflineMutations(): Promise<{ synced: number; remaini
             if (!error) success = true;
           }
         } else if (item.type === 'product_upsert') {
+          const payload = { ...(item.payload || {}) };
+          const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+          if (payload.id && !uuidRe.test(String(payload.id))) {
+            try {
+              const mapKey = 'alshams_product_uuid_map_v1';
+              const map: Record<string, string> = JSON.parse(localStorage.getItem(mapKey) || '{}');
+              const localId = String(payload.id);
+              if (!map[localId] || !uuidRe.test(map[localId])) {
+                map[localId] =
+                  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                    ? crypto.randomUUID()
+                    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+                        const r = (Math.random() * 16) | 0;
+                        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+                      });
+                localStorage.setItem(mapKey, JSON.stringify(map));
+              }
+              payload.id = map[localId];
+            } catch {}
+          }
           const { error } = await supabase
             .from('products')
-            .upsert(item.payload, { onConflict: 'id' });
+            .upsert(payload, { onConflict: 'id' });
           if (!error) success = true;
         } else if (item.type === 'order_create') {
           const { error } = await supabase

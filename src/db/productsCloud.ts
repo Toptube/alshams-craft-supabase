@@ -3,6 +3,7 @@ import { tenantStorage } from './dexieDB';
 import type { SavedProductRecord, UserProfile } from '../types';
 import { publishProductToMarketplace, fetchWorkshopMarketplaceProducts } from './marketplaceCloud';
 import { flushOfflineMutations, getPendingOfflineMutationsCount } from './offlineMutationQueue';
+import { resolveRealWorkshopId } from './supabaseService';
 import {
   maybeUploadDataUrlToStorage,
   maybeUploadGalleryToStorage,
@@ -14,10 +15,124 @@ import {
   clearPending,
   pendingCount,
   emitSyncStatus,
+  setLastSyncError,
+  clearLastSyncError,
+  getLastSyncError,
   PRODUCTS_DIRTY_EVENT,
   PRODUCTS_PULLED_EVENT,
   type PendingEntry,
 } from './productSyncQueue';
+
+export { resolveRealWorkshopId };
+
+/**
+ * خريطة تحويل ثنائية الاتجاه بين معرّف المنتج المحلي (مثل prod_dir_...) و UUID صالح لجدول products في Supabase
+ * من غير أي migration أو تعديل أو مسح للبيانات المحلية.
+ */
+const UUID_MAP_KEY = 'alshams_product_uuid_map_v1';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function readUuidMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(UUID_MAP_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeUuidMap(map: Record<string, string>): void {
+  try {
+    localStorage.setItem(UUID_MAP_KEY, JSON.stringify(map));
+  } catch {
+    /* localStorage غير متاح */
+  }
+}
+
+function generateProductUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+/** يحوّل أي معرّف منتج محلي إلى UUID صالح وثابت لنفس المنتج (ويرجع الـ UUID كما هو لو صالح أصلاً) */
+export function toProductUuid(localId: string): string {
+  const clean = String(localId || '').trim();
+  if (!clean) return generateProductUuid();
+  if (UUID_RE.test(clean)) return clean;
+  const map = readUuidMap();
+  const existing = map[clean];
+  if (existing && UUID_RE.test(existing)) return existing;
+  const nextUuid = generateProductUuid();
+  map[clean] = nextUuid;
+  writeUuidMap(map);
+  return nextUuid;
+}
+
+/** يحوّل UUID راجع من السحابة إلى معرّف المنتج المحلي المطابق إن وجد في الخريطة */
+export function fromProductUuid(uuid: string): string {
+  const clean = String(uuid || '').trim();
+  if (!clean) return clean;
+  const map = readUuidMap();
+  for (const [localId, mappedUuid] of Object.entries(map)) {
+    if (mappedUuid === clean) return localId;
+  }
+  return clean;
+}
+
+function registerUuidMapping(localId: string, uuid: string): void {
+  const cleanLocal = String(localId || '').trim();
+  const cleanUuid = String(uuid || '').trim();
+  if (!cleanLocal || !cleanUuid || UUID_RE.test(cleanLocal) || !UUID_RE.test(cleanUuid)) return;
+  const map = readUuidMap();
+  if (map[cleanLocal] !== cleanUuid) {
+    map[cleanLocal] = cleanUuid;
+    writeUuidMap(map);
+  }
+}
+
+export function formatProductSyncError(err: any): { message: string; code?: string } {
+  const raw = String(err?.message || err?.error_description || err || '').trim();
+  const code = err?.code ? String(err.code) : undefined;
+  const lower = raw.toLowerCase();
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { message: 'مفيش اتصال بالإنترنت حالياً', code: 'OFFLINE' };
+  }
+  if (code === '22P02' || lower.includes('invalid input syntax for type uuid')) {
+    return { message: 'صيغة معرّف المنتج غير صالحة (UUID)', code: code || '22P02' };
+  }
+  if (code === '42501' || lower.includes('row-level security') || lower.includes('permission denied')) {
+    return { message: 'رفض صلاحية الحفظ السحابي (RLS)', code: code || '42501' };
+  }
+  if (code === '23503' || lower.includes('foreign key')) {
+    return { message: 'معرّف الورشة غير مطابق في السحابة', code: code || '23503' };
+  }
+  if (code === '401' || code === 'PGRST301' || lower.includes('jwt') || lower.includes('unauthorized')) {
+    return { message: 'انتهت جلسة الدخول — سجّل دخولك تاني', code: code || '401' };
+  }
+  if (lower.includes('failed to fetch') || lower.includes('network') || lower.includes('timeout')) {
+    return { message: 'تعذر الاتصال بالسحابة حالياً', code: code || 'NETWORK' };
+  }
+  const shortRaw = raw.length > 90 ? `${raw.slice(0, 87)}...` : raw;
+  return { message: shortRaw || 'تعذر رفع المنتج للسحابة', code };
+}
+
+function recordSyncError(workshopId: string, err: any, pending?: number): { message: string; code?: string } {
+  const info = formatProductSyncError(err);
+  if (workshopId) {
+    setLastSyncError(workshopId, info.message, info.code);
+    const count = typeof pending === 'number' ? pending : pendingCount(workshopId);
+    const offline = info.code === 'OFFLINE';
+    emitSyncStatus(workshopId, offline ? 'offline' : 'error', count, info.message);
+  }
+  return info;
+}
 
 /**
  * مزامنة أرشيف المنتجات مع جدول products في Supabase
@@ -69,7 +184,7 @@ export function productToCloudRow(record: SavedProductRecord, workshopId: string
   ];
 
   return {
-    id: record.id,
+    id: toProductUuid(record.id),
     workshop_id: workshopId,
     product_name: record.productName,
     product_code: record.productCode ?? null,
@@ -111,6 +226,7 @@ export async function upsertProductToCloud(
   workshopId: string,
   primaryMaterialName?: string
 ): Promise<boolean> {
+  const cloudWorkshopId = await resolveRealWorkshopId(workshopId);
   let enrichedRecord = record;
   try {
     const needsMainUpload = typeof record.imageUrl === 'string' && record.imageUrl.startsWith('data:image/');
@@ -136,15 +252,26 @@ export async function upsertProductToCloud(
 
   const { error } = await supabase
     .from('products')
-    .upsert(productToCloudRow(enrichedRecord, workshopId, primaryMaterialName), { onConflict: 'id' });
-  if (error) console.warn('[productsCloud] upsert failed:', error.message);
-  return !error;
+    .upsert(productToCloudRow(enrichedRecord, cloudWorkshopId, primaryMaterialName), { onConflict: 'id' });
+  if (error) {
+    recordSyncError(workshopId, error);
+    return false;
+  }
+  if (pendingCount(workshopId) === 0) {
+    clearLastSyncError(workshopId);
+  }
+  return true;
 }
 
 export async function deleteProductFromCloud(productId: string, workshopId: string): Promise<boolean> {
-  const { error } = await supabase.from('products').delete().eq('id', productId).eq('workshop_id', workshopId);
-  if (error) console.warn('[productsCloud] delete failed:', error.message);
-  return !error;
+  const cloudWorkshopId = await resolveRealWorkshopId(workshopId);
+  const cloudId = toProductUuid(productId);
+  const { error } = await supabase.from('products').delete().eq('id', cloudId).eq('workshop_id', cloudWorkshopId);
+  if (error) {
+    recordSyncError(workshopId, error);
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -174,7 +301,7 @@ export async function permanentlyDeleteProduct(
       clearPending(workshopId, { [record.id]: pendingEntry });
     }
   } catch (err) {
-    console.warn('[productsCloud] local hardDelete failed:', err);
+    recordSyncError(workshopId, err);
   }
 
   // 2) Cloud DB delete (products + marketplace_products) + Storage media cleanup in parallel
@@ -229,6 +356,7 @@ async function doFlush(workshopId: string): Promise<number> {
   const snapshot = getPending(workshopId);
   const ids = Object.keys(snapshot);
   if (ids.length === 0) {
+    clearLastSyncError(workshopId);
     emitSyncStatus(workshopId, 'idle', 0);
     return 0;
   }
@@ -238,12 +366,18 @@ async function doFlush(workshopId: string): Promise<number> {
   }
   const { data } = await supabase.auth.getSession();
   if (!data.session) {
-    emitSyncStatus(workshopId, 'idle', ids.length);
+    const authErr = formatProductSyncError({ code: '401', message: 'no active session' });
+    setLastSyncError(workshopId, authErr.message, authErr.code);
+    emitSyncStatus(workshopId, 'error', ids.length, authErr.message);
     return ids.length;
   }
 
+  const cloudWorkshopId = await resolveRealWorkshopId(workshopId);
+
   emitSyncStatus(workshopId, 'syncing', ids.length);
   let hadError = false;
+  let lastErrorMsg: string | null = null;
+
   for (let i = 0; i < ids.length; i += 100) {
     const chunkIds = ids.slice(i, i + 100);
     const rows: any[] = [];
@@ -254,28 +388,43 @@ async function doFlush(workshopId: string): Promise<number> {
         done[id] = snapshot[id];
         continue;
       }
-      rows.push(productToCloudRow(record, workshopId, snapshot[id].primaryMaterialName));
+      rows.push(productToCloudRow(record, cloudWorkshopId, snapshot[id].primaryMaterialName));
       done[id] = snapshot[id];
     }
     if (rows.length > 0) {
       try {
         const { error } = await supabase.from('products').upsert(rows, { onConflict: 'id' });
         if (error) {
-          console.warn('[productsCloud] sync chunk failed:', error.message);
+          const info = formatProductSyncError(error);
+          setLastSyncError(workshopId, info.message, info.code);
+          lastErrorMsg = info.message;
           hadError = true;
+          // لا نمسح العناصر الفاشلة من الطابور أبداً
           continue;
         }
       } catch (err) {
-        console.warn('[productsCloud] sync chunk failed (network):', err);
+        const info = formatProductSyncError(err);
+        setLastSyncError(workshopId, info.message, info.code);
+        lastErrorMsg = info.message;
         hadError = true;
+        // لا نمسح العناصر الفاشلة من الطابور أبداً
         continue;
       }
     }
     clearPending(workshopId, done);
   }
+
   const remaining = pendingCount(workshopId);
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  emitSyncStatus(workshopId, remaining === 0 ? 'idle' : offline ? 'offline' : hadError ? 'error' : 'idle', remaining);
+  if (!hadError && remaining === 0) {
+    clearLastSyncError(workshopId);
+  }
+  emitSyncStatus(
+    workshopId,
+    remaining === 0 ? 'idle' : offline ? 'offline' : hadError ? 'error' : 'idle',
+    remaining,
+    hadError ? lastErrorMsg : null
+  );
   return remaining;
 }
 
@@ -284,10 +433,11 @@ const pulling = new Map<string, Promise<number>>();
 
 function rowToRecord(row: any, workshopId: string): SavedProductRecord {
   const specs = row.specs || {};
+  const localId = fromProductUuid(row.id);
   return {
-    id: row.id,
+    id: localId,
     tenantId: workshopId,
-    workshopId,
+    workshopId: row.workshop_id || workshopId,
     productName: row.product_name,
     productCode: row.product_code ?? undefined,
     productSerialNumber: row.serial_number ?? undefined,
@@ -331,19 +481,23 @@ function rowToRecord(row: any, workshopId: string): SavedProductRecord {
 }
 
 async function applyRemoteRow(row: any, workshopId: string): Promise<boolean> {
+  if (row?.local_record?.id && row?.id) {
+    registerUuidMapping(String(row.local_record.id), String(row.id));
+  }
+  const localId = fromProductUuid(row.id);
   const remoteUpdated = Date.parse(row.updated_at) || 0;
-  const local = await tenantStorage.getProductById(workshopId, row.id);
-  const pending = getPending(workshopId)[row.id];
+  const local = await tenantStorage.getProductById(workshopId, localId);
+  const pending = getPending(workshopId)[localId];
 
   if (local && (local.updatedAt || 0) >= remoteUpdated) {
-    if ((local.updatedAt || 0) > remoteUpdated && !pending) markManyDirty(workshopId, [row.id]);
+    if ((local.updatedAt || 0) > remoteUpdated && !pending) markManyDirty(workshopId, [localId]);
     return false;
   }
 
   const rec: any = row.local_record ? { ...row.local_record } : rowToRecord(row, workshopId);
-  rec.id = row.id;
+  rec.id = localId;
   rec.tenantId = workshopId;
-  rec.workshopId = workshopId;
+  rec.workshopId = row.workshop_id || workshopId;
   rec.isActive = row.is_active !== false;
   rec.updatedAt = remoteUpdated || Date.now();
   if (rec.inStore === undefined && local?.inStore !== undefined) rec.inStore = local.inStore;
@@ -351,7 +505,7 @@ async function applyRemoteRow(row: any, workshopId: string): Promise<boolean> {
   if (rec.isMarketplaceApproved === undefined && local?.isMarketplaceApproved !== undefined) rec.isMarketplaceApproved = local.isMarketplaceApproved;
   if (!rec.imageUrl) rec.imageUrl = local?.imageUrl || row.image_url || undefined;
   await tenantStorage.applyRemoteProduct(rec);
-  if (pending) clearPending(workshopId, { [row.id]: pending });
+  if (pending) clearPending(workshopId, { [localId]: pending });
   return true;
 }
 
@@ -369,6 +523,8 @@ async function doPull(workshopId: string): Promise<number> {
   const { data } = await supabase.auth.getSession();
   if (!data.session) return 0;
 
+  const cloudWorkshopId = await resolveRealWorkshopId(workshopId);
+
   let cursor: string | null = null;
   try {
     cursor = localStorage.getItem(cursorKey(workshopId));
@@ -383,6 +539,8 @@ async function doPull(workshopId: string): Promise<number> {
   let from = 0;
   let changed = 0;
   let maxSynced = cursor;
+  let hadPullError = false;
+  let pullErrorMsg: string | null = null;
 
   let useUpdatedAtFallback = false;
 
@@ -390,7 +548,7 @@ async function doPull(workshopId: string): Promise<number> {
     let q = supabase
       .from('products')
       .select('*')
-      .eq('workshop_id', workshopId);
+      .eq('workshop_id', cloudWorkshopId);
 
     if (useUpdatedAtFallback) {
       q = q.order('updated_at', { ascending: true }).order('id', { ascending: true }).range(from, from + PAGE - 1);
@@ -407,14 +565,20 @@ async function doPull(workshopId: string): Promise<number> {
         from = 0;
         continue;
       }
-      console.warn('[productsCloud] pull failed:', error.message);
+      const info = formatProductSyncError(error);
+      setLastSyncError(workshopId, info.message, info.code);
+      hadPullError = true;
+      pullErrorMsg = info.message;
       break;
     }
     for (const row of rows || []) {
       try {
         if (await applyRemoteRow(row, workshopId)) changed++;
       } catch (err) {
-        console.warn('[productsCloud] apply failed for', row.id, err);
+        const info = formatProductSyncError(err);
+        setLastSyncError(workshopId, info.message, info.code);
+        hadPullError = true;
+        pullErrorMsg = info.message;
       }
       const syncStamp = row.synced_at || row.updated_at;
       if (syncStamp && (!maxSynced || Date.parse(syncStamp) > Date.parse(maxSynced))) maxSynced = syncStamp;
@@ -438,7 +602,15 @@ async function doPull(workshopId: string): Promise<number> {
       /* ignore */
     }
   }
-  emitSyncStatus(workshopId, 'idle', pendingCount(workshopId));
+  const remaining = pendingCount(workshopId);
+  const existingErr = getLastSyncError(workshopId);
+  if (hadPullError) {
+    emitSyncStatus(workshopId, 'error', remaining, pullErrorMsg);
+  } else if (remaining > 0 && existingErr) {
+    emitSyncStatus(workshopId, 'error', remaining, existingErr.message);
+  } else {
+    emitSyncStatus(workshopId, 'idle', remaining);
+  }
   return changed;
 }
 
@@ -456,10 +628,13 @@ export async function syncAllWorkshopProductsAndStore(profile: UserProfile): Pro
   pulled: number;
   pendingRemaining: number;
 }> {
-  const workshopId = profile.tenantId || profile.workshopId || profile.id || '';
-  if (!workshopId || workshopId === 'workshop_demo' || workshopId === '00000000-0000-0000-0000-000000000000') {
+  const localWorkshopId = profile.tenantId || profile.workshopId || profile.id || '';
+  if (!localWorkshopId || localWorkshopId === 'workshop_demo' || localWorkshopId === '00000000-0000-0000-0000-000000000000') {
     return { pushedCatalog: 0, pushedStore: 0, pulled: 0, pendingRemaining: 0 };
   }
+
+  const cloudWorkshopId = await resolveRealWorkshopId(localWorkshopId, profile);
+  const workshopId = localWorkshopId;
 
   let pushedCatalog = 0;
   let pushedStore = 0;
@@ -471,20 +646,26 @@ export async function syncAllWorkshopProductsAndStore(profile: UserProfile): Pro
     let remoteCatalogIds = new Set<string>();
     const { data: sessData } = await supabase.auth.getSession();
     if (sessData?.session && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-      const { data: rProds } = await supabase
+      const { data: rProds, error: rErr } = await supabase
         .from('products')
         .select('id')
-        .eq('workshop_id', workshopId);
-      if (Array.isArray(rProds)) {
-        remoteCatalogIds = new Set(rProds.map((r: any) => r.id));
-      }
-      const missingIds = localProds.filter((p) => !remoteCatalogIds.has(p.id)).map((p) => p.id);
-      if (missingIds.length > 0) {
-        markManyDirty(workshopId, missingIds);
-        pushedCatalog = missingIds.length;
+        .eq('workshop_id', cloudWorkshopId);
+      if (rErr) {
+        recordSyncError(workshopId, rErr);
+      } else if (Array.isArray(rProds)) {
+        remoteCatalogIds = new Set(rProds.map((r: any) => String(r.id)));
+        const missingIds = localProds
+          .filter((p) => !remoteCatalogIds.has(toProductUuid(p.id)) && !remoteCatalogIds.has(p.id))
+          .map((p) => p.id);
+        if (missingIds.length > 0) {
+          markManyDirty(workshopId, missingIds);
+          pushedCatalog = missingIds.length;
+        }
       }
     }
-  } catch {}
+  } catch (err) {
+    recordSyncError(workshopId, err);
+  }
 
   await flushProductSync(workshopId).catch(() => 0);
   pulled += await pullProductsFromCloud(workshopId).catch(() => 0);
@@ -493,7 +674,7 @@ export async function syncAllWorkshopProductsAndStore(profile: UserProfile): Pro
   try {
     const [localAfterPull, remoteStoreProds] = await Promise.all([
       tenantStorage.getProducts(workshopId),
-      fetchWorkshopMarketplaceProducts(workshopId).catch(() => []),
+      fetchWorkshopMarketplaceProducts(cloudWorkshopId).catch(() => []),
     ]);
 
     const remoteMap = new Map(remoteStoreProds.map((rp) => [rp.id, rp]));
@@ -555,7 +736,7 @@ export async function syncAllWorkshopProductsAndStore(profile: UserProfile): Pro
         const recovered: SavedProductRecord = {
           id: rp.id,
           tenantId: workshopId,
-          workshopId,
+          workshopId: cloudWorkshopId,
           productName: rp.product_name || rp.productName || 'مشغولة يدوية',
           category: (rp.category as any) || 'macrame',
           craftName: rp.craft_name || rp.craftName || rp.category,
@@ -594,7 +775,7 @@ export async function syncAllWorkshopProductsAndStore(profile: UserProfile): Pro
       }
     }
   } catch (err) {
-    console.warn('[syncAllWorkshopProductsAndStore] store reconcile notice:', err);
+    recordSyncError(workshopId, err);
   }
 
   // 3. Flush queued offline mutations (including any fallback marketplace_publish mutations)
@@ -613,6 +794,7 @@ export function startProductSync(workshopId: string): () => void {
   if (!workshopId || typeof window === 'undefined') return () => {};
   let pushTimer: ReturnType<typeof setTimeout> | undefined;
   let fullTimer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
 
   const pushSoon = (ms = 2000) => {
     clearTimeout(pushTimer);
@@ -653,22 +835,27 @@ export function startProductSync(workshopId: string): () => void {
   });
 
   let channel: any = null;
-  try {
-    const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    channel = supabase
-      .channel(`products-sync-${workshopId}-${uniqueSuffix}`)
-      .on(
-        'postgres_changes' as any,
-        { event: '*', schema: 'public', table: 'products', filter: `workshop_id=eq.${workshopId}` },
-        () => {
-          clearTimeout(fullTimer);
-          fullTimer = setTimeout(() => pullProductsFromCloud(workshopId).catch(() => {}), 1000);
-        }
-      )
-      .subscribe();
-  } catch (err) {
-    console.warn('[productsCloud] realtime unavailable, using polling:', err);
-  }
+  resolveRealWorkshopId(workshopId)
+    .then((cloudWorkshopId) => {
+      if (disposed || !cloudWorkshopId) return;
+      try {
+        const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        channel = supabase
+          .channel(`products-sync-${cloudWorkshopId}-${uniqueSuffix}`)
+          .on(
+            'postgres_changes' as any,
+            { event: '*', schema: 'public', table: 'products', filter: `workshop_id=eq.${cloudWorkshopId}` },
+            () => {
+              clearTimeout(fullTimer);
+              fullTimer = setTimeout(() => pullProductsFromCloud(workshopId).catch(() => {}), 1000);
+            }
+          )
+          .subscribe();
+      } catch {
+        // Realtime optional; periodic polling remains active
+      }
+    })
+    .catch(() => {});
 
   const initTimer = setTimeout(() => {
     pullProductsFromCloud(workshopId)
@@ -679,6 +866,7 @@ export function startProductSync(workshopId: string): () => void {
   }, 3000);
 
   return () => {
+    disposed = true;
     clearTimeout(initTimer);
     clearTimeout(pushTimer);
     clearTimeout(fullTimer);

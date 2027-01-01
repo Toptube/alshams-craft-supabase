@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { SavedProductRecord, UserProfile } from '../types';
 import { enqueueOfflineMutation } from './offlineMutationQueue';
+import { resolveRealWorkshopId } from './supabaseService';
 import { matchesWorkshopSlug } from '../utils/slugify';
 import { maybeUploadDataUrlToStorage, maybeUploadGalleryToStorage } from '../services/mediaStorageService';
 
@@ -265,7 +266,8 @@ export async function publishProductToMarketplace(
   status: 'pending_approval' | 'approved' | 'rejected';
   error?: string;
 }> {
-  const workshopId = profile.tenantId || profile.workshopId || profile.id || '';
+  const rawWorkshopId = profile.workshopId || profile.tenantId || profile.id || '';
+  const workshopId = await resolveRealWorkshopId(rawWorkshopId, profile);
   const initialStatus: 'pending_approval' | 'approved' | 'rejected' =
     options?.reSubmitForApproval
       ? 'pending_approval'
@@ -473,10 +475,12 @@ export async function publishProductToMarketplace(
  */
 export async function fetchWorkshopMarketplaceProducts(workshopId: string): Promise<CloudMarketplaceProduct[]> {
   if (!workshopId) return [];
+  const realWorkshopId = await resolveRealWorkshopId(workshopId);
+  const targetWid = realWorkshopId || workshopId;
   const map = new Map<string, CloudMarketplaceProduct>();
 
   try {
-    const res = await fetch(`/api/store/${encodeURIComponent(workshopId)}`);
+    const res = await fetch(`/api/store/${encodeURIComponent(targetWid)}`);
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data?.products)) {
@@ -492,7 +496,7 @@ export async function fetchWorkshopMarketplaceProducts(workshopId: string): Prom
     const { data, error } = await supabase
       .from('marketplace_products')
       .select('*')
-      .eq('workshop_id', workshopId);
+      .eq('workshop_id', targetWid);
     if (!error && Array.isArray(data)) {
       data.forEach((p: any) => {
         const norm = normalizeCloudProduct(p);

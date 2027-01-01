@@ -512,6 +512,80 @@ function getDbClient(req?: AuthenticatedRequest | Request): SupabaseClient {
   return authedReq?.scopedSupabase || supabaseAdminClient;
 }
 
+const SERVER_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const resolvedWorkshopByAuthUidCache = new Map<string, { workshopId: string; expiresAt: number }>();
+
+async function resolveRealWorkshopIdForAuthUser(user: any): Promise<string | null> {
+  const uid = String(user?.id || '').trim();
+  if (!uid) return null;
+
+  const cached = resolvedWorkshopByAuthUidCache.get(uid);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.workshopId;
+  }
+
+  try {
+    // 1. Direct lookup in workshops by owner_id / owner_uid
+    const { data: ownedRows } = await supabaseAdminClient
+      .from('workshops')
+      .select('id')
+      .or(`owner_id.eq.${uid},owner_uid.eq.${uid}`)
+      .order('created_at', { ascending: true })
+      .limit(3);
+    if (Array.isArray(ownedRows) && ownedRows.length > 0) {
+      const metaWid = String(user?.user_metadata?.workshop_id || user?.user_metadata?.workshopId || '').trim();
+      const matched = ownedRows.find((r: any) => r.id === metaWid) || ownedRows[0];
+      if (matched?.id && SERVER_UUID_RE.test(String(matched.id))) {
+        const realId = String(matched.id);
+        resolvedWorkshopByAuthUidCache.set(uid, { workshopId: realId, expiresAt: Date.now() + 60_000 });
+        return realId;
+      }
+    }
+
+    // 2. Fallback lookup in workshops by user email
+    const email = String(user?.email || user?.user_metadata?.email || '').trim();
+    if (email) {
+      const { data: emailRows } = await supabaseAdminClient
+        .from('workshops')
+        .select('id')
+        .ilike('email', email)
+        .order('created_at', { ascending: true })
+        .limit(2);
+      if (Array.isArray(emailRows) && emailRows[0]?.id && SERVER_UUID_RE.test(String(emailRows[0].id))) {
+        const realId = String(emailRows[0].id);
+        resolvedWorkshopByAuthUidCache.set(uid, { workshopId: realId, expiresAt: Date.now() + 60_000 });
+        return realId;
+      }
+    }
+
+    // 3. Fallback lookup in profiles.workshop_id
+    const { data: profRow } = await supabaseAdminClient
+      .from('profiles')
+      .select('workshop_id')
+      .eq('id', uid)
+      .maybeSingle();
+    const profWid = String(profRow?.workshop_id || '').trim();
+    if (profWid && SERVER_UUID_RE.test(profWid) && profWid !== uid) {
+      resolvedWorkshopByAuthUidCache.set(uid, { workshopId: profWid, expiresAt: Date.now() + 60_000 });
+      return profWid;
+    }
+  } catch {
+    // Ignore transient lookup issues; fall through to metadata check
+  }
+
+  const metaFallback = String(
+    user?.user_metadata?.workshop_id ||
+      user?.user_metadata?.workshopId ||
+      user?.user_metadata?.tenant_id ||
+      ''
+  ).trim();
+  if (metaFallback && metaFallback !== uid) {
+    return metaFallback;
+  }
+
+  return null;
+}
+
 // Authentication Middleware via Supabase JWT (strictly verified Bearer JWT — no header email bypass)
 async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   const authHeader = req.headers.authorization;
@@ -545,12 +619,19 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
         const superAdmin = isSuperAdmin(userEmail);
         req.isSuperAdmin = superAdmin;
 
+        const resolvedRealWid = await resolveRealWorkshopIdForAuthUser(user);
         const workshopId = superAdmin
-          ? (req.headers['x-workshop-id'] as string) || req.body?.workshopId || (req.query?.workshopId as string) || 'ALL_WORKSHOPS'
-          : (user.user_metadata?.workshop_id ||
-             user.user_metadata?.workshopId ||
-             user.user_metadata?.tenant_id ||
-             user.id);
+          ? (req.headers['x-workshop-id'] as string) ||
+            req.body?.workshopId ||
+            req.body?.workshop_id ||
+            (req.query?.workshopId as string) ||
+            resolvedRealWid ||
+            'ALL_WORKSHOPS'
+          : resolvedRealWid ||
+            user.user_metadata?.workshop_id ||
+            user.user_metadata?.workshopId ||
+            user.user_metadata?.tenant_id ||
+            user.id;
         req.workshopId = workshopId;
 
         // Create client scoped to authenticated user's JWT for RLS.
@@ -7337,10 +7418,13 @@ app.post('/api/marketplace/publish', requireAuth, async (req: AuthenticatedReque
     const persistent = loadPersistentMarketplaceProducts();
     const existingIndex = persistent.findIndex((p: any) => p.id === product.id);
 
-    // Derive workshop_id strictly from authenticated session for non-super-admins
-    const wid = superAdmin
-      ? String(product.workshop_id || product.workshopId || req.workshopId || '')
-      : String(req.workshopId || req.user?.id || '');
+    // Derive canonical workshops.id strictly from workshops table / authenticated session (never auth.uid())
+    const authUid = String(req.user?.id || '').trim();
+    const resolvedOwnWid = await resolveRealWorkshopIdForAuthUser(req.user);
+    const requestedWid = String(product.workshop_id || product.workshopId || '').trim();
+    let wid = superAdmin
+      ? (requestedWid && requestedWid !== authUid ? requestedWid : resolvedOwnWid || req.workshopId || requestedWid)
+      : resolvedOwnWid || String(req.workshopId || '');
     if (!wid || wid === 'ALL_WORKSHOPS') {
       return res.status(400).json({ error: 'تعذر تحديد معرف الورشة المصرح به' });
     }
@@ -7354,14 +7438,16 @@ app.post('/api/marketplace/publish', requireAuth, async (req: AuthenticatedReque
         .eq('id', product.id)
         .maybeSingle();
       if (data) {
-        if (!superAdmin && data.workshop_id && String(data.workshop_id) !== wid && String(data.workshop_id) !== String(req.user?.id || '')) {
+        if (!superAdmin && data.workshop_id && String(data.workshop_id) !== wid && String(data.workshop_id) !== authUid) {
           return res.status(403).json({ error: 'غير مصرح بتعديل منتج يتبع ورشة أخرى' });
         }
         remoteExisting = data;
       }
     } catch {}
 
-    const finalWid = remoteExisting?.workshop_id ? String(remoteExisting.workshop_id) : wid;
+    // If an older row mistakenly stored auth.uid() as workshop_id, upgrade it to the real workshops.id
+    const existingWid = remoteExisting?.workshop_id ? String(remoteExisting.workshop_id) : '';
+    const finalWid = existingWid && existingWid !== authUid ? existingWid : wid;
     const alreadyApprovedRemotely =
       (existingIndex >= 0 && persistent[existingIndex].workshop_id === finalWid && persistent[existingIndex].status === 'approved') ||
       remoteExisting?.status === 'approved';
@@ -7430,7 +7516,7 @@ app.post('/api/marketplace/publish', requireAuth, async (req: AuthenticatedReque
       cloudError = e?.message;
     }
 
-    if (cloudSynced) {
+    if (cloudSynced && SERVER_UUID_RE.test(String(supaRow.id || ''))) {
       try {
         await supabaseAdminClient
           .from('products')

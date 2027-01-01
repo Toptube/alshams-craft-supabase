@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { db } from '../../db/dexieDB';
+import { toProductUuid, fromProductUuid, resolveRealWorkshopId } from '../../db/productsCloud';
 
 interface ProductsInventoryModalProps {
   isOpen: boolean;
@@ -75,17 +76,18 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
       let list: ProductItem[] = [];
 
       if (workshopId) {
+        const cloudWorkshopId = await resolveRealWorkshopId(workshopId, profile);
         const { data, error } = await supabase
           .from('products')
           .select('*')
-          .eq('workshop_id', workshopId)
+          .eq('workshop_id', cloudWorkshopId)
           .order('created_at', { ascending: false });
 
         if (!error && data) {
           list = data
             .filter((d: any) => d.is_active !== false)
             .map((d: any) => ({
-              id: d.id,
+              id: fromProductUuid(d.id),
               workshop_id: d.workshop_id,
               product_name: d.product_name || d.name || d.local_record?.productName || 'منتج غير مسمى',
               category: d.category || d.specs?.category || d.main_section || 'عام',
@@ -222,9 +224,11 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
 
       await db.products.put(localRecord);
 
+      const cloudWorkshopId = await resolveRealWorkshopId(workshopId, profile);
+      const cloudId = toProductUuid(editingId);
       const cloudPayload: any = {
-        id: editingId,
-        workshop_id: workshopId,
+        id: cloudId,
+        workshop_id: cloudWorkshopId,
         name: cleanName,
         product_name: cleanName,
         category: cleanCategory,
@@ -241,7 +245,7 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
       const { error } = await supabase
         .from('products')
         .update(cloudPayload)
-        .eq('id', editingId);
+        .eq('id', cloudId);
 
       if (error) {
         await supabase
@@ -254,7 +258,7 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
             updated_at: nowIso,
             data: cloudPayload,
           })
-          .eq('id', editingId);
+          .eq('id', cloudId);
       }
 
       setFeedback({ type: 'success', message: 'تم تحديث بيانات المنتج والكمية بنجاح' });
@@ -270,7 +274,8 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
     const id = deletingProduct.id;
     setDeletingProduct(null);
     try {
-      await supabase.from('products').delete().eq('id', id).eq('workshop_id', workshopId);
+      const cloudWorkshopId = await resolveRealWorkshopId(workshopId, profile);
+      await supabase.from('products').delete().eq('id', toProductUuid(id)).eq('workshop_id', cloudWorkshopId);
       await db.products.delete(id).catch(() => {});
       setProducts((prev) => prev.filter((p) => p.id !== id));
       setFeedback({ type: 'success', message: 'تم حذف المنتج من المخزن بنجاح' });
@@ -291,6 +296,7 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
         await db.products.update(id, { currentStock: newQty, updatedAt: now });
       }
 
+      const cloudId = toProductUuid(id);
       const { error } = await supabase
         .from('products')
         .update({
@@ -298,13 +304,13 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
           specs: { stockQuantity: newQty },
           updated_at: new Date(now).toISOString(),
         })
-        .eq('id', id);
+        .eq('id', cloudId);
 
       if (error) {
         await supabase
           .from('products')
           .update({ updated_at: new Date(now).toISOString(), data: { stockQuantity: newQty } })
-          .eq('id', id);
+          .eq('id', cloudId);
       }
 
       setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, stock_quantity: newQty } : p)));

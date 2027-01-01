@@ -28,7 +28,7 @@ import {
   MainSectionId,
 } from '../../registry/craftsRegistry';
 import { tenantStorage } from '../../db/dexieDB';
-import { markProductDirty } from '../../db/productSyncQueue';
+import { markProductDirty, isPending, getLastSyncError } from '../../db/productSyncQueue';
 import { flushProductSync } from '../../db/productsCloud';
 import { publishProductToMarketplace } from '../../db/marketplaceCloud';
 import { compressImageFile } from '../../utils/imageCompressor';
@@ -57,7 +57,7 @@ interface DirectCatalogProductPageProps {
   profile: UserProfile;
   /** Default context: when opened from Storefront, highlight publish-to-store */
   defaultPublishToStore?: boolean;
-  onSaved: (record: SavedProductRecord) => void;
+  onSaved: (record: SavedProductRecord, syncResult?: { cloudSynced: boolean; error?: string }) => void;
   /** Optional callback to open global crafts/workshops selector */
   onOpenManageCrafts?: () => void;
 }
@@ -900,16 +900,32 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
       await tenantStorage.mutateProduct(record);
       window.dispatchEvent(new CustomEvent('alshams_products_changed'));
 
+      let catalogSynced = true;
+      let syncError: string | undefined;
       if (tenantId) {
         markProductDirty(tenantId, record.id);
-        flushProductSync(tenantId).catch(() => {});
+        await flushProductSync(tenantId).catch(() => {});
+        catalogSynced = !isPending(tenantId, record.id);
+        if (!catalogSynced) {
+          syncError = getLastSyncError(tenantId)?.message;
+        }
       }
 
+      let storeSynced = true;
       if (publishToStore || record.inStore || record.inMarket) {
-        await publishProductToMarketplace(record, profile).catch(() => {});
+        const pubRes = await publishProductToMarketplace(record, profile).catch((e: any) => ({
+          success: false,
+          cloudSynced: false,
+          error: e?.message,
+        }));
+        storeSynced = Boolean(pubRes?.cloudSynced);
+        if (!storeSynced && !syncError) {
+          syncError = pubRes?.error;
+        }
       }
 
-      onSaved(record);
+      const cloudSynced = catalogSynced && storeSynced;
+      onSaved(record, { cloudSynced, error: syncError });
       onClose();
     } catch (err: any) {
       setErrorMsg(err?.message || 'حدث خطأ أثناء حفظ المنتج، حاول مرة أخرى.');

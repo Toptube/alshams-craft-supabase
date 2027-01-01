@@ -1564,10 +1564,12 @@ export const App: React.FC = () => {
             // Active Super Admin / Delegated Admin without a workshop row -> build instant Super Admin profile
             const meta = (session.user.user_metadata || {}) as any;
             const nowTs = Date.now();
+            const fallbackAdminWid =
+              pCheck?.data?.workshop_id || meta.workshop_id || meta.workshopId || session.user.id;
             const adminProfile: UserProfile = {
-              id: session.user.id,
-              workshopId: session.user.id,
-              tenantId: session.user.id,
+              id: fallbackAdminWid,
+              workshopId: fallbackAdminWid,
+              tenantId: fallbackAdminWid,
               ownerUid: session.user.id,
               email: sessionEmail,
               brandName: 'إدارة منظومة الشمساوية',

@@ -80,7 +80,7 @@ import {
 } from '../../db/productsCloud';
 import { ProductDeleteConfirmModal } from '../common/ProductDeleteConfirmModal';
 import { flushOfflineMutations, getPendingOfflineMutationsCount } from '../../db/offlineMutationQueue';
-import { markProductDirty, pendingCount, PRODUCTS_PULLED_EVENT } from '../../db/productSyncQueue';
+import { markProductDirty, isPending, pendingCount, PRODUCTS_PULLED_EVENT } from '../../db/productSyncQueue';
 import { playSuccessSound, playAlertSound } from '../../lib/sounds';
 import { PublicStorefrontView } from '../store/PublicStorefrontView';
 import { getWorkshopCleanSlug, getWorkshopStoreUrl } from '../../utils/slugify';
@@ -783,18 +783,18 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
       await tenantStorage.mutateProduct(updated);
       window.dispatchEvent(new CustomEvent('alshams_products_changed', { detail: { tenantId } }));
 
+      let catalogSynced = true;
       if (tenantId) {
         markProductDirty(tenantId, updated.id);
-        flushProductSync(tenantId).catch(() => {});
+        await flushProductSync(tenantId).catch(() => {});
+        catalogSynced = !isPending(tenantId, updated.id);
       }
 
       // Immediately sync updated price & specs to live Storefront & Market in cloud
-      let cloudSynced = false;
-      let syncErr = '';
+      let storeSynced = true;
       if (updated.inStore !== false || updated.inMarket || marketStatusMap[updated.id]) {
         const pubRes = await publishProductToMarketplace(updated, profile).catch(() => null);
-        cloudSynced = Boolean(pubRes?.cloudSynced);
-        syncErr = pubRes?.error || '';
+        storeSynced = Boolean(pubRes?.cloudSynced);
         if (pubRes?.status) {
           setMarketStatusMap((prev) => ({ ...prev, [updated.id]: pubRes.status }));
         }
@@ -803,18 +803,17 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
       // Update in memory state immediately
       setAllProducts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
 
-      if (cloudSynced || (updated.inStore === false && !updated.inMarket)) {
+      const cloudSynced = catalogSynced && storeSynced;
+      if (cloudSynced) {
         playSuccessSound();
         setNotice(
-          cloudSynced
+          updated.inStore !== false || updated.inMarket
             ? '✓ تم حفظ ومزامنة تعديلات "' + updated.productName + '" سحابياً في الكتالوج والمتجر والسوق!'
             : '✓ تم حفظ تعديلات "' + updated.productName + '" في الكتالوج بنجاح.'
         );
       } else {
         playAlertSound();
-        setNotice(
-          `⚠️ تم حفظ "${updated.productName}" محلياً فقط — تعذر تحديثه سحابياً${syncErr ? ` (${syncErr})` : ''}، أعد تسجيل الدخول وحاول مجدداً.`
-        );
+        setNotice('اتحفظ على جهازك، وهنرفعه أول ما المشكلة تتحل');
       }
       setTimeout(() => setNotice(''), 4000);
       setEditingRecord(null);
@@ -1073,9 +1072,11 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
       await tenantStorage.mutateProduct(updated);
       window.dispatchEvent(new CustomEvent('alshams_products_changed', { detail: { tenantId } }));
 
+      let catalogSynced = true;
       if (tenantId) {
         markProductDirty(tenantId, updated.id);
-        flushProductSync(tenantId).catch(() => {});
+        await flushProductSync(tenantId).catch(() => {});
+        catalogSynced = !isPending(tenantId, updated.id);
       }
 
       const pubRes = await publishProductToMarketplace(updated, profile).catch(() => null);
@@ -1089,14 +1090,12 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
         delete copy[updated.id];
         return copy;
       });
-      if (pubRes?.cloudSynced) {
+      if (catalogSynced && pubRes?.cloudSynced) {
         playSuccessSound();
         setNotice(`✓ تم تحديث ومزامنة سعر وتفاصيل "${p.productName}" سحابياً في الكتالوج والمتجر والسوق!`);
       } else {
         playAlertSound();
-        setNotice(
-          `⚠️ تم حفظ السعر محلياً فقط لـ "${p.productName}" — تعذر التحديث السحابي${pubRes?.error ? ` (${pubRes.error})` : ''}، حاول مجدداً.`
-        );
+        setNotice('اتحفظ على جهازك، وهنرفعه أول ما المشكلة تتحل');
       }
       setTimeout(() => setNotice(''), 4200);
     } catch (err: any) {
@@ -1424,14 +1423,20 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
         onClose={() => setIsDirectAddOpen(false)}
         profile={profile}
         defaultPublishToStore={activeTab === 'store'}
-        onSaved={(newRecord) => {
+        onSaved={(newRecord, syncResult) => {
           setAllProducts((prev) => [newRecord, ...prev.filter((x) => x.id !== newRecord.id)]);
-          playSuccessSound();
-          setNotice(
-            newRecord.inStore
-              ? `تم إضافة "${newRecord.productName}" وعرضه بمتجرك فوراً!`
-              : `تم حفظ "${newRecord.productName}" في الكتالوج بنجاح!`
-          );
+          const cloudSynced = syncResult ? syncResult.cloudSynced : !isPending(tenantId, newRecord.id);
+          if (cloudSynced) {
+            playSuccessSound();
+            setNotice(
+              newRecord.inStore
+                ? `تم إضافة "${newRecord.productName}" وعرضه بمتجرك فوراً!`
+                : `تم حفظ "${newRecord.productName}" في الكتالوج بنجاح!`
+            );
+          } else {
+            playAlertSound();
+            setNotice('اتحفظ على جهازك، وهنرفعه أول ما المشكلة تتحل');
+          }
           setTimeout(() => setNotice(''), 4500);
         }}
       />

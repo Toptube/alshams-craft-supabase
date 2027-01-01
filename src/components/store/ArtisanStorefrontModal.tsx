@@ -1616,14 +1616,18 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
                 onClose={() => setIsDirectAddOpen(false)}
                 profile={profile}
                 defaultPublishToStore={true}
-                onSaved={(newRecord) => {
+                onSaved={(newRecord, syncResult) => {
                   setProducts((prev) => [newRecord, ...prev.filter((x) => x.id !== newRecord.id)]);
-                  playSuccessSound();
-                  showNotice(
-                    newRecord.inStore
-                      ? `تم إضافة "${newRecord.productName}" وعرضه بمتجرك فوراً!`
-                      : `تم حفظ "${newRecord.productName}" في الكتالوج فقط.`
-                  );
+                  if (syncResult && !syncResult.cloudSynced) {
+                    showNotice('اتحفظ على جهازك، وهنرفعه أول ما المشكلة تتحل');
+                  } else {
+                    playSuccessSound();
+                    showNotice(
+                      newRecord.inStore
+                        ? `تم إضافة "${newRecord.productName}" وعرضه بمتجرك فوراً!`
+                        : `تم حفظ "${newRecord.productName}" في الكتالوج فقط.`
+                    );
+                  }
                 }}
               />
             ) : (

@@ -405,11 +405,16 @@ export function mapWorkshopRowToUserProfile(rawRow: any, userEmail?: string): Us
   const family = row.family_name || getDefaultFamilyNickname(artist, gdr);
   const brand = row.brand_name || 'ورشة الشمس';
 
+  const mappedOwnerUid = row.owner_id || row.owner_uid || row.user_id || row.id || '';
+  if (row.id && mappedOwnerUid && row.id !== mappedOwnerUid && isValidUuid(row.id)) {
+    writeRealWorkshopCache(mappedOwnerUid, row.id);
+  }
+
   return {
     id: row.id || '',
     workshopId: row.id || '',
     tenantId: row.id || '',
-    ownerUid: row.owner_id || row.owner_uid || row.user_id || row.id || '',
+    ownerUid: mappedOwnerUid,
     email: userEmail || row.email || '',
     brandName: brand,
     artistName: artist,
@@ -749,6 +754,168 @@ export async function getCurrentWorkshopFromSupabase(knownUser?: any): Promise<{
 
   inFlightWorkshopLookup = job;
   return job;
+}
+
+const REAL_WORKSHOP_ID_CACHE_KEY = 'alshams_real_workshop_id_by_uid_v1';
+const realWorkshopIdMemCache = new Map<string, { id: string; ts: number }>();
+const realWorkshopIdInFlight = new Map<string, Promise<string | null>>();
+
+function readRealWorkshopCache(): Record<string, string> {
+  try {
+    if (typeof window === 'undefined') return {};
+    const raw = localStorage.getItem(REAL_WORKSHOP_ID_CACHE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeRealWorkshopCache(uid: string, workshopId: string): void {
+  if (!uid || !workshopId || uid === workshopId || !isValidUuid(workshopId)) return;
+  realWorkshopIdMemCache.set(uid, { id: workshopId, ts: Date.now() });
+  try {
+    if (typeof window === 'undefined') return;
+    const map = readRealWorkshopCache();
+    if (map[uid] !== workshopId) {
+      map[uid] = workshopId;
+      localStorage.setItem(REAL_WORKSHOP_ID_CACHE_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/**
+ * Resolves the canonical `workshops.id` for Supabase writes (products / marketplace_products).
+ * Guarantees `workshop_id` is ALWAYS the real `workshops.id` and NEVER `profile.id` / `auth.uid()`
+ * whenever a workshop row exists for the authenticated user.
+ */
+export async function resolveRealWorkshopId(
+  candidateWorkshopId?: string | null,
+  profile?: Partial<UserProfile> | null
+): Promise<string> {
+  const cleanCandidate = String(candidateWorkshopId || '').trim();
+  const profileWorkshopId = String(profile?.workshopId || '').trim();
+  const profileTenantId = String(profile?.tenantId || '').trim();
+  const profileOwnerUid = String(profile?.ownerUid || '').trim();
+
+  let authUser: any = null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    authUser = data?.session?.user || null;
+  } catch {
+    // ignore
+  }
+
+  const authUid = String(authUser?.id || profileOwnerUid || '').trim();
+
+  // Super Admins editing/impersonating another workshop keep the explicit target workshop UUID
+  const isAdminRole = profile?.role === 'superadmin' || profile?.role === 'admin';
+  if (
+    isAdminRole &&
+    cleanCandidate &&
+    isValidUuid(cleanCandidate) &&
+    cleanCandidate !== authUid &&
+    cleanCandidate !== '00000000-0000-0000-0000-000000000000'
+  ) {
+    return cleanCandidate;
+  }
+
+  if (authUid && isValidUuid(authUid)) {
+    const mem = realWorkshopIdMemCache.get(authUid);
+    if (mem && Date.now() - mem.ts < 5 * 60_000 && isValidUuid(mem.id)) {
+      return mem.id;
+    }
+
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!offline && authUser) {
+      let lookup = realWorkshopIdInFlight.get(authUid);
+      if (!lookup) {
+        lookup = (async (): Promise<string | null> => {
+          try {
+            const wsPrimary = await withFastTimeout(
+              Promise.resolve(
+                supabase
+                  .from('workshops')
+                  .select('id')
+                  .or(`owner_id.eq.${authUid},owner_uid.eq.${authUid}`)
+                  .order('created_at', { ascending: true })
+                  .limit(3)
+              ),
+              4500,
+              { data: null, error: null } as any
+            );
+            const best = selectBestMatchingWorkshop(wsPrimary?.data || [], authUser);
+            if (best?.id && isValidUuid(best.id)) {
+              writeRealWorkshopCache(authUid, best.id);
+              return best.id;
+            }
+
+            const email = String(authUser.email || profile?.email || '').trim();
+            if (email) {
+              const wsByEmail = await withFastTimeout(
+                Promise.resolve(
+                  supabase
+                    .from('workshops')
+                    .select('id')
+                    .ilike('email', email)
+                    .order('created_at', { ascending: true })
+                    .limit(2)
+                ),
+                4000,
+                { data: null, error: null } as any
+              );
+              const byEmailBest = selectBestMatchingWorkshop(wsByEmail?.data || [], authUser);
+              if (byEmailBest?.id && isValidUuid(byEmailBest.id)) {
+                writeRealWorkshopCache(authUid, byEmailBest.id);
+                return byEmailBest.id;
+              }
+            }
+
+            const profRes = await withFastTimeout(
+              Promise.resolve(
+                supabase
+                  .from('profiles')
+                  .select('workshop_id')
+                  .eq('id', authUid)
+                  .maybeSingle()
+              ),
+              3500,
+              { data: null, error: null } as any
+            );
+            const profWid = String(profRes?.data?.workshop_id || '').trim();
+            if (profWid && isValidUuid(profWid) && profWid !== authUid) {
+              writeRealWorkshopCache(authUid, profWid);
+              return profWid;
+            }
+          } catch {
+            // ignore transient lookup failures
+          }
+          return null;
+        })().finally(() => {
+          realWorkshopIdInFlight.delete(authUid);
+        });
+        realWorkshopIdInFlight.set(authUid, lookup);
+      }
+
+      const resolved = await lookup;
+      if (resolved && isValidUuid(resolved)) {
+        return resolved;
+      }
+    }
+
+    const stored = readRealWorkshopCache()[authUid];
+    if (stored && isValidUuid(stored) && stored !== authUid) {
+      return stored;
+    }
+  }
+
+  const nonAuthPreferred = [profileWorkshopId, profileTenantId, cleanCandidate].find(
+    (v) => v && isValidUuid(v) && v !== authUid && v !== '00000000-0000-0000-0000-000000000000'
+  );
+  if (nonAuthPreferred) return nonAuthPreferred;
+
+  return profileWorkshopId || profileTenantId || cleanCandidate || String(profile?.id || '').trim();
 }
 
 /**

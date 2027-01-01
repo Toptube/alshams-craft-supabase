@@ -7,6 +7,7 @@
  */
 
 const KEY = 'alshams_products_outbox_v1';
+const ERROR_KEY = 'alshams_products_sync_error_v1';
 export const PRODUCTS_DIRTY_EVENT = 'alshams:products-dirty';
 export const PRODUCTS_SYNC_EVENT = 'alshams:products-sync-status';
 export const PRODUCTS_PULLED_EVENT = 'alshams:products-pulled';
@@ -15,7 +16,13 @@ export interface PendingEntry {
   queuedAt: number;
   primaryMaterialName?: string;
 }
+export interface SyncErrorInfo {
+  message: string;
+  code?: string;
+  updatedAt: number;
+}
 type Outbox = Record<string, Record<string, PendingEntry>>; // workshopId -> productId -> entry
+type ErrorMap = Record<string, SyncErrorInfo>;
 
 function read(): Outbox {
   try {
@@ -32,6 +39,43 @@ function write(box: Outbox): void {
   } catch {
     /* localStorage غير متاح */
   }
+}
+
+function readErrors(): ErrorMap {
+  try {
+    const raw = localStorage.getItem(ERROR_KEY);
+    return raw ? (JSON.parse(raw) as ErrorMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeErrors(map: ErrorMap): void {
+  try {
+    localStorage.setItem(ERROR_KEY, JSON.stringify(map));
+  } catch {
+    /* localStorage غير متاح */
+  }
+}
+
+export function getLastSyncError(workshopId: string): SyncErrorInfo | null {
+  if (!workshopId) return null;
+  return readErrors()[workshopId] || null;
+}
+
+export function setLastSyncError(workshopId: string, message: string, code?: string): void {
+  if (!workshopId || !message) return;
+  const map = readErrors();
+  map[workshopId] = { message, code, updatedAt: Date.now() };
+  writeErrors(map);
+}
+
+export function clearLastSyncError(workshopId: string): void {
+  if (!workshopId) return;
+  const map = readErrors();
+  if (!map[workshopId]) return;
+  delete map[workshopId];
+  writeErrors(map);
 }
 
 function emit(name: string, detail: any): void {
@@ -94,6 +138,19 @@ export function clearPending(workshopId: string, snapshot: Record<string, Pendin
 }
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error';
-export function emitSyncStatus(workshopId: string, state: SyncState, pending: number): void {
-  emit(PRODUCTS_SYNC_EVENT, { workshopId, state, pending });
+export function emitSyncStatus(
+  workshopId: string,
+  state: SyncState,
+  pending: number,
+  errorMessage?: string | null
+): void {
+  if (state === 'idle' && pending === 0) {
+    clearLastSyncError(workshopId);
+  }
+  emit(PRODUCTS_SYNC_EVENT, {
+    workshopId,
+    state,
+    pending,
+    errorMessage: errorMessage ?? (state === 'error' ? getLastSyncError(workshopId)?.message ?? null : null),
+  });
 }
