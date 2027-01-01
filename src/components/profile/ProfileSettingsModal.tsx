@@ -85,6 +85,7 @@ import {
   Truck,
   ZoomIn,
   ZoomOut,
+  Wifi,
 } from 'lucide-react';
 import { PermissionsOnboardingModal } from '../permissions/PermissionsOnboardingModal';
 import { createClient } from '@supabase/supabase-js';
@@ -105,6 +106,7 @@ import { archiveReplacedImage } from '../../services/imageRollbackService';
 import { ImageRollbackBar } from '../common/ImageRollbackBar';
 import { isAndroidNativeApp, openKeepAliveGuideModal } from '../../lib/shamsNativeBridge';
 import { hasConsent as hasTelemetryConsent, setConsent as setTelemetryConsent } from '../../services/telemetry';
+import { useDataSaverMode } from '../../lib/dataSaverPrefs';
 
 const SUPPLIER_BUSINESS_TYPE_OPTIONS: { id: SupplierBusinessType; label: string }[] = [
   { id: 'online', label: 'متجر أونلاين' },
@@ -196,6 +198,11 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     }
   }, [isOpen, initialTab]);
   const [errorReportsEnabled, setErrorReportsEnabled] = useState<boolean>(() => hasTelemetryConsent());
+  const {
+    dataSaverEnabled,
+    network: dataSaverNetwork,
+    setDataSaver,
+  } = useDataSaverMode();
 
   const handleToggleErrorReports = () => {
     const next = !errorReportsEnabled;
@@ -1262,6 +1269,33 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     <ChevronLeft className="w-4 h-4 text-[#64748B] shrink-0" />
                   </button>
                 )}
+
+                <div className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-right">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                      <Wifi className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex flex-wrap items-center gap-1.5">
+                        <span>الوضع الاقتصادي للباقة (توفير الإنترنت)</span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                          {dataSaverNetwork.labelAr}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug mt-0.5">
+                        يمنع تحميل صور الكتالوجات الثقيلة تلقائياً على بيانات الهاتف ويحمّلها كاملة على الواي فاي فقط
+                      </p>
+                    </div>
+                  </div>
+                  <ShamsSwitch
+                    checked={dataSaverEnabled}
+                    onChange={(next) => {
+                      playTapSound();
+                      setDataSaver(next);
+                    }}
+                    ariaLabel="تفعيل الوضع الاقتصادي للباقة"
+                  />
+                </div>
 
                 {onOpenSyncCenter && (
                   <button

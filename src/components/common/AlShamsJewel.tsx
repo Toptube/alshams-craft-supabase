@@ -146,6 +146,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [isOverDismissZone, setIsOverDismissZone] = useState(false);
   const [showDismissUndo, setShowDismissUndo] = useState(false);
+  const [shakeRestoredToast, setShakeRestoredToast] = useState(false);
   const [iconSrc, setIconSrc] = useState('/jewel_falcon_icon.png');
   const [visibilityPrefs, setVisibilityPrefs] = useState<JewelVisibilityPrefs>(() =>
     getJewelVisibilityPrefs()
@@ -157,6 +158,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const lastSentNativeSummaryKeyRef = useRef<string>('');
   const idleTimerRef = useRef<number | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  const shakeToastTimerRef = useRef<number | null>(null);
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
 
@@ -264,13 +266,60 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
       undoTimerRef.current = null;
     }
     setShowDismissUndo(false);
-    const next = setJewelVisibilityPrefs({ showInsideApp: true });
+    const next = setJewelVisibilityPrefs({ showInsideApp: true, showOutsideApp: true });
     setVisibilityPrefs(next);
     if (isNative) {
       void setNativeJewelVisibilityMode(next);
     }
     resetIdleTimer();
   }, [isNative, resetIdleTimer]);
+
+  // Calibrated Shake-to-Restore on mobile devices when the user hid the Jewel via drag-to-X
+  useEffect(() => {
+    if (visibilityPrefs.showInsideApp || typeof window === 'undefined') return;
+    let firstPeakTs = 0;
+    let lastTriggerTs = 0;
+    const onDeviceMotion = (ev: DeviceMotionEvent) => {
+      const acc = ev.accelerationIncludingGravity || ev.acceleration;
+      if (!acc) return;
+      const ax = acc.x ?? 0;
+      const ay = acc.y ?? 0;
+      const az = acc.z ?? 0;
+      const magnitude = Math.sqrt(ax * ax + ay * ay + az * az);
+      // Require 2 firm shake spikes (> 23 m/s²) within 850ms so normal handling never misfires
+      if (magnitude > 23) {
+        const now = Date.now();
+        if (now - lastTriggerTs < 2500) return;
+        if (firstPeakTs > 0 && now - firstPeakTs >= 120 && now - firstPeakTs <= 850) {
+          firstPeakTs = 0;
+          lastTriggerTs = now;
+          const next = setJewelVisibilityPrefs({ showInsideApp: true, showOutsideApp: true });
+          setVisibilityPrefs(next);
+          if (isNative) {
+            void setNativeJewelVisibilityMode(next);
+          }
+          setShowDismissUndo(false);
+          setShakeRestoredToast(true);
+          if (shakeToastTimerRef.current !== null) {
+            window.clearTimeout(shakeToastTimerRef.current);
+          }
+          shakeToastTimerRef.current = window.setTimeout(() => {
+            setShakeRestoredToast(false);
+          }, 3200);
+          resetIdleTimer();
+        } else if (firstPeakTs === 0 || now - firstPeakTs > 850) {
+          firstPeakTs = now;
+        }
+      }
+    };
+    window.addEventListener('devicemotion', onDeviceMotion);
+    return () => {
+      window.removeEventListener('devicemotion', onDeviceMotion);
+      if (shakeToastTimerRef.current !== null) {
+        window.clearTimeout(shakeToastTimerRef.current);
+      }
+    };
+  }, [visibilityPrefs.showInsideApp, isNative, resetIdleTimer]);
 
   // Keep clamped on resize / orientation change
   useEffect(() => {
@@ -736,6 +785,16 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
           manufacturer={nativePerms?.manufacturer}
           onClose={() => setShowKeepAliveGuide(false)}
         />
+      )}
+
+      {/* Brief confirmation toast when restored via Shake-to-Restore */}
+      {shakeRestoredToast && (
+        <div
+          dir="rtl"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[140] px-4 py-2 rounded-2xl bg-[#0B2C2D]/95 text-[#FBBF24] border border-[#FBBF24]/50 shadow-2xl text-xs font-black"
+        >
+          تم إرجاع جوهرة الشمساوية بهزّ الهاتف ✨
+        </div>
       )}
 
       {/* Bottom-Center Drag-to-X Dismiss Target (appears smoothly while dragging the Jewel) */}

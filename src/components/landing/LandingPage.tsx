@@ -53,13 +53,11 @@ import {
   LogIn,
   Menu,
   MessageSquare,
-  Moon,
   Send,
   ShoppingBag,
   Sliders,
   Star,
   Store,
-  Sun,
   Truck,
   User,
   X,
@@ -606,37 +604,11 @@ ${
             </button>
           </nav>
 
-          {/* Zone 3 (End): Compact Icon Controls — Sign In + Audio + Download + Language + Theme */}
-          <div className="flex items-center gap-0.5 min-[375px]:gap-1 sm:gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenLogin}
-              aria-label={isEn ? 'Sign In' : 'تسجيل الدخول'}
-              title={isEn ? 'Sign In' : 'تسجيل الدخول'}
-              style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
-              className={`w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} inline-flex items-center justify-center shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs active:scale-95`}
-            >
-              <LogIn className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
-            </button>
-
-            {!isPreview && (
-              <div className="hidden min-[375px]:inline-flex shrink-0">
-                <AlShamsAudioPlayer
-                  ref={audioPlayerRef}
-                  variant="header_icon"
-                  buttonRadiusClass={theme.buttonRadius}
-                  buttonStyle={{
-                    backgroundColor: theme.softSurfaceBg,
-                    borderColor: theme.borderColor,
-                    color: theme.inkColor,
-                  }}
-                />
-              </div>
-            )}
-
+          {/* Zone 3 (End): Minimal Uncluttered Controls — Live Sync/Update + Website-Only Download + Sign In */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <LiveSyncUpdateButton
               buttonRadiusClass={theme.buttonRadius}
-              sizeClass="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9"
+              sizeClass="w-8 h-8 sm:w-9 sm:h-9"
             />
 
             <AppDownloadMenuButton
@@ -646,60 +618,20 @@ ${
                 color: theme.inkColor,
               }}
               buttonRadiusClass={theme.buttonRadius}
-              sizeClass="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9"
+              sizeClass="w-8 h-8 sm:w-9 sm:h-9"
             />
 
             <button
               type="button"
-              onClick={handleQuickToggleLandingLang}
-              aria-label={isEn ? 'Switch to Arabic' : 'Switch to English'}
-              title={isEn ? 'التبديل للعربية' : 'Switch to English'}
-              style={{
-                backgroundColor: theme.softSurfaceBg,
-                borderColor: theme.borderColor,
-                color: theme.inkColor,
-              }}
-              className={`inline-flex items-center justify-center min-w-7 h-7 px-1 text-[10px] min-[375px]:min-w-8 min-[375px]:h-8 min-[375px]:px-1.5 min-[375px]:text-[11px] sm:min-w-9 sm:h-9 sm:px-2.5 sm:text-xs ${theme.buttonRadius} border font-black shrink-0 hover:opacity-85 transition cursor-pointer`}
+              onClick={onOpenLogin}
+              aria-label={isEn ? 'Sign In' : 'تسجيل الدخول'}
+              title={isEn ? 'Sign In' : 'تسجيل الدخول'}
+              style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
+              className={`h-8 sm:h-9 px-2.5 sm:px-3.5 ${theme.buttonRadius} inline-flex items-center justify-center gap-1.5 text-xs font-black shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs active:scale-95 whitespace-nowrap`}
             >
-              {isEn ? 'عربي' : 'EN'}
+              <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>{isEn ? 'Sign In' : 'دخول'}</span>
             </button>
-
-            {onToggleTheme && (
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                aria-label={
-                  isEn
-                    ? theme.isDarkTheme
-                      ? 'Switch to Light Mode'
-                      : 'Switch to Dark Mode'
-                    : theme.isDarkTheme
-                    ? 'التبديل للوضع النهاري'
-                    : 'التبديل للوضع الليلي'
-                }
-                title={
-                  isEn
-                    ? theme.isDarkTheme
-                      ? 'Light Mode'
-                      : 'Dark Mode'
-                    : theme.isDarkTheme
-                    ? 'الوضع النهاري'
-                    : 'الوضع الليلي'
-                }
-                style={{
-                  backgroundColor: theme.softSurfaceBg,
-                  borderColor: theme.borderColor,
-                  color: theme.inkColor,
-                }}
-                className={`flex w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} border items-center justify-center shrink-0 hover:opacity-85 transition cursor-pointer`}
-              >
-                {theme.isDarkTheme ? (
-                  <Sun className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
-                ) : (
-                  <Moon className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
-                )}
-              </button>
-            )}
           </div>
         </div>
       </header>
@@ -1628,6 +1560,9 @@ ${
           </div>
         </div>
       </footer>
+
+      {/* Headless audio player (controlled via Welcome Gate & Side Drawer without cluttering top bar) */}
+      {!isPreview && <AlShamsAudioPlayer ref={audioPlayerRef} variant="headless" />}
 
       {/* Interactive Side Systems Drawer (Artisans & Suppliers) */}
       <LandingSystemsDrawer

@@ -42,6 +42,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- ALSHAMS_OAUTH_DEEPLINK_START -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.alshams.craft" android:host="auth-callback" />
+                <data android:scheme="com.alshams.craft" android:host="open" />
+            </intent-filter>
+            <!-- ALSHAMS_OAUTH_DEEPLINK_END -->
+
         </activity>
 
         <provider

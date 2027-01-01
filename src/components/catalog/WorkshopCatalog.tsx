@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { SmartCatalogImage } from '../common/SmartCatalogImage';
 import { SavedProductRecord, UserProfile, isUserAdmin } from '../../types';
 import {
   MAIN_SECTIONS,
@@ -2112,7 +2113,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                         {/* 5. صورة المنتج */}
                         <td className="py-3 px-4 text-center">
                           {imgUrl ? (
-                            <img
+                            <SmartCatalogImage
                               src={imgUrl}
                               alt={p.productName}
                               className="w-10 h-10 rounded-xl object-cover border border-stone-200 dark:border-stone-700 mx-auto shadow-xs"
@@ -2360,7 +2361,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
                   {/* Body: Image & Name */}
                   <div className="flex items-start gap-3 pt-1">
                     {imgUrl ? (
-                      <img
+                      <SmartCatalogImage
                         src={imgUrl}
                         alt={p.productName}
                         className="w-14 h-14 rounded-2xl object-cover border border-stone-200 dark:border-stone-700 flex-shrink-0"

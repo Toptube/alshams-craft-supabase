@@ -4,7 +4,9 @@ import {
   downloadAndInstallNativeApkUpdate,
   getNativeAppVersionInfo,
   isAndroidNativeApp,
+  prefetchNativeApkUpdateSilently,
 } from '../lib/shamsNativeBridge';
+import { shouldDeferHeavyMedia } from '../lib/dataSaverPrefs';
 
 export type AppRuntimePlatform =
   | 'android_apk'
@@ -32,10 +34,12 @@ export interface AppUpdateState {
   downloadPercent: number;
   currentVersion: string;
   latestVersion: string;
+  latestVersionCode: number;
   downloadUrl: string;
   releaseNotes: string;
   noticeText: string;
   bannerDismissed: boolean;
+  prefetchedReady: boolean;
 }
 
 interface DesktopUpdaterBridge {
@@ -177,13 +181,16 @@ export function useAppUpdateStatus() {
     downloadPercent: 0,
     currentVersion: '',
     latestVersion: '',
+    latestVersionCode: 0,
     downloadUrl: '',
     releaseNotes: '',
     noticeText: '',
     bannerDismissed: false,
+    prefetchedReady: false,
   }));
 
   const checkingRef = useRef(false);
+  const prefetchedVersionRef = useRef<number>(0);
   const clearNoticeTimerRef = useRef<number | null>(null);
 
   const showEphemeralNotice = useCallback((text: string, ms = 4200) => {
@@ -258,16 +265,38 @@ export function useAppUpdateStatus() {
 
           if (localInfo && remote && typeof remote.versionCode === 'number') {
             if (remote.versionCode > localInfo.versionCode && remote.downloadUrl) {
+              const targetCode = remote.versionCode;
+              const targetUrl = remote.downloadUrl;
+              const alreadyPrefetched = prefetchedVersionRef.current === targetCode;
+
               setState((prev) => ({
                 ...prev,
                 hasUpdate: true,
-                status: 'available',
+                status: alreadyPrefetched ? 'ready' : 'available',
                 currentVersion: localInfo.versionName,
-                latestVersion: remote.versionName || `1.0.${remote.versionCode}`,
-                downloadUrl: remote.downloadUrl || '',
-                releaseNotes: remote.releaseNotesAr || '',
+                latestVersion: remote.versionName || `1.0.${targetCode}`,
+                latestVersionCode: targetCode,
+                downloadUrl: targetUrl,
+                releaseNotes:
+                  remote.releaseNotesAr ||
+                  `تحسينات في الأداء والاستقرار (الإصدار v${remote.versionName || `1.0.${targetCode}`}).`,
                 bannerDismissed: false,
+                prefetchedReady: alreadyPrefetched,
               }));
+
+              // Quiet Google-Play-style background pre-download (respects Data Saver on cellular)
+              if (!alreadyPrefetched && !shouldDeferHeavyMedia()) {
+                void prefetchNativeApkUpdateSilently(targetUrl, targetCode).then((ok) => {
+                  if (ok) {
+                    prefetchedVersionRef.current = targetCode;
+                    setState((prev) =>
+                      prev.latestVersionCode === targetCode
+                        ? { ...prev, status: 'ready', downloadPercent: 100, prefetchedReady: true }
+                        : prev
+                    );
+                  }
+                });
+              }
               return;
             }
             setState((prev) => ({
@@ -326,6 +355,7 @@ export function useAppUpdateStatus() {
 
         // Lightweight version-stamp check for Safari/iOS standalone PWAs (where SW update events can lag)
         let remoteVersionFound = '';
+        let remoteNotesFound = '';
         const ota = await fetchLatestAndroidOtaManifest();
         if (ota?.versionCode) {
           const prevSeen = Number(localStorage.getItem(KNOWN_WEB_BUILD_KEY) || 0);
@@ -336,6 +366,7 @@ export function useAppUpdateStatus() {
           } else if (ota.versionCode > prevSeen) {
             swHasWaiting = true;
             remoteVersionFound = ota.versionName || '';
+            remoteNotesFound = ota.releaseNotesAr || '';
           }
         }
 
@@ -345,6 +376,10 @@ export function useAppUpdateStatus() {
             hasUpdate: true,
             status: 'available',
             latestVersion: remoteVersionFound || prev.latestVersion,
+            releaseNotes:
+              remoteNotesFound ||
+              prev.releaseNotes ||
+              'تحديثات وتحسينات جديدة في السرعة والأداء والاستقرار.',
             bannerDismissed: false,
           }));
           return;
@@ -395,23 +430,35 @@ export function useAppUpdateStatus() {
       }
     }
 
-    // 2. Android APK: download & install directly over com.alshams.craft in-place
+    // 2. Android APK: reuse silently pre-downloaded APK or download & install directly over com.alshams.craft in-place
     if (platform === 'android_apk') {
       const targetUrl =
         state.downloadUrl ||
         'https://github.com/Toptube/alshams-craft-supabase/releases/download/android-latest/alshamsawya-latest.apk';
 
-      setState((prev) => ({ ...prev, status: 'downloading', downloadPercent: 5 }));
-      showEphemeralNotice('جاري تنزيل التحديث وتثبيته فوق النسخة الحالية بدون تعارض...');
+      setState((prev) => ({
+        ...prev,
+        status: prev.prefetchedReady ? 'ready' : 'downloading',
+        downloadPercent: prev.prefetchedReady ? 100 : 5,
+      }));
+      showEphemeralNotice(
+        state.prefetchedReady
+          ? 'التحديث جاهز بالفعل — جاري فتح نافذة التثبيت الفوري...'
+          : 'جاري تنزيل التحديث بهدوء وتثبيته فوق النسخة الحالية بدون تعارض...'
+      );
 
-      const res = await downloadAndInstallNativeApkUpdate(targetUrl, (percent) => {
-        setState((prev) => ({ ...prev, status: 'downloading', downloadPercent: percent }));
-      });
+      const res = await downloadAndInstallNativeApkUpdate(
+        targetUrl,
+        (percent) => {
+          setState((prev) => ({ ...prev, status: 'downloading', downloadPercent: percent }));
+        },
+        state.latestVersionCode || undefined
+      );
 
       if (res.needsInstallPermission) {
         setState((prev) => ({ ...prev, status: 'needs_permission' }));
         showEphemeralNotice(
-          'اسمح بتثبيت التحديثات لتطبيق الشمساوية ثم اضغط على زر التحديث مرة أخرى.',
+          'اسمح بتثبيت التحديثات لتطبيق الشمساوية مرة واحدة فقط ثم اضغط على التحديث مجدداً.',
           6500
         );
         return;
@@ -422,8 +469,9 @@ export function useAppUpdateStatus() {
           ...prev,
           status: 'ready',
           downloadPercent: 100,
+          prefetchedReady: true,
         }));
-        showEphemeralNotice('تم تنزيل التحديث — اضغط «تحديث» في نافذة أندرويد لإتمام التثبيت.');
+        showEphemeralNotice('التحديث جاهز — اضغط «تحديث» لإتمام الترقية فوق نفس التطبيق.');
         return;
       }
 
@@ -441,7 +489,7 @@ export function useAppUpdateStatus() {
     } catch {}
     showEphemeralNotice('جاري تحديث التطبيق لأحدث إصدار...');
     await performCleanWebOrSafariRefresh();
-  }, [platform, state.downloadUrl, state.status, showEphemeralNotice]);
+  }, [platform, state.downloadUrl, state.latestVersionCode, state.prefetchedReady, state.status, showEphemeralNotice]);
 
   const dismissBanner = useCallback(() => {
     setState((prev) => ({ ...prev, bannerDismissed: true, noticeText: '' }));

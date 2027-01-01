@@ -7,6 +7,7 @@ import { initGlobalButtonFeedback } from './lib/sounds';
 import { capturePendingReferralCodeFromUrl } from './services/referralSystemService';
 import { installRuntimeApiInterceptor } from './lib/runtimeConfig';
 import { installGlobalErrorHandlers } from './services/telemetry';
+import { installNativeOAuthCallbackListener } from './lib/nativeOAuthHandler';
 import './index.css';
 
 const SuperAdminUiCustomizer = lazy(() =>
@@ -17,6 +18,7 @@ const SuperAdminUiCustomizer = lazy(() =>
 
 installRuntimeApiInterceptor();
 installGlobalErrorHandlers();
+installNativeOAuthCallbackListener();
 initGlobalButtonFeedback();
 capturePendingReferralCodeFromUrl();
 
@@ -180,13 +182,15 @@ const isCachedSuperAdmin = (() => {
   }
 })();
 
-createRoot(document.getElementById('root')!).render(
-  <ErrorBoundary>
-    <App />
-    {isCachedSuperAdmin && (
-      <Suspense fallback={null}>
-        <SuperAdminUiCustomizer />
-      </Suspense>
-    )}
-  </ErrorBoundary>
-);
+if (typeof window === 'undefined' || !(window as any).__alshamsNativeHandoffInProgress) {
+  createRoot(document.getElementById('root')!).render(
+    <ErrorBoundary>
+      <App />
+      {isCachedSuperAdmin && (
+        <Suspense fallback={null}>
+          <SuperAdminUiCustomizer />
+        </Suspense>
+      )}
+    </ErrorBoundary>
+  );
+}

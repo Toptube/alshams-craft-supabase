@@ -30,8 +30,10 @@ export const LiveSyncUpdateButton: React.FC<LiveSyncUpdateButtonProps> = ({
     status,
     downloadPercent,
     latestVersion,
+    releaseNotes,
     noticeText,
     bannerDismissed,
+    prefetchedReady,
     checkNow,
     applyUpdate,
     dismissBanner,
@@ -51,7 +53,6 @@ export const LiveSyncUpdateButton: React.FC<LiveSyncUpdateButtonProps> = ({
       } catch {}
     }
     if (platform === 'ios_safari' && isOnline && !hasUpdate) {
-      // On iOS/Safari, tapping when online checks immediately; if update is found, user gets chip or instant refresh
       await checkNow(true);
       return;
     }
@@ -66,7 +67,7 @@ export const LiveSyncUpdateButton: React.FC<LiveSyncUpdateButtonProps> = ({
     : hasUpdate
     ? `يوجد تحديث جديد${latestVersion ? ` (v${latestVersion})` : ''} — اضغط للتحديث الفوري`
     : status === 'downloading'
-    ? `جاري تنزيل التحديث (${downloadPercent}%)`
+    ? `جاري تنزيل التحديث بهدوء (${downloadPercent}%)`
     : 'متصل أونلاين — اضغط للتحديث وفحص الإصدارات الجديدة';
 
   const colorClasses = !isOnline
@@ -110,45 +111,64 @@ export const LiveSyncUpdateButton: React.FC<LiveSyncUpdateButtonProps> = ({
         )}
       </button>
 
-      {/* Lightweight non-blocking floating update/status chip */}
+      {/* Quiet, non-blocking floating update card with brief What's New preview */}
       {showUpdateChip && (
         <div
           dir="rtl"
           role="status"
-          className="fixed sm:absolute left-2 sm:left-0 top-14 sm:top-full sm:mt-2 z-[95] flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#0B2C2D] text-[#F7F3EA] border border-emerald-400/60 shadow-xl max-w-[270px] sm:w-max sm:max-w-[300px] animate-in fade-in slide-in-from-top-1 duration-150"
+          className="fixed sm:absolute left-2 sm:left-0 top-14 sm:top-full sm:mt-2 z-[95] flex flex-col gap-1.5 px-3 py-2.5 rounded-2xl bg-[#0B2C2D] text-[#F7F3EA] border border-emerald-400/60 shadow-2xl max-w-[290px] sm:w-[300px] animate-in fade-in slide-in-from-top-1 duration-150"
         >
-          <button
-            type="button"
-            onClick={() => (hasUpdate && isOnline ? void applyUpdate() : dismissBanner())}
-            className="flex items-center gap-2 text-right cursor-pointer min-w-0"
-          >
-            <span className="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
-              {status === 'downloading' ? (
-                <RefreshCw className="w-3.5 h-3.5 text-emerald-300 animate-spin" />
-              ) : hasUpdate ? (
-                <Download className="w-3.5 h-3.5 text-[#FBBF24]" />
-              ) : (
-                <RefreshCw className="w-3.5 h-3.5 text-emerald-300" />
-              )}
-            </span>
-            <span className="text-[11px] font-bold leading-snug text-right">
-              {noticeText
-                ? noticeText
-                : status === 'downloading'
-                ? `جاري تنزيل التحديث${downloadPercent > 0 ? ` (${downloadPercent}%)` : '...'}`
-                : status === 'ready'
-                ? `التحديث جاهز${latestVersion ? ` v${latestVersion}` : ''} — اضغط للتثبيت`
-                : `يوجد تحديث جديد${latestVersion ? ` v${latestVersion}` : ''} — برجاء التحديث`}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={dismissBanner}
-            aria-label="إغلاق التنبيه"
-            className="p-1 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-start justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => (hasUpdate && isOnline ? void applyUpdate() : dismissBanner())}
+              className="flex items-start gap-2 text-right cursor-pointer min-w-0 flex-1"
+            >
+              <span className="w-6 h-6 mt-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
+                {status === 'downloading' ? (
+                  <RefreshCw className="w-3.5 h-3.5 text-emerald-300 animate-spin" />
+                ) : hasUpdate ? (
+                  <Download className="w-3.5 h-3.5 text-[#FBBF24]" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5 text-emerald-300" />
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <span className="text-[11px] font-black leading-snug block text-right">
+                  {noticeText
+                    ? noticeText
+                    : status === 'downloading'
+                    ? `جاري تنزيل التحديث بهدوء${downloadPercent > 0 ? ` (${downloadPercent}%)` : '...'}`
+                    : status === 'ready' || prefetchedReady
+                    ? `التحديث جاهز${latestVersion ? ` v${latestVersion}` : ''} — اضغط للتثبيت الفوري`
+                    : `يوجد تحديث جديد${latestVersion ? ` v${latestVersion}` : ''} — برجاء التحديث`}
+                </span>
+                {hasUpdate && !noticeText && releaseNotes && (
+                  <span className="mt-1 block text-[10px] font-semibold text-emerald-100/85 leading-relaxed line-clamp-2">
+                    ما الجديد: {releaseNotes}
+                  </span>
+                )}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={dismissBanner}
+              aria-label="إغلاق التنبيه"
+              className="p-1 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {hasUpdate && isOnline && status !== 'downloading' && !noticeText && (
+            <button
+              type="button"
+              onClick={() => void applyUpdate()}
+              className="w-full py-1.5 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black transition cursor-pointer active:scale-[0.98]"
+            >
+              {status === 'ready' || prefetchedReady ? 'تثبيت التحديث الآن' : 'تحديث الآن'}
+            </button>
+          )}
         </div>
       )}
     </div>

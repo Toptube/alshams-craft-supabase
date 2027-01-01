@@ -28,6 +28,14 @@
   "build": {
     "appId": "com.alshams.craft.desktop",
     "productName": "AlShamsawiya",
+    "protocols": [
+      {
+        "name": "AlShamsawiya",
+        "schemes": [
+          "alshamsawya"
+        ]
+      }
+    ],
     "directories": {
       "output": "../release",
       "buildResources": "assets"

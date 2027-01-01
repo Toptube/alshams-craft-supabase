@@ -10,6 +10,8 @@ import android.os.PowerManager;
 import android.provider.Settings;
 
 import android.content.pm.PackageInfo;
+import android.graphics.Color;
+import android.os.Bundle;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
@@ -65,6 +67,7 @@ public class ShamsNativePlugin extends Plugin {
 
     private static final AtomicBoolean PENDING_OPEN_JEWEL = new AtomicBoolean(false);
     private static volatile String pendingTargetAction = "";
+    private static volatile String pendingAuthCallbackUrl = "";
     private static volatile ShamsNativePlugin activeInstance = null;
 
     @Override
@@ -79,6 +82,19 @@ public class ShamsNativePlugin extends Plugin {
             activeInstance = null;
         }
         super.handleOnDestroy();
+    }
+
+    public static void deliverAuthCallbackUrl(String callbackUrl) {
+        if (callbackUrl == null || !callbackUrl.startsWith("com.alshams.craft://auth-callback")) {
+            return;
+        }
+        pendingAuthCallbackUrl = callbackUrl;
+        ShamsNativePlugin inst = activeInstance;
+        if (inst != null) {
+            JSObject data = new JSObject();
+            data.put("url", callbackUrl);
+            inst.notifyListeners("oauthCallback", data, true);
+        }
     }
 
     public static void markOpenMenuRequested() {
@@ -311,16 +327,46 @@ public class ShamsNativePlugin extends Plugin {
             return;
         }
         Context ctx = getContext();
+        android.app.Activity act = getActivity();
         boolean opened = false;
         try {
+            // Launch as Chrome Custom Tab inside the same task stack so returning via
+            // com.alshams.craft://auth-callback automatically closes the auth tab and returns directly to the app.
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(intent);
+            Bundle customTabExtras = new Bundle();
+            customTabExtras.putBinder("android.support.customtabs.extra.SESSION", null);
+            intent.putExtras(customTabExtras);
+            intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", Color.parseColor("#0B2C2D"));
+            intent.putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1);
+            intent.putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY);
+            if (act != null) {
+                act.startActivity(intent);
+            } else {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+            }
             opened = true;
         } catch (Exception ignored) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl));
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(fallback);
+                opened = true;
+            } catch (Exception ignored2) {
+            }
         }
         JSObject ret = new JSObject();
         ret.put("opened", opened);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void consumePendingAuthCallback(PluginCall call) {
+        String url = pendingAuthCallbackUrl;
+        pendingAuthCallbackUrl = "";
+        JSObject ret = new JSObject();
+        ret.put("url", url != null ? url : "");
         call.resolve(ret);
     }
 
@@ -349,10 +395,150 @@ public class ShamsNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
+    private static boolean isTrustedUpdateHost(String rawUrl) {
+        try {
+            Uri uri = Uri.parse(rawUrl);
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String host = uri.getHost();
+            if (host == null) return false;
+            String h = host.toLowerCase();
+            return h.equals("github.com")
+                    || h.endsWith(".githubusercontent.com")
+                    || h.equals("alshamsawya.egcraft.workers.dev");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private File downloadApkToCache(Context ctx, String rawUrl, int targetVersionCode, boolean emitProgress) throws Exception {
+        if (!isTrustedUpdateHost(rawUrl)) {
+            throw new SecurityException("untrusted_update_host");
+        }
+        String cacheName = targetVersionCode > 0
+                ? ("alshamsawya-update-v" + targetVersionCode + ".apk")
+                : "alshamsawya-update.apk";
+        File outFile = new File(ctx.getCacheDir(), cacheName);
+        if (targetVersionCode > 0 && outFile.exists() && outFile.length() > 1_000_000L) {
+            if (emitProgress) {
+                JSObject prog = new JSObject();
+                prog.put("percent", 100);
+                notifyListeners("apkUpdateProgress", prog, false);
+            }
+            return outFile;
+        }
+
+        File tmpFile = new File(ctx.getCacheDir(), cacheName + ".part");
+        if (tmpFile.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            tmpFile.delete();
+        }
+
+        HttpURLConnection conn = null;
+        try {
+            String currentUrl = rawUrl;
+            int redirects = 0;
+            while (redirects < 6) {
+                if (!isTrustedUpdateHost(currentUrl)) {
+                    throw new SecurityException("untrusted_redirect_host");
+                }
+                URL url = new URL(currentUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(60000);
+                conn.setRequestProperty("User-Agent", "AlShamsawya-Android-Updater");
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (loc == null || loc.isEmpty()) break;
+                    currentUrl = loc;
+                    redirects++;
+                    continue;
+                }
+                break;
+            }
+
+            if (conn == null || conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) {
+                throw new IllegalStateException("download_failed");
+            }
+
+            long totalBytes = conn.getContentLengthLong();
+            long downloaded = 0L;
+            int lastReportedPct = -1;
+
+            try (InputStream in = conn.getInputStream();
+                 FileOutputStream out = new FileOutputStream(tmpFile)) {
+                byte[] buffer = new byte[16384];
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, n);
+                    downloaded += n;
+                    if (emitProgress && totalBytes > 0) {
+                        int pct = (int) Math.min(100L, (downloaded * 100L) / totalBytes);
+                        if (pct >= lastReportedPct + 5 || pct == 100) {
+                            lastReportedPct = pct;
+                            JSObject prog = new JSObject();
+                            prog.put("percent", pct);
+                            notifyListeners("apkUpdateProgress", prog, false);
+                        }
+                    }
+                }
+                out.flush();
+            }
+
+            if (outFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                outFile.delete();
+            }
+            if (!tmpFile.renameTo(outFile)) {
+                throw new IllegalStateException("cache_finalize_failed");
+            }
+            return outFile;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    @PluginMethod
+    public void prefetchUpdateSilently(PluginCall call) {
+        final String rawUrl = call.getString("url", "");
+        final int targetVersionCode = safeInt(call.getInt("versionCode", 0));
+        if (!isTrustedUpdateHost(rawUrl)) {
+            JSObject ret = new JSObject();
+            ret.put("ready", false);
+            call.resolve(ret);
+            return;
+        }
+        final Context ctx = getContext();
+        new Thread(() -> {
+            try {
+                File cached = downloadApkToCache(ctx, rawUrl, targetVersionCode, false);
+                JSObject ok = new JSObject();
+                ok.put("ready", cached != null && cached.exists() && cached.length() > 1_000_000L);
+                call.resolve(ok);
+            } catch (Exception e) {
+                JSObject err = new JSObject();
+                err.put("ready", false);
+                call.resolve(err);
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void downloadAndInstallUpdate(PluginCall call) {
         final String rawUrl = call.getString("url", "");
-        if (rawUrl == null || !rawUrl.startsWith("https://")) {
+        final int targetVersionCode = safeInt(call.getInt("versionCode", 0));
+        if (!isTrustedUpdateHost(rawUrl)) {
             JSObject ret = new JSObject();
             ret.put("started", false);
             ret.put("error", "invalid_url");
@@ -380,73 +566,10 @@ public class ShamsNativePlugin extends Plugin {
             return;
         }
 
-        // Download APK into app cache & launch native PackageInstaller in-place (same com.alshams.craft package!)
+        // Reuse silently pre-downloaded APK if ready, or download fresh & launch native PackageInstaller in-place
         new Thread(() -> {
-            HttpURLConnection conn = null;
             try {
-                String currentUrl = rawUrl;
-                int redirects = 0;
-                while (redirects < 6) {
-                    URL url = new URL(currentUrl);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(45000);
-                    conn.setRequestProperty("User-Agent", "AlShamsawya-Android-Updater");
-                    int code = conn.getResponseCode();
-                    if (code == HttpURLConnection.HTTP_MOVED_PERM
-                            || code == HttpURLConnection.HTTP_MOVED_TEMP
-                            || code == HttpURLConnection.HTTP_SEE_OTHER
-                            || code == 307
-                            || code == 308) {
-                        String loc = conn.getHeaderField("Location");
-                        conn.disconnect();
-                        if (loc == null || loc.isEmpty()) break;
-                        currentUrl = loc;
-                        redirects++;
-                        continue;
-                    }
-                    break;
-                }
-
-                if (conn == null || conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) {
-                    JSObject err = new JSObject();
-                    err.put("started", false);
-                    err.put("error", "download_failed");
-                    call.resolve(err);
-                    return;
-                }
-
-                File outFile = new File(ctx.getCacheDir(), "alshamsawya-update.apk");
-                if (outFile.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    outFile.delete();
-                }
-
-                long totalBytes = conn.getContentLengthLong();
-                long downloaded = 0L;
-                int lastReportedPct = -1;
-
-                try (InputStream in = conn.getInputStream();
-                     FileOutputStream out = new FileOutputStream(outFile)) {
-                    byte[] buffer = new byte[16384];
-                    int n;
-                    while ((n = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, n);
-                        downloaded += n;
-                        if (totalBytes > 0) {
-                            int pct = (int) Math.min(100L, (downloaded * 100L) / totalBytes);
-                            if (pct >= lastReportedPct + 5 || pct == 100) {
-                                lastReportedPct = pct;
-                                JSObject prog = new JSObject();
-                                prog.put("percent", pct);
-                                notifyListeners("apkUpdateProgress", prog, false);
-                            }
-                        }
-                    }
-                    out.flush();
-                }
-
+                File outFile = downloadApkToCache(ctx, rawUrl, targetVersionCode, true);
                 Uri apkUri = FileProvider.getUriForFile(
                         ctx,
                         ctx.getPackageName() + ".fileprovider",
@@ -465,13 +588,6 @@ public class ShamsNativePlugin extends Plugin {
                 err.put("started", false);
                 err.put("error", e.getMessage() != null ? e.getMessage() : "install_error");
                 call.resolve(err);
-            } finally {
-                if (conn != null) {
-                    try {
-                        conn.disconnect();
-                    } catch (Exception ignored) {
-                    }
-                }
             }
         }).start();
     }

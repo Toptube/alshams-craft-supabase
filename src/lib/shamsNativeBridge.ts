@@ -47,8 +47,10 @@ interface ShamsNativePluginInterface {
   requestBatteryOptimizationExemption(): Promise<{ granted?: boolean; openedSettings?: boolean }>;
   openAppSettings(): Promise<{ opened?: boolean }>;
   openExternalAuthUrl(options: { url: string }): Promise<{ opened?: boolean }>;
+  consumePendingAuthCallback(): Promise<{ url?: string }>;
   getAppVersionInfo(): Promise<{ packageName: string; versionCode: number; versionName: string }>;
-  downloadAndInstallUpdate(options: { url: string }): Promise<{
+  prefetchUpdateSilently(options: { url: string; versionCode?: number }): Promise<{ ready?: boolean }>;
+  downloadAndInstallUpdate(options: { url: string; versionCode?: number }): Promise<{
     started?: boolean;
     needsInstallPermission?: boolean;
     error?: string;
@@ -66,6 +68,10 @@ interface ShamsNativePluginInterface {
   addListener(
     eventName: 'jewelOpenMenu',
     listenerFunc: (data: { open?: boolean; targetAction?: string }) => void
+  ): Promise<{ remove: () => Promise<void> }>;
+  addListener(
+    eventName: 'oauthCallback',
+    listenerFunc: (data: { url?: string }) => void
   ): Promise<{ remove: () => Promise<void> }>;
   addListener(
     eventName: 'apkUpdateProgress',
@@ -207,9 +213,53 @@ export async function getNativeAppVersionInfo(): Promise<NativeAppVersionInfo | 
   }
 }
 
+export async function consumePendingNativeAuthCallback(): Promise<string> {
+  if (!isAndroidNativeApp()) return '';
+  try {
+    const res = await ShamsNative.consumePendingAuthCallback();
+    return typeof res?.url === 'string' ? res.url : '';
+  } catch {
+    return '';
+  }
+}
+
+export function subscribeToNativeAuthCallback(onCallbackUrl: (url: string) => void): () => void {
+  if (!isAndroidNativeApp()) return () => {};
+  let active = true;
+  let handle: { remove: () => Promise<void> } | null = null;
+  ShamsNative.addListener('oauthCallback', (data) => {
+    if (active && typeof data?.url === 'string' && data.url) {
+      onCallbackUrl(data.url);
+    }
+  })
+    .then((h) => {
+      if (active) handle = h;
+      else void h.remove();
+    })
+    .catch(() => {});
+  return () => {
+    active = false;
+    if (handle) void handle.remove();
+  };
+}
+
+export async function prefetchNativeApkUpdateSilently(
+  url: string,
+  versionCode?: number
+): Promise<boolean> {
+  if (!isAndroidNativeApp() || !url) return false;
+  try {
+    const res = await ShamsNative.prefetchUpdateSilently({ url, versionCode });
+    return Boolean(res?.ready);
+  } catch {
+    return false;
+  }
+}
+
 export async function downloadAndInstallNativeApkUpdate(
   url: string,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  versionCode?: number
 ): Promise<{ started: boolean; needsInstallPermission?: boolean; fallbackExternal?: boolean }> {
   if (!isAndroidNativeApp() || !url) return { started: false };
   let progressHandle: { remove: () => Promise<void> } | null = null;
@@ -221,7 +271,7 @@ export async function downloadAndInstallNativeApkUpdate(
         }
       });
     }
-    const res = await ShamsNative.downloadAndInstallUpdate({ url });
+    const res = await ShamsNative.downloadAndInstallUpdate({ url, versionCode });
     if (res?.needsInstallPermission) {
       return { started: false, needsInstallPermission: true };
     }

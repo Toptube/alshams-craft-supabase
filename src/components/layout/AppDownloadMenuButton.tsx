@@ -31,7 +31,21 @@ function isRunningInstalledOrNative(): boolean {
     if ((window as any)?.alshamsDesktop?.isDesktop === true) {
       return true;
     }
-    if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+    const proto = String(window.location?.protocol || '').toLowerCase();
+    if (proto === 'app:' || proto === 'capacitor:' || proto === 'file:') {
+      return true;
+    }
+    const ua = String(window.navigator?.userAgent || '');
+    if (/\bElectron\b/i.test(ua)) {
+      return true;
+    }
+    if (
+      window.matchMedia &&
+      (window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: minimal-ui)').matches ||
+        window.matchMedia('(display-mode: fullscreen)').matches ||
+        window.matchMedia('(display-mode: window-controls-overlay)').matches)
+    ) {
       return true;
     }
     if ((window.navigator as any)?.standalone === true) {

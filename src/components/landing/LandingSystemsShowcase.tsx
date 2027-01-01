@@ -1226,10 +1226,10 @@ export const LandingSystemsDrawer: React.FC<LandingSystemsDrawerProps> = ({
           </button>
         </div>
 
-        {/* Mobile-only Quick Controls (moved from top header on < 640px: Language + Theme + Audio) */}
+        {/* Quick Controls inside Side Drawer (Language + Theme + Audio) */}
         {(onToggleLanguage || onToggleTheme || onToggleAudio) && (
           <div
-            className="sm:hidden px-3 py-2.5 border-b flex items-center gap-2 shrink-0"
+            className="px-3 py-2.5 border-b flex items-center gap-2 shrink-0"
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.borderColor }}
           >
             {onToggleLanguage && (

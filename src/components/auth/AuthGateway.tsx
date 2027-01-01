@@ -42,6 +42,11 @@ import {
   isAndroidNativeApp,
   openNativeExternalUrl,
 } from '../../lib/shamsNativeBridge';
+import {
+  getDesktopAuthBridge,
+  isElectronDesktopApp,
+  NATIVE_OAUTH_RESULT_EVENT,
+} from '../../lib/nativeOAuthHandler';
 
 interface AuthGatewayProps {
   onAuthenticated: (profile: UserProfile) => void;
@@ -549,6 +554,70 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
     }
   };
 
+  // Listen for native Android APK / Electron Desktop OAuth completion events
+  useEffect(() => {
+    const onNativeOAuthResult = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ ok?: boolean; error?: string }> | undefined)?.detail;
+      setGoogleLoading(false);
+      setFacebookLoading(false);
+      if (detail && detail.ok === false && detail.error) {
+        setErrorMsg(detail.error);
+      }
+    };
+    window.addEventListener(NATIVE_OAUTH_RESULT_EVENT, onNativeOAuthResult);
+    return () => window.removeEventListener(NATIVE_OAUTH_RESULT_EVENT, onNativeOAuthResult);
+  }, []);
+
+  // Build platform-aware OAuth redirect URL so Android APK & Desktop EXE/Linux always return automatically into the app
+  const buildOAuthPlatformFlow = async (): Promise<{
+    redirectTo: string;
+    skipBrowserRedirect: boolean;
+    openUrl: (url: string) => Promise<boolean>;
+  }> => {
+    if (isAndroidNativeApp()) {
+      return {
+        redirectTo: `${CLOUDFLARE_LIVE_URL}/?app_return=android`,
+        skipBrowserRedirect: true,
+        openUrl: (url: string) => openNativeExternalUrl(url),
+      };
+    }
+
+    if (isElectronDesktopApp()) {
+      const desktopAuth = getDesktopAuthBridge();
+      let port = 0;
+      let nonce = '';
+      if (desktopAuth?.beginOAuthFlow) {
+        try {
+          const started = await desktopAuth.beginOAuthFlow();
+          port = Number(started?.port || 0);
+          nonce = typeof started?.nonce === 'string' ? started.nonce : '';
+        } catch {}
+      }
+      const query =
+        port >= 1024 && nonce
+          ? `app_return=desktop&port=${encodeURIComponent(String(port))}&nonce=${encodeURIComponent(nonce)}`
+          : 'app_return=desktop';
+      return {
+        redirectTo: `${CLOUDFLARE_LIVE_URL}/?${query}`,
+        skipBrowserRedirect: true,
+        openUrl: async (url: string) => {
+          if (desktopAuth?.openExternalUrl) {
+            const res = await desktopAuth.openExternalUrl(url);
+            return Boolean(res?.opened);
+          }
+          window.open(url, '_blank', 'noopener,noreferrer');
+          return true;
+        },
+      };
+    }
+
+    return {
+      redirectTo: window.location.origin,
+      skipBrowserRedirect: false,
+      openUrl: async () => true,
+    };
+  };
+
   // 1.5 Google OAuth Sign-In / Sign-Up (Supabase)
   const handleGoogleSignIn = async () => {
     setErrorMsg('');
@@ -577,12 +646,12 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
         }
       } catch {}
 
-      const isAndroid = isAndroidNativeApp();
+      const flow = await buildOAuthPlatformFlow();
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: isAndroid ? CLOUDFLARE_LIVE_URL : window.location.origin,
-          skipBrowserRedirect: isAndroid,
+          redirectTo: flow.redirectTo,
+          skipBrowserRedirect: flow.skipBrowserRedirect,
           queryParams: {
             access_type: 'offline',
             prompt: 'select_account',
@@ -596,18 +665,22 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
             'تعذر الاتصال بتسجيل الدخول عبر Google، تأكد من تفعيل مزود Google في إعدادات المنصة.'
         );
         setGoogleLoading(false);
-      } else if (isAndroid) {
+      } else if (flow.skipBrowserRedirect) {
         if (data?.url) {
-          const opened = await openNativeExternalUrl(data.url);
+          const opened = await flow.openUrl(data.url);
           if (!opened) {
             setErrorMsg(
               'تعذر فتح المتصفح لإتمام الدخول بحساب Google. يمكنك الدخول مباشرة بالبريد الإلكتروني وكلمة المرور.'
             );
+            setGoogleLoading(false);
+          } else {
+            setSuccessMsg('أكمل الدخول من نافذة Google وسيتم إعادتك للتطبيق تلقائياً...');
+            window.setTimeout(() => setGoogleLoading(false), 12000);
           }
         } else {
           setErrorMsg('تعذر تجهيز رابط تسجيل الدخول عبر Google.');
+          setGoogleLoading(false);
         }
-        setGoogleLoading(false);
       }
     } catch (err: any) {
       const errRes = getArabicSupabaseError(err);
@@ -648,12 +721,12 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
         }
       } catch {}
 
-      const isAndroid = isAndroidNativeApp();
+      const flow = await buildOAuthPlatformFlow();
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'facebook',
         options: {
-          redirectTo: isAndroid ? CLOUDFLARE_LIVE_URL : window.location.origin,
-          skipBrowserRedirect: isAndroid,
+          redirectTo: flow.redirectTo,
+          skipBrowserRedirect: flow.skipBrowserRedirect,
           scopes: 'email,public_profile',
         },
       });
@@ -664,9 +737,9 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
             'تعذر الاتصال بتسجيل الدخول عبر Facebook، تأكد من تفعيل مزود Facebook في إعدادات Supabase.'
         );
         setFacebookLoading(false);
-      } else if (isAndroid) {
+      } else if (flow.skipBrowserRedirect) {
         if (data?.url) {
-          await openNativeExternalUrl(data.url);
+          await flow.openUrl(data.url);
         }
         setFacebookLoading(false);
       }
@@ -692,9 +765,10 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
     setForgotLoading(true);
     let shouldCooldown = false;
     try {
-      const recoveryOrigin = isAndroidNativeApp()
-        ? CLOUDFLARE_LIVE_URL
-        : window.location.origin;
+      const recoveryOrigin =
+        isAndroidNativeApp() || isElectronDesktopApp() || window.location.protocol === 'app:'
+          ? CLOUDFLARE_LIVE_URL
+          : window.location.origin;
       const { error } = await supabase.auth.resetPasswordForEmail(clean, {
         redirectTo: `${recoveryOrigin}/?recovery=1`,
       });

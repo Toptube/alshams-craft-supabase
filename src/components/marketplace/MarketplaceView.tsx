@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { SmartCatalogImage } from '../common/SmartCatalogImage';
 import {
   UserProfile,
   SavedProductRecord,
@@ -1202,15 +1203,12 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 <Scale className="w-3.5 h-3.5" />
               </button>
             </div>
-            <img
+            <SmartCatalogImage
               src={p.imageUrl || '/alshams_falcon_emblem.png'}
+              fallbackSrc="/alshams_falcon_emblem.png"
               alt={p.productName}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              loading="lazy"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = '/alshams_falcon_emblem.png';
-              }}
             />
             {isLookbookCard && !isHorizontalCard && (
               <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-3 pt-8 text-white pointer-events-none">

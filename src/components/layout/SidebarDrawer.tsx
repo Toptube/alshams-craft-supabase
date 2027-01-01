@@ -19,7 +19,12 @@ import {
   Crown,
   Check,
   Share2,
+  Sun,
+  Moon,
+  Globe,
 } from 'lucide-react';
+import { setStoredLanguage, useTranslation } from '../../lib/i18n';
+import { setStoredPublicLocale } from '../../lib/publicLocale';
 import { useFeatureFlags } from '../../types/featureFlags';
 import { getUiIcon, useUiLayoutConfig } from '../../types/uiLayoutConfig';
 import {
@@ -29,6 +34,13 @@ import {
 } from '../../types/subscriptions';
 import { ensureReferralProfileLocal } from '../../services/referralSystemService';
 import { buildPackageFunnelUrl } from '../../data/packageFunnels';
+import {
+  getJewelVisibilityPrefs,
+  JEWEL_VISIBILITY_CHANGED_EVENT,
+  JewelVisibilityPrefs,
+  setJewelVisibilityPrefs,
+} from '../../lib/jewelVisibilityPrefs';
+import { isAndroidNativeApp, setNativeJewelVisibilityMode } from '../../lib/shamsNativeBridge';
 
 interface SidebarDrawerProps {
   isOpen: boolean;
@@ -89,12 +101,43 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onOpenSyncCenter,
   onOpenSupport,
   onStartTour,
+  onToggleDarkMode,
+  isDarkMode,
   onLogout,
 }) => {
+  const { lang } = useTranslation();
+  const isEn = lang !== 'ar';
+  const handleQuickToggleLang = () => {
+    const next = isEn ? 'ar' : 'en';
+    setStoredLanguage(next);
+    setStoredPublicLocale(next);
+  };
   const flags = useFeatureFlags();
   const uiLayout = useUiLayoutConfig();
   const userSub = useUserSubscription(profile);
   const [copiedSidebarLink, setCopiedSidebarLink] = useState(false);
+  const [jewelPrefs, setJewelPrefs] = useState<JewelVisibilityPrefs>(() => getJewelVisibilityPrefs());
+
+  useEffect(() => {
+    const syncJewelPrefs = (ev?: Event) => {
+      const detail = (ev as CustomEvent<JewelVisibilityPrefs> | undefined)?.detail;
+      setJewelPrefs(detail || getJewelVisibilityPrefs());
+    };
+    window.addEventListener(JEWEL_VISIBILITY_CHANGED_EVENT, syncJewelPrefs);
+    return () => window.removeEventListener(JEWEL_VISIBILITY_CHANGED_EVENT, syncJewelPrefs);
+  }, []);
+
+  const isJewelHidden = !jewelPrefs.showInsideApp || (isAndroidNativeApp() && !jewelPrefs.showOutsideApp);
+
+  const handleRestoreJewel = () => {
+    const next = setJewelVisibilityPrefs({ showInsideApp: true, showOutsideApp: true });
+    setJewelPrefs(next);
+    if (isAndroidNativeApp()) {
+      void setNativeJewelVisibilityMode(next);
+    }
+    onClose();
+  };
+
   const isAdmin = isUserAdmin(profile);
   const isSupplier = (profile as any)?.accountRole === 'supplier';
   const sidebarLayout = isSupplier ? uiLayout.supplier.sidebar : uiLayout.artisan.sidebar;
@@ -381,6 +424,26 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             <ChevronLeft className="w-4 h-4 shrink-0 text-[#EA580C] dark:text-[#FBBF24]" />
           </button>
 
+          {/* زر إرجاع سريع لجوهرة الشمساوية في حال قام المستخدم بإخفائها بسحبها إلى ✕ */}
+          {isJewelHidden && (
+            <button
+              type="button"
+              onClick={handleRestoreJewel}
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0B2C2D] hover:bg-[#103E40] text-[#FBBF24] border border-[#FBBF24]/55 flex items-center justify-between gap-2 text-right shadow-sm transition-colors cursor-pointer active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 shrink-0 text-[#FBBF24]" />
+                <div className="min-w-0">
+                  <span className="text-xs font-black block truncate">إظهار جوهرة الشمساوية</span>
+                  <span className="text-[10px] font-semibold text-[#F7F3EA]/80 block truncate">
+                    إرجاع الجوهرة بضغطة واحدة (أو بهزّ الهاتف)
+                  </span>
+                </div>
+              </div>
+              <ChevronLeft className="w-4 h-4 shrink-0" />
+            </button>
+          )}
+
           {/* زر اشتراكاتي وباقات المنظومة + نسخ سريع لرابط الدعوة */}
           <div className="flex items-stretch gap-1.5">
             <button
@@ -637,7 +700,41 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
         </nav>
 
         {/* شريط الأدوات السفلي المدمج */}
-        <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-[#D4CCBC] dark:border-[#22355E] bg-[#E9E2D4] dark:bg-[#0D162E] relative z-10">
+        <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-[#D4CCBC] dark:border-[#22355E] bg-[#E9E2D4] dark:bg-[#0D162E] relative z-10 space-y-2">
+          {/* تبديل الوضع الليلي/النهاري واللغة داخل القائمة الجانبية */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleDarkMode}
+              title={isDarkMode ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
+              aria-label={isDarkMode ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
+              className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#F7F3EA] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-center gap-1.5 text-xs font-black transition-colors cursor-pointer active:scale-95"
+            >
+              {isDarkMode ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>الوضع النهاري</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-[#C2410C] shrink-0" />
+                  <span>الوضع الليلي</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleQuickToggleLang}
+              title={isEn ? 'التبديل للعربية' : 'Switch to English'}
+              aria-label={isEn ? 'التبديل للعربية' : 'Switch to English'}
+              className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#F7F3EA] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-center gap-1.5 text-xs font-black transition-colors cursor-pointer active:scale-95"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#C2410C] dark:text-[#FBBF24] shrink-0" />
+              <span>{isEn ? 'العربية' : 'English'}</span>
+            </button>
+          </div>
+
           <div className="flex items-center justify-between gap-1.5">
             {isModuleUnlockedBySubscription(
               'guide_start',

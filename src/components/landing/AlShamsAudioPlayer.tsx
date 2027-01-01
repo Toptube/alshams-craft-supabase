@@ -12,7 +12,7 @@ export interface AlShamsAudioPlayerHandle {
 interface AlShamsAudioPlayerProps {
   className?: string;
   autoPlayOnMount?: boolean;
-  variant?: 'pill' | 'header_icon' | 'hero_icon';
+  variant?: 'pill' | 'header_icon' | 'hero_icon' | 'headless';
   buttonStyle?: React.CSSProperties;
   buttonRadiusClass?: string;
 }
@@ -98,6 +98,10 @@ export const AlShamsAudioPlayer = forwardRef<AlShamsAudioPlayerHandle, AlShamsAu
         audio.removeEventListener('ended', handleEnded);
       };
     }, []);
+
+    if (variant === 'headless') {
+      return <audio ref={audioRef} src={anthemUrl} preload="auto" className="hidden" />;
+    }
 
     if (variant === 'hero_icon') {
       return (

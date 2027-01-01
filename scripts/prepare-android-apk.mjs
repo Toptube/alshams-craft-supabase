@@ -91,11 +91,36 @@ for (const perm of REQUIRED_PERMISSIONS) {
   }
 }
 
-// Ensure MainActivity uses singleTop so tapping overlay Jewel never duplicates task stack
+// Ensure MainActivity uses singleTop so tapping overlay Jewel or OAuth deep link never duplicates task stack
 manifest = manifest.replace(
   /android:launchMode="singleTask"/g,
   'android:launchMode="singleTop"'
 );
+
+// Ensure MainActivity has custom-scheme deep link intent-filter for instant OAuth return-to-app
+const OAUTH_DEEPLINK_START = '<!-- ALSHAMS_OAUTH_DEEPLINK_START -->';
+const OAUTH_DEEPLINK_END = '<!-- ALSHAMS_OAUTH_DEEPLINK_END -->';
+const oauthDeeplinkBlock = `${OAUTH_DEEPLINK_START}
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.alshams.craft" android:host="auth-callback" />
+                <data android:scheme="com.alshams.craft" android:host="open" />
+            </intent-filter>
+            ${OAUTH_DEEPLINK_END}`;
+
+if (manifest.includes(OAUTH_DEEPLINK_START) && manifest.includes(OAUTH_DEEPLINK_END)) {
+  manifest = manifest.replace(
+    new RegExp(`${OAUTH_DEEPLINK_START}[\\s\\S]*?${OAUTH_DEEPLINK_END}`),
+    oauthDeeplinkBlock
+  );
+} else if (!manifest.includes('android:scheme="com.alshams.craft"')) {
+  manifest = manifest.replace(
+    /<\/activity>/,
+    `\n            ${oauthDeeplinkBlock}\n        </activity>`
+  );
+}
 
 const NATIVE_COMPONENTS_START = '<!-- ALSHAMS_NATIVE_COMPONENTS_START -->';
 const NATIVE_COMPONENTS_END = '<!-- ALSHAMS_NATIVE_COMPONENTS_END -->';

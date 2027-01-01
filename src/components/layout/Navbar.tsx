@@ -2,8 +2,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import { UserProfile, ThemeMode } from '../../types';
 import {
   Menu,
-  Sun,
-  Moon,
   Store,
   Bell,
   Users,
@@ -82,8 +80,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleSidebar,
   onGoHome,
   onOpenNotifications,
-  isDarkMode = false,
-  onToggleTheme,
   onOpenNewMaterialModal,
   onNavigateToCalculator,
   onNavigateToSales,
@@ -619,19 +615,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
                 </div>
               </React.Fragment>
-            );
-          }
-          if (utilItem.id === 'theme' && (isSuperAdminMode || utilItem.visible !== false)) {
-            return (
-              <button
-                key="theme"
-                onClick={onToggleTheme}
-                type="button"
-                aria-label="تبديل الثيم"
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#C2410C] dark:text-amber-300 flex items-center justify-center text-base transition cursor-pointer shrink-0"
-              >
-                {isDarkMode ? <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" /> : <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#C2410C]" />}
-              </button>
             );
           }
           return null;

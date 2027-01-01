@@ -121,6 +121,127 @@
         } catch(e) {}
       })();
     </script>
+    <!-- Pre-Supabase OAuth Return-to-App Bridge: immediately hands back to Android APK / Desktop App & closes browser tab -->
+    <script>
+      (function() {
+        try {
+          var isNativeCap = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+          var isDesktopApp = Boolean(window.alshamsDesktop && window.alshamsDesktop.isDesktop) || location.protocol === 'app:';
+          if (isNativeCap || isDesktopApp) return;
+
+          var sp = new URLSearchParams(location.search || '');
+          var hashRaw = (location.hash || '').replace(/^#/, '');
+          var hp = new URLSearchParams(hashRaw);
+
+          var rawCode = sp.get('code') || '';
+          var rawError = sp.get('error') || '';
+          var rawAccess = hp.get('access_token') || '';
+          var rawRefresh = hp.get('refresh_token') || '';
+          var hasAuthPayload = Boolean(rawCode || rawAccess || rawError);
+          if (!hasAuthPayload) return;
+
+          var explicitTarget = (sp.get('app_return') || '').toLowerCase();
+          var targetPlatform = '';
+
+          if (explicitTarget === 'android' || explicitTarget === 'desktop') {
+            targetPlatform = explicitTarget;
+          } else if (rawCode) {
+            // Zero-config fallback: if Supabase stripped ?app_return=, a PKCE ?code= with NO local
+            // code-verifier in this browser's localStorage proves the login started in the installed App!
+            var hasLocalPkceVerifier = false;
+            try {
+              for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i) || '';
+                if (k.indexOf('code-verifier') !== -1) {
+                  hasLocalPkceVerifier = true;
+                  break;
+                }
+              }
+            } catch (e) {}
+
+            if (!hasLocalPkceVerifier) {
+              var ua = navigator.userAgent || '';
+              if (/Android/i.test(ua)) {
+                targetPlatform = 'android';
+              } else if (/Windows|Linux|X11|Macintosh/i.test(ua) && !/iPhone|iPad|iPod/i.test(ua)) {
+                targetPlatform = 'desktop';
+              }
+            }
+          }
+
+          if (!targetPlatform) return;
+
+          // Validate parameters strictly before building return URI
+          var safeCode = /^[A-Za-z0-9._~-]{8,512}$/.test(rawCode) ? rawCode : '';
+          var safeError = /^[A-Za-z0-9_.-]{1,64}$/.test(rawError) ? rawError : '';
+          var safePortNum = Number(sp.get('port') || '0');
+          var safePort = Number.isInteger(safePortNum) && safePortNum >= 1024 && safePortNum <= 65535 ? safePortNum : 0;
+          var rawNonce = sp.get('nonce') || '';
+          var safeNonce = /^[a-f0-9]{16,64}$/i.test(rawNonce) ? rawNonce : '';
+
+          if (!safeCode && !safeError && !rawAccess) return;
+
+          var q = new URLSearchParams();
+          if (safeCode) q.set('code', safeCode);
+          if (safeError) q.set('error', safeError);
+          if (safeNonce && targetPlatform === 'desktop' && safePort > 0) q.set('nonce', safeNonce);
+
+          var suffix = q.toString() ? ('?' + q.toString()) : '';
+          if (rawAccess && rawRefresh) {
+            suffix += '#access_token=' + encodeURIComponent(rawAccess) + '&refresh_token=' + encodeURIComponent(rawRefresh);
+          }
+
+          var returnUrl = '';
+          if (targetPlatform === 'android') {
+            returnUrl = 'com.alshams.craft://auth-callback' + suffix;
+          } else if (targetPlatform === 'desktop') {
+            returnUrl = safePort > 0 && safeNonce
+              ? ('http://127.0.0.1:' + safePort + '/auth-callback' + suffix)
+              : ('alshamsawya://auth-callback' + suffix);
+          }
+          if (!returnUrl) return;
+
+          // Prevent web app Supabase client from consuming the one-time PKCE code on this browser tab
+          window.__alshamsNativeHandoffInProgress = true;
+          window.__alshamsNativeHandoffUrl = returnUrl;
+          try {
+            history.replaceState(null, '', location.pathname);
+          } catch (e) {}
+
+          // Immediately hand back to the installed app
+          window.location.replace(returnUrl);
+
+          // Render clean instant return card & attempt auto-close if browser keeps tab open
+          window.addEventListener('DOMContentLoaded', function() {
+            var root = document.getElementById('root');
+            if (!root) return;
+            root.textContent = '';
+            var wrap = document.createElement('div');
+            wrap.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0B2C2D;color:#F7F3EA;font-family:Cairo,system-ui,sans-serif;direction:rtl;padding:24px;text-align:center;';
+            var card = document.createElement('div');
+            card.style.cssText = 'max-width:360px;width:100%;background:#10393B;border:1px solid rgba(251,191,36,0.45);border-radius:20px;padding:28px 22px;box-shadow:0 20px 50px rgba(0,0,0,0.35);';
+            var title = document.createElement('h1');
+            title.textContent = 'جاري العودة لتطبيق الشمساوية...';
+            title.style.cssText = 'margin:0 0 10px;font-size:19px;font-weight:800;color:#FBBF24;';
+            var desc = document.createElement('p');
+            desc.textContent = 'تم تسجيل الدخول بنجاح — يتم الآن فتح التطبيق وإغلاق المتصفح تلقائياً.';
+            desc.style.cssText = 'margin:0 0 18px;font-size:13px;line-height:1.6;opacity:0.92;';
+            var btn = document.createElement('a');
+            btn.href = returnUrl;
+            btn.textContent = 'العودة لتطبيق الشمساوية الآن';
+            btn.style.cssText = 'display:inline-block;background:#EA580C;color:#fff;text-decoration:none;border-radius:12px;padding:11px 22px;font-weight:800;font-size:14px;';
+            card.appendChild(title);
+            card.appendChild(desc);
+            card.appendChild(btn);
+            wrap.appendChild(card);
+            root.appendChild(wrap);
+            setTimeout(function() {
+              try { window.close(); } catch (e) {}
+            }, 650);
+          });
+        } catch (e) {}
+      })();
+    </script>
     <!-- Google Fonts: Non-blocking async load so first paint is instant -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
