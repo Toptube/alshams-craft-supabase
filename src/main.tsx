@@ -11,6 +11,32 @@ import { installNativeOAuthCallbackListener } from './lib/nativeOAuthHandler';
 import { isEmailActiveAdmin } from './lib/adminRoles';
 import './index.css';
 
+// شبكة أمان للـchunks الناقصة — قبل أي import ديناميكي، مرة واحدة بس في الجلسة عشان ما يحصلش loop
+const PRELOAD_RECOVERED_KEY = 'alshams_preload_recovered';
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      if (sessionStorage.getItem(PRELOAD_RECOVERED_KEY) === '1') return;
+      sessionStorage.setItem(PRELOAD_RECOVERED_KEY, '1');
+      event.preventDefault();
+      window.location.reload();
+    } catch {
+      // ignore storage errors
+    }
+  });
+  window.addEventListener(
+    'load',
+    () => {
+      try {
+        sessionStorage.removeItem(PRELOAD_RECOVERED_KEY);
+      } catch {
+        // ignore storage errors
+      }
+    },
+    { once: true }
+  );
+}
+
 const SuperAdminUiCustomizer = lazy(() =>
   import('./components/admin/SuperAdminUiCustomizer.tsx').then((m) => ({
     default: m.SuperAdminUiCustomizer,
@@ -39,23 +65,34 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 }
 
-// Auto-recover once per session if a stale Service Worker or old HTML references a rotated Vite chunk hash
-if (typeof window !== 'undefined') {
-  window.addEventListener('vite:preloadError', (event) => {
-    try {
-      const reloadKey = 'alshams_preload_reloaded';
-      if (!sessionStorage.getItem(reloadKey)) {
-        sessionStorage.setItem(reloadKey, String(Date.now()));
-        event.preventDefault();
-        window.location.reload();
-      }
-    } catch {
-      // ignore storage errors
-    }
-  });
-}
+const SW_RELOAD_GUARD_KEY = 'alshams_sw_reload_guard_ts';
+const canAutoReloadForSw = (): boolean => {
+  try {
+    const last = Number(sessionStorage.getItem(SW_RELOAD_GUARD_KEY) || '0');
+    if (last && Date.now() - last < 15_000) return false;
+    sessionStorage.setItem(SW_RELOAD_GUARD_KEY, String(Date.now()));
+    return true;
+  } catch {
+    return true;
+  }
+};
 
-// Silent background PWA update detection: NEVER reloads or flips the active page without user permission.
+const showUpdatingBanner = () => {
+  try {
+    if (typeof document === 'undefined' || document.getElementById('alshams-sw-updating-banner')) return;
+    const el = document.createElement('div');
+    el.id = 'alshams-sw-updating-banner';
+    el.setAttribute('dir', 'rtl');
+    el.textContent = 'جاري تحديث النسخة...';
+    el.style.cssText =
+      'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
+      'background:#0C1427;color:#F7F3EA;border:1px solid #EA580C;border-radius:999px;' +
+      'padding:8px 18px;font-size:13px;font-weight:800;font-family:inherit;box-shadow:0 8px 24px rgba(0,0,0,.25);';
+    document.body?.appendChild(el);
+  } catch {}
+};
+
+// Automatic PWA update handling: immediately activates new versions with strict anti-loop guards.
 // In dev mode, unregister any stale Service Worker so it never hijacks Vite module requests.
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.DEV) {
   navigator.serviceWorker
@@ -64,31 +101,52 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
     .catch(() => {});
 } else if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   try {
+    const hadController = Boolean(navigator.serviceWorker.controller);
     let hasReloadedForNewSw = false;
+    let hasTriggeredUpdate = false;
+
+    const triggerSafeReload = () => {
+      if (hasReloadedForNewSw) return;
+      if (!canAutoReloadForSw()) return;
+      hasReloadedForNewSw = true;
+      showUpdatingBanner();
+      window.location.reload();
+    };
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hasReloadedForNewSw) return;
-      // Only reload when the user explicitly clicked Update / Refresh
-      if (!(window as any).__alshamsUserApprovedReload) return;
-      hasReloadedForNewSw = true;
-      window.location.reload();
+      // Do not reload on very first SW installation when no prior controller existed
+      if (!hadController && !(window as any).__alshamsUserApprovedReload) return;
+      triggerSafeReload();
     });
 
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
+        if (hasTriggeredUpdate) return;
+        hasTriggeredUpdate = true;
         try {
           (window as any).__alshamsWebUpdatePending = true;
+          showUpdatingBanner();
           window.dispatchEvent(new CustomEvent('alshams-web-update-available'));
         } catch {}
+        if (canAutoReloadForSw()) {
+          hasReloadedForNewSw = true;
+          void updateSW(true);
+        }
       },
       onRegisteredSW(_swUrl, r) {
         if (!r) return;
         try {
           (window as any).__alshamsSwRegistration = r;
-          if (r.waiting) {
+          if (r.waiting && !hasTriggeredUpdate) {
+            hasTriggeredUpdate = true;
             (window as any).__alshamsWebUpdatePending = true;
+            showUpdatingBanner();
             window.dispatchEvent(new CustomEvent('alshams-web-update-available'));
+            if (canAutoReloadForSw()) {
+              hasReloadedForNewSw = true;
+              void updateSW(true);
+            }
           }
         } catch {}
         let lastCheckAt = Date.now();
@@ -108,6 +166,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
     });
     (window as any).__alshamsTriggerSwUpdate = () => {
       (window as any).__alshamsUserApprovedReload = true;
+      showUpdatingBanner();
       return updateSW(true);
     };
   } catch (swErr) {

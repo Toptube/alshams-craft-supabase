@@ -36,7 +36,7 @@ export default defineConfig(({ command }) => {
               },
             } satisfies Plugin),
             VitePWA({
-        registerType: 'prompt',
+        registerType: 'autoUpdate',
         includeAssets: [
           'favicon.ico',
           'apple-touch-icon.png',
@@ -107,10 +107,10 @@ export default defineConfig(({ command }) => {
           ],
         },
         workbox: {
-          cacheId: 'alshams-v2026-fast-v8',
+          cacheId: `alshams-${buildId}`,
           importScripts: ['/sw-push.js'],
-          skipWaiting: false,
-          clientsClaim: false,
+          skipWaiting: true,
+          clientsClaim: true,
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
           navigateFallbackDenylist: [
