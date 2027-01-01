@@ -71,6 +71,7 @@ interface AdminHomeViewProps {
   onOpenThemeStoreGovernance?: () => void;
   onSyncUnifiedMaterialsToDb?: () => void;
   syncingMaterialsToDb?: boolean;
+  isPrimaryOwnerAccount?: boolean;
 }
 
 export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
@@ -92,6 +93,7 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
   onOpenLandingDesignInjector,
   onOpenAboutCmsEditor,
   onOpenThemeStoreGovernance,
+  isPrimaryOwnerAccount = false,
 }) => {
   const [quickSearch, setQuickSearch] = useState('');
   const [showManageMenu, setShowManageMenu] = useState(false);
@@ -127,6 +129,18 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
     badgeAccent?: string;
     onClick: () => void;
   }[] = [
+    ...(isPrimaryOwnerAccount
+      ? [
+          {
+            id: 'admin_team',
+            label: 'فريق الإدارة والترقيات 👑',
+            icon: <Crown className="w-5 h-5 sm:w-6 sm:h-6 text-amber-700 dark:text-[#FBBF24]" />,
+            circleClass:
+              'bg-gradient-to-br from-amber-100 to-orange-100 dark:from-amber-950/80 dark:to-orange-950/80 border-amber-500/60',
+            onClick: () => onNavigatePage('admin_team'),
+          },
+        ]
+      : []),
     {
       id: 'workshops',
       label: 'الورش',

@@ -93,7 +93,107 @@ interface CloudflareEnv {
 }
 
 const DEFAULT_TAYGOS_V1 = 'https://taygos-apis-768687356856.europe-west2.run.app/api/v1';
-const SUPER_ADMIN_EMAILS = new Set(['hmb.top.tube@gmail.com']);
+const PRIMARY_OWNER_EMAIL = 'hmb.top.tube@gmail.com';
+const ADMIN_TEAM_ROLES_KEY = 'admin_team_roles_v1';
+
+interface EdgeDelegatedAdminMember {
+  email: string;
+  role: 'super_admin' | 'assistant_admin' | 'moderator';
+  status: 'active' | 'suspended';
+  title?: string;
+  notes?: string;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+const DEFAULT_EDGE_DELEGATED_ADMINS: EdgeDelegatedAdminMember[] = [
+  {
+    email: 'cruch.ropes@gmail.com',
+    role: 'super_admin',
+    status: 'active',
+    title: 'سوبر أدمن #2',
+    notes: 'صلاحيات السوبر أدمن كاملة تحت قيادة المالك الأساسي',
+    createdBy: PRIMARY_OWNER_EMAIL,
+    createdAt: '2027-01-01T00:00:00.000Z',
+    updatedAt: '2027-01-01T00:00:00.000Z',
+  },
+];
+
+// Live dynamic set of active Super Admin / Admin Team emails (PRIMARY_OWNER_EMAIL is immutable)
+const SUPER_ADMIN_EMAILS = new Set<string>([PRIMARY_OWNER_EMAIL, 'cruch.ropes@gmail.com']);
+let cachedEdgeAdminTeam: EdgeDelegatedAdminMember[] = [...DEFAULT_EDGE_DELEGATED_ADMINS];
+let cachedEdgeAdminTeamLoadedAt = 0;
+const EDGE_ADMIN_TEAM_TTL_MS = 20_000;
+
+function isEdgePrimaryOwner(email?: string | null): boolean {
+  return String(email || '').trim().toLowerCase() === PRIMARY_OWNER_EMAIL;
+}
+
+function sanitizeEdgeAdminTeam(raw: unknown): EdgeDelegatedAdminMember[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_EDGE_DELEGATED_ADMINS];
+  const seen = new Set<string>();
+  const out: EdgeDelegatedAdminMember[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const email = String((item as any).email || '').trim().toLowerCase();
+    if (!email || !email.includes('@') || email === PRIMARY_OWNER_EMAIL || seen.has(email)) continue;
+    seen.add(email);
+    const rawRole = String((item as any).role || 'super_admin');
+    const role: EdgeDelegatedAdminMember['role'] =
+      rawRole === 'assistant_admin' || rawRole === 'moderator' ? rawRole : 'super_admin';
+    const status: EdgeDelegatedAdminMember['status'] =
+      String((item as any).status || 'active') === 'suspended' ? 'suspended' : 'active';
+    out.push({
+      email,
+      role,
+      status,
+      title: typeof (item as any).title === 'string' ? (item as any).title.trim().slice(0, 80) : '',
+      notes: typeof (item as any).notes === 'string' ? (item as any).notes.trim().slice(0, 240) : '',
+      createdBy: typeof (item as any).createdBy === 'string' ? (item as any).createdBy : PRIMARY_OWNER_EMAIL,
+      createdAt: typeof (item as any).createdAt === 'string' ? (item as any).createdAt : new Date().toISOString(),
+      updatedAt: typeof (item as any).updatedAt === 'string' ? (item as any).updatedAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+function applyEdgeAdminTeamCache(members: EdgeDelegatedAdminMember[]): void {
+  cachedEdgeAdminTeam = members;
+  SUPER_ADMIN_EMAILS.clear();
+  SUPER_ADMIN_EMAILS.add(PRIMARY_OWNER_EMAIL);
+  for (const m of members) {
+    if (m.status === 'active' && m.email && m.email !== PRIMARY_OWNER_EMAIL) {
+      SUPER_ADMIN_EMAILS.add(m.email);
+    }
+  }
+}
+
+async function ensureEdgeAdminTeamLoaded(env: CloudflareEnv, force = false): Promise<EdgeDelegatedAdminMember[]> {
+  const now = Date.now();
+  if (!force && cachedEdgeAdminTeamLoadedAt > 0 && now - cachedEdgeAdminTeamLoadedAt < EDGE_ADMIN_TEAM_TTL_MS) {
+    return cachedEdgeAdminTeam;
+  }
+  try {
+    const stored = await readSecretSetting(env, ADMIN_TEAM_ROLES_KEY);
+    if (stored && Array.isArray(stored.members)) {
+      const clean = sanitizeEdgeAdminTeam(stored.members);
+      applyEdgeAdminTeamCache(clean);
+      cachedEdgeAdminTeamLoadedAt = Date.now();
+      return clean;
+    }
+    if (Array.isArray(stored)) {
+      const clean = sanitizeEdgeAdminTeam(stored);
+      applyEdgeAdminTeamCache(clean);
+      cachedEdgeAdminTeamLoadedAt = Date.now();
+      return clean;
+    }
+  } catch {
+    // keep current safe defaults if transient Supabase error occurs
+  }
+  cachedEdgeAdminTeamLoadedAt = Date.now();
+  return cachedEdgeAdminTeam;
+}
 
 // ============================================================================
 // Official Al-Shamsawiyah Identity Lock + Shared Two-Way Falcon↔Shamousa Brain
@@ -1423,6 +1523,89 @@ async function handleNativeEdgeApi(
 
   if (method === 'OPTIONS') {
     return applyApiCorsHeaders(new Response(null, { status: 204 }), request);
+  }
+
+  // Refresh dynamic delegated admin roles (20s TTL cache) before any authorization check
+  await ensureEdgeAdminTeamLoaded(env);
+
+  // 0. Hierarchical Admin Role Resolution & Primary-Owner-Only Team Governance
+  if (path === '/api/admin/my-role' && method === 'GET') {
+    const user = await verifySupabaseUser(request, env);
+    if (!user) return jsonResponse({ error: 'تسجيل الدخول مطلوب' }, 401);
+    const email = String(user.email || '').trim().toLowerCase();
+    if (isEdgePrimaryOwner(email)) {
+      return jsonResponse({
+        email,
+        role: 'primary_owner',
+        status: 'active',
+        isAdmin: true,
+        isPrimaryOwner: true,
+        title: 'المالك الأساسي',
+      });
+    }
+    const members = await ensureEdgeAdminTeamLoaded(env, true);
+    const match = members.find((m) => m.email === email);
+    if (match) {
+      return jsonResponse({
+        email,
+        role: match.role,
+        status: match.status,
+        isAdmin: match.status === 'active',
+        isPrimaryOwner: false,
+        title: match.title || '',
+      });
+    }
+    return jsonResponse({
+      email,
+      role: 'none',
+      status: 'none',
+      isAdmin: false,
+      isPrimaryOwner: false,
+    });
+  }
+
+  if (path === '/api/admin/team-roles' && method === 'GET') {
+    const user = await verifySupabaseUser(request, env);
+    if (!user || !isEdgePrimaryOwner(user.email)) {
+      return jsonResponse({ error: 'هذه اللوحة حصرية للمالك الأساسي للمنظومة فقط' }, 403);
+    }
+    const members = await ensureEdgeAdminTeamLoaded(env, true);
+    return jsonResponse({
+      success: true,
+      primaryOwner: PRIMARY_OWNER_EMAIL,
+      members,
+    });
+  }
+
+  if (path === '/api/admin/team-roles' && method === 'PUT') {
+    const user = await verifySupabaseUser(request, env);
+    if (!user || !isEdgePrimaryOwner(user.email)) {
+      return jsonResponse({ error: 'المالك الأساسي فقط يملك صلاحية ترقية أو إيقاف فريق الإدارة' }, 403);
+    }
+    const body: any = await request.json().catch(() => ({}));
+    if (!Array.isArray(body?.members)) {
+      return jsonResponse({ error: 'قائمة الأعضاء غير صالحة' }, 400);
+    }
+    const sanitized = sanitizeEdgeAdminTeam(body.members).map((m) => ({
+      ...m,
+      updatedAt: new Date().toISOString(),
+    }));
+    const saved = await writeSecretSetting(env, ADMIN_TEAM_ROLES_KEY, {
+      primaryOwner: PRIMARY_OWNER_EMAIL,
+      members: sanitized,
+      updatedBy: user.email,
+      updatedAt: new Date().toISOString(),
+    });
+    if (!saved) {
+      return jsonResponse({ error: 'تعذر حفظ صلاحيات الفريق في قاعدة البيانات' }, 500);
+    }
+    applyEdgeAdminTeamCache(sanitized);
+    cachedEdgeAdminTeamLoadedAt = Date.now();
+    return jsonResponse({
+      success: true,
+      primaryOwner: PRIMARY_OWNER_EMAIL,
+      members: sanitized,
+    });
   }
 
   // 1. System & AI health status

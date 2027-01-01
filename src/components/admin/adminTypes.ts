@@ -26,7 +26,8 @@ export type AdminPageId =
   | 'growth_hub'
   | 'pulse_radar'
   | 'shamousa_issues'
-  | 'loyalty_offers';
+  | 'loyalty_offers'
+  | 'admin_team';
 
 export type ExecutiveTab =
   | 'materials'
@@ -91,6 +92,7 @@ export function mapExecutiveTabToPage(tab?: ExecutiveTab): { page: AdminPageId; 
     case 'pulse_radar':
     case 'shamousa_issues':
     case 'loyalty_offers':
+    case 'admin_team':
       return { page: tab };
     case 'messaging':
       return { page: 'notif_messages' };

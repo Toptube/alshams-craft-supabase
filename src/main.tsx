@@ -8,6 +8,7 @@ import { capturePendingReferralCodeFromUrl } from './services/referralSystemServ
 import { installRuntimeApiInterceptor } from './lib/runtimeConfig';
 import { installGlobalErrorHandlers } from './services/telemetry';
 import { installNativeOAuthCallbackListener } from './lib/nativeOAuthHandler';
+import { isEmailActiveAdmin } from './lib/adminRoles';
 import './index.css';
 
 const SuperAdminUiCustomizer = lazy(() =>
@@ -152,8 +153,11 @@ if (typeof window !== 'undefined') {
     } else if (/^\/market(?:place)?(?:\/|$)/.test(pathname)) {
       void import('./components/marketplace/MarketplaceView.tsx');
     } else if (rawProfile) {
-      const lower = rawProfile.toLowerCase();
-      if (lower.includes('hmb.top.tube@gmail.com')) {
+      let cachedEmail = '';
+      try {
+        cachedEmail = JSON.parse(rawProfile)?.email || '';
+      } catch {}
+      if (isEmailActiveAdmin(cachedEmail)) {
         void import('./components/admin/AdminDashboard.tsx');
       } else {
         void import('./components/home/WorkshopHomeScreen.tsx');
@@ -167,8 +171,10 @@ if (typeof window !== 'undefined') {
 const isCachedSuperAdmin = (() => {
   if (typeof window === 'undefined') return false;
   try {
-    const raw = (localStorage.getItem('alshams_profile') || '').toLowerCase();
-    return raw.includes('hmb.top.tube@gmail.com');
+    const raw = localStorage.getItem('alshams_profile');
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return isEmailActiveAdmin(parsed?.email);
   } catch {
     return false;
   }

@@ -1247,6 +1247,10 @@ export async function handleExtraEdgeApiRoutes(
     }
 
     if (subAction === 'selective-delete' && method === 'POST') {
+      const targetWs = await h.querySingleSupabaseRow(h.env, 'workshops', 'id', targetWid, false);
+      if (String(targetWs?.email || '').trim().toLowerCase() === 'hmb.top.tube@gmail.com') {
+        return h.jsonResponse({ error: 'لا يمكن حذف أو تعديل بيانات حساب المالك الأساسي للمنظومة' }, 403);
+      }
       const body: any = await request.json().catch(() => ({}));
       const sections: string[] = Array.isArray(body?.sections) ? body.sections : [];
       const tableMap: Record<string, string[]> = {
@@ -1272,6 +1276,10 @@ export async function handleExtraEdgeApiRoutes(
     }
 
     if (subAction === 'status' && method === 'POST') {
+      const targetWs = await h.querySingleSupabaseRow(h.env, 'workshops', 'id', targetWid, false);
+      if (String(targetWs?.email || '').trim().toLowerCase() === 'hmb.top.tube@gmail.com') {
+        return h.jsonResponse({ error: 'لا يمكن إيقاف أو حظر حساب المالك الأساسي للمنظومة' }, 403);
+      }
       const body: any = await request.json().catch(() => ({}));
       const status = String(body?.status || 'active');
       const reason = String(body?.reason || body?.suspensionReason || '').trim();
@@ -1360,6 +1368,9 @@ export async function handleExtraEdgeApiRoutes(
       const body: any = await request.json().catch(() => ({}));
       const newPassword = String(body?.password || '').trim();
       const ws = await h.querySingleSupabaseRow(h.env, 'workshops', 'id', targetWid, false);
+      if (String(ws?.email || '').trim().toLowerCase() === 'hmb.top.tube@gmail.com') {
+        return h.jsonResponse({ error: 'لا يمكن تعديل كلمة مرور حساب المالك الأساسي للمنظومة' }, 403);
+      }
       const authUid = String(ws?.owner_uid || body?.ownerUid || '').trim();
       if (!authUid || newPassword.length < 6) {
         return h.jsonResponse({ error: 'تعذر تحديث بيانات الدخول — تأكد من كلمة المرور (6 أحرف على الأقل)' }, 400);

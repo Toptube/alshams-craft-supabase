@@ -1,6 +1,8 @@
 export type Gender = 'male' | 'female';
 
 import type { ArtisanSkillLevel } from './artisanGrowth';
+import { isEmailActiveAdmin, isPrimaryOwnerEmail } from '../lib/adminRoles';
+
 export type CraftCategory =
   | 'رانر'
   | 'ستائر'
@@ -172,15 +174,23 @@ export function getDefaultFamilyNickname(artistName?: string, gender?: Gender): 
   return gender === 'female' ? `${firstName} الشمساوية` : `${firstName} الشمساوي`;
 }
 
+export function isPrimaryOwner(profile: WorkshopProfile | null | undefined): boolean {
+  if (!profile?.email) return false;
+  return isPrimaryOwnerEmail(profile.email);
+}
+
 export function isUserAdmin(profile: WorkshopProfile | null | undefined): boolean {
   if (!profile) return false;
-  if (profile.role === 'admin' || profile.role === 'superadmin') return true;
   if (profile.email) {
-    const e = profile.email.toLowerCase().trim();
-    if (e === 'hmb.top.tube@gmail.com') {
-      return true;
+    if (isPrimaryOwnerEmail(profile.email)) return true;
+    if (isEmailActiveAdmin(profile.email)) return true;
+    // If server explicitly marked this email as suspended/none in local role cache, block stale profile.role
+    if (profile.role === 'admin' || profile.role === 'superadmin') {
+      return isEmailActiveAdmin(profile.email);
     }
+    return false;
   }
+  if (profile.role === 'admin' || profile.role === 'superadmin') return true;
   return false;
 }
 

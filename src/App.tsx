@@ -21,6 +21,11 @@ import {
   fetchMemberPersonalProfile,
   getCachedMemberPersonalProfile,
 } from './db/memberProfileService';
+import {
+  ADMIN_ROLES_UPDATED_EVENT,
+  isEmailActiveAdmin,
+  syncMyAdminRoleFromServer,
+} from './lib/adminRoles';
 import { tenantStorage } from './db/dexieDB';
 import {
   playPostaNotificationSound,
@@ -1479,8 +1484,8 @@ export const App: React.FC = () => {
         }
 
         if (session?.user && mounted) {
-          // Run status check, supplier lookup, and workshop lookup in ONE parallel batch with strict timeouts
-          const [pCheck, supplierProfile, wsRes] = await Promise.all([
+          // Run status check, live server admin role sync, supplier lookup, and workshop lookup in ONE parallel batch
+          const [pCheck, liveAdminRole, supplierProfile, wsRes] = await Promise.all([
             withAuthTimeout(
               supabase
                 .from('profiles')
@@ -1490,6 +1495,7 @@ export const App: React.FC = () => {
               4000,
               { data: null, error: null } as any
             ),
+            withAuthTimeout(syncMyAdminRoleFromServer(), 4000, null),
             withAuthTimeout(getCurrentSupplierFromSupabase(session.user), 4500, null),
             withAuthTimeout(getCurrentWorkshopFromSupabase(session.user), 5500, { workshop: null } as any),
           ]);
@@ -1498,11 +1504,14 @@ export const App: React.FC = () => {
 
           const profStatus = pCheck?.data?.status;
           const workshop = wsRes?.workshop || null;
+          const sessionEmail = String(session.user.email || '').trim();
+          const isActiveSessionAdmin = Boolean(liveAdminRole?.isAdmin) || isEmailActiveAdmin(sessionEmail);
 
           if (
-            profStatus === 'suspended' ||
-            workshop?.status === 'suspended' ||
-            (workshop as any)?.isFrozen
+            !isActiveSessionAdmin &&
+            (profStatus === 'suspended' ||
+              workshop?.status === 'suspended' ||
+              (workshop as any)?.isFrozen)
           ) {
             await supabase.auth.signOut().catch(() => {});
             localStorage.removeItem('alshams_profile');
@@ -1515,7 +1524,7 @@ export const App: React.FC = () => {
             return;
           }
 
-          if (supplierProfile) {
+          if (supplierProfile && !isActiveSessionAdmin) {
             if (
               supplierProfile.status === 'suspended' ||
               supplierProfile.status === 'banned' ||
@@ -1535,42 +1544,77 @@ export const App: React.FC = () => {
             applyProfileIfChanged(supplierProfile);
             localStorage.setItem('alshams_profile', JSON.stringify(supplierProfile));
           } else if (workshop) {
+            const hydratedWorkshop: UserProfile = isActiveSessionAdmin
+              ? { ...workshop, role: 'superadmin' }
+              : {
+                  ...workshop,
+                  role:
+                    workshop.role === 'admin' || workshop.role === 'superadmin'
+                      ? 'artisan'
+                      : workshop.role,
+                };
             setPendingGoogleSessionUser(null);
             setShowAuthGateway(false);
-            applyProfileIfChanged(workshop);
-            localStorage.setItem('alshams_profile', JSON.stringify(workshop));
+            applyProfileIfChanged(hydratedWorkshop);
+            localStorage.setItem('alshams_profile', JSON.stringify(hydratedWorkshop));
             window.setTimeout(() => {
-              flushProductSync(workshop.workshopId || workshop.id).catch(() => {});
+              flushProductSync(hydratedWorkshop.workshopId || hydratedWorkshop.id).catch(() => {});
             }, 3000);
+          } else if (isActiveSessionAdmin) {
+            // Active Super Admin / Delegated Admin without a workshop row -> build instant Super Admin profile
+            const meta = (session.user.user_metadata || {}) as any;
+            const nowTs = Date.now();
+            const adminProfile: UserProfile = {
+              id: session.user.id,
+              workshopId: session.user.id,
+              tenantId: session.user.id,
+              ownerUid: session.user.id,
+              email: sessionEmail,
+              brandName: 'إدارة منظومة الشمساوية',
+              artistName: meta.full_name || meta.name || liveAdminRole?.title || 'سوبر أدمن',
+              gender: 'male',
+              phoneNumber: '',
+              country: 'مصر',
+              currency: 'EGP',
+              currencySymbol: 'ج.م',
+              selectedCrafts: [],
+              defaultVatPercent: 14,
+              showTaxInfoOnInvoice: false,
+              role: 'superadmin',
+              status: 'active',
+              createdAt: nowTs,
+              updatedAt: nowTs,
+              createdBy: sessionEmail,
+            };
+            setPendingGoogleSessionUser(null);
+            setShowAuthGateway(false);
+            applyProfileIfChanged(adminProfile);
+            localStorage.setItem('alshams_profile', JSON.stringify(adminProfile));
           } else {
             // New OAuth/Google user with a valid Supabase session but no workshop/supplier yet
-            const userEmail = session.user.email || '';
-            const isAdminEmail =
-              userEmail.trim().toLowerCase() === 'hmb.top.tube@gmail.com';
-            if (!isAdminEmail) {
-              const savedRaw = localStorage.getItem('alshams_profile');
-              let hasMatchingLocal = false;
-              if (savedRaw) {
-                try {
-                  const p = JSON.parse(savedRaw);
-                  if (p?.email?.toLowerCase() === userEmail.toLowerCase() && p?.id && p.id !== 'workshop_demo') {
-                    hasMatchingLocal = true;
-                  }
-                } catch {}
-              }
-              if (!hasMatchingLocal) {
-                const meta = (session.user.user_metadata || {}) as any;
-                try {
-                  const intended = localStorage.getItem('alshams_oauth_intended_role');
-                  if (intended === 'supplier') setOauthIntendedRole('supplier');
-                  else setOauthIntendedRole('artisan');
-                  localStorage.removeItem('alshams_oauth_intended_role');
-                } catch {}
-                setPendingGoogleSessionUser({
-                  email: userEmail,
-                  fullName: meta.full_name || meta.name || meta.artist_name,
-                });
-              }
+            const userEmail = sessionEmail;
+            const savedRaw = localStorage.getItem('alshams_profile');
+            let hasMatchingLocal = false;
+            if (savedRaw) {
+              try {
+                const p = JSON.parse(savedRaw);
+                if (p?.email?.toLowerCase() === userEmail.toLowerCase() && p?.id && p.id !== 'workshop_demo') {
+                  hasMatchingLocal = true;
+                }
+              } catch {}
+            }
+            if (!hasMatchingLocal) {
+              const meta = (session.user.user_metadata || {}) as any;
+              try {
+                const intended = localStorage.getItem('alshams_oauth_intended_role');
+                if (intended === 'supplier') setOauthIntendedRole('supplier');
+                else setOauthIntendedRole('artisan');
+                localStorage.removeItem('alshams_oauth_intended_role');
+              } catch {}
+              setPendingGoogleSessionUser({
+                email: userEmail,
+                fullName: meta.full_name || meta.name || meta.artist_name,
+              });
             }
           }
         } else if (!session && mounted) {
@@ -2734,6 +2778,29 @@ export const App: React.FC = () => {
       cancelled = true;
     };
   }, [activeMemberAvatarKey]);
+
+  // Keep UI admin state in sync when Primary Owner updates/suspends roles
+  useEffect(() => {
+    const handleRolesUpdated = () => {
+      setProfile((prev) => {
+        if (!prev?.email) return prev;
+        const activeAdmin = isEmailActiveAdmin(prev.email);
+        const nextRole = activeAdmin
+          ? 'superadmin'
+          : prev.role === 'admin' || prev.role === 'superadmin'
+          ? 'artisan'
+          : prev.role;
+        if (nextRole === prev.role) return prev;
+        const updated = { ...prev, role: nextRole } as UserProfile;
+        try {
+          localStorage.setItem('alshams_profile', JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+    };
+    window.addEventListener(ADMIN_ROLES_UPDATED_EVENT, handleRolesUpdated);
+    return () => window.removeEventListener(ADMIN_ROLES_UPDATED_EVENT, handleRolesUpdated);
+  }, []);
 
   const [erpSelectedBranchId, setErpSelectedBranchId] = useState<string | undefined>(undefined);
   const [lockedTerminal, setLockedTerminal] = useState<LockedTerminalConfig | null>(() =>

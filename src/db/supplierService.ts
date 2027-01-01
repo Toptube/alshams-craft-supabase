@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { isEmailActiveAdmin } from '../lib/adminRoles';
 import {
   SupplierProfile,
   SupplierCatalogItem,
@@ -123,8 +124,8 @@ export async function getCurrentSupplierFromSupabase(knownUser?: any): Promise<U
     if (!user) return null;
 
     const userEmailLower = String(user.email || '').trim().toLowerCase();
-    // Super Admin is never a supplier — skip supplier lookups entirely for instant Super Admin login
-    if (userEmailLower === 'hmb.top.tube@gmail.com') {
+    // Active Super Admins are never suppliers — skip supplier lookups for instant Admin login
+    if (isEmailActiveAdmin(userEmailLower)) {
       return null;
     }
 

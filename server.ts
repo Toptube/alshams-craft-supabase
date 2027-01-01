@@ -26,6 +26,9 @@ import {
 import * as shamousaModule from './server/shamousaProvider.js';
 import crypto from 'crypto';
 import {
+  PRIMARY_OWNER_EMAIL,
+  isPrimaryOwner,
+  setDynamicAdminEmails,
   isSuperAdmin,
   processTrainingInteraction,
   getActiveGlobalMemories,
@@ -535,6 +538,7 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
         }
       }
       if (!error && user) {
+        await ensureServerAdminTeamLoaded();
         req.user = user;
         const userEmail = String(user.email || (user.user_metadata?.email as string) || '').trim();
         req.userEmail = userEmail;
@@ -803,6 +807,182 @@ app.get('/api/ai/usage', requireAuth, (req: AuthenticatedRequest, res: Response)
     falconLimit: superAdmin ? 9999 : FALCON_DAILY_LIMIT,
     shamousaRemaining: getRemainingUsage(shamousaUsage, wid, SHAMOUSA_DAILY_LIMIT, email),
     shamousaLimit: superAdmin ? 9999 : SHAMOUSA_DAILY_LIMIT,
+  });
+});
+
+// -------------------------------------------------------------
+// Hierarchical Admin Team Roles (Primary Owner #1 + Delegated Tiers)
+// -------------------------------------------------------------
+const SERVER_ADMIN_TEAM_KEY = 'admin_team_roles_v1';
+interface ServerDelegatedAdminMember {
+  email: string;
+  role: 'super_admin' | 'assistant_admin' | 'moderator';
+  status: 'active' | 'suspended';
+  title?: string;
+  notes?: string;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+const DEFAULT_SERVER_DELEGATED_ADMINS: ServerDelegatedAdminMember[] = [
+  {
+    email: 'cruch.ropes@gmail.com',
+    role: 'super_admin',
+    status: 'active',
+    title: 'سوبر أدمن #2',
+    notes: 'صلاحيات السوبر أدمن كاملة تحت قيادة المالك الأساسي',
+    createdBy: PRIMARY_OWNER_EMAIL,
+    createdAt: '2027-01-01T00:00:00.000Z',
+    updatedAt: '2027-01-01T00:00:00.000Z',
+  },
+];
+
+let cachedServerAdminTeam: ServerDelegatedAdminMember[] = [...DEFAULT_SERVER_DELEGATED_ADMINS];
+let cachedServerAdminTeamLoadedAt = 0;
+
+function sanitizeServerAdminTeam(raw: unknown): ServerDelegatedAdminMember[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_SERVER_DELEGATED_ADMINS];
+  const seen = new Set<string>();
+  const out: ServerDelegatedAdminMember[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const email = String((item as any).email || '').trim().toLowerCase();
+    if (!email || !email.includes('@') || email === PRIMARY_OWNER_EMAIL || seen.has(email)) continue;
+    seen.add(email);
+    const rawRole = String((item as any).role || 'super_admin');
+    const role: ServerDelegatedAdminMember['role'] =
+      rawRole === 'assistant_admin' || rawRole === 'moderator' ? rawRole : 'super_admin';
+    const status: ServerDelegatedAdminMember['status'] =
+      String((item as any).status || 'active') === 'suspended' ? 'suspended' : 'active';
+    out.push({
+      email,
+      role,
+      status,
+      title: typeof (item as any).title === 'string' ? (item as any).title.trim().slice(0, 80) : '',
+      notes: typeof (item as any).notes === 'string' ? (item as any).notes.trim().slice(0, 240) : '',
+      createdBy: typeof (item as any).createdBy === 'string' ? (item as any).createdBy : PRIMARY_OWNER_EMAIL,
+      createdAt: typeof (item as any).createdAt === 'string' ? (item as any).createdAt : new Date().toISOString(),
+      updatedAt: typeof (item as any).updatedAt === 'string' ? (item as any).updatedAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+async function ensureServerAdminTeamLoaded(force = false): Promise<ServerDelegatedAdminMember[]> {
+  const now = Date.now();
+  if (!force && cachedServerAdminTeamLoadedAt > 0 && now - cachedServerAdminTeamLoadedAt < 20_000) {
+    return cachedServerAdminTeam;
+  }
+  try {
+    const { data, error } = await supabaseAdminClient
+      .from('platform_settings')
+      .select('value')
+      .eq('key', SERVER_ADMIN_TEAM_KEY)
+      .maybeSingle();
+    if (!error && data?.value) {
+      const rawMembers = Array.isArray((data.value as any).members)
+        ? (data.value as any).members
+        : Array.isArray(data.value)
+        ? data.value
+        : null;
+      if (rawMembers) {
+        cachedServerAdminTeam = sanitizeServerAdminTeam(rawMembers);
+        setDynamicAdminEmails(
+          cachedServerAdminTeam.filter((m) => m.status === 'active').map((m) => m.email)
+        );
+      }
+    }
+  } catch {
+    // retain current safe in-memory state on transient error
+  }
+  cachedServerAdminTeamLoadedAt = Date.now();
+  return cachedServerAdminTeam;
+}
+
+app.get('/api/admin/my-role', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const email = String(req.userEmail || req.user?.email || '').trim().toLowerCase();
+  if (isPrimaryOwner(email)) {
+    return res.json({
+      email,
+      role: 'primary_owner',
+      status: 'active',
+      isAdmin: true,
+      isPrimaryOwner: true,
+      title: 'المالك الأساسي',
+    });
+  }
+  const members = await ensureServerAdminTeamLoaded(true);
+  const match = members.find((m) => m.email === email);
+  if (match) {
+    return res.json({
+      email,
+      role: match.role,
+      status: match.status,
+      isAdmin: match.status === 'active',
+      isPrimaryOwner: false,
+      title: match.title || '',
+    });
+  }
+  return res.json({
+    email,
+    role: 'none',
+    status: 'none',
+    isAdmin: false,
+    isPrimaryOwner: false,
+  });
+});
+
+app.get('/api/admin/team-roles', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const email = String(req.userEmail || req.user?.email || '').trim().toLowerCase();
+  if (!isPrimaryOwner(email)) {
+    return res.status(403).json({ error: 'هذه اللوحة حصرية للمالك الأساسي للمنظومة فقط' });
+  }
+  const members = await ensureServerAdminTeamLoaded(true);
+  return res.json({
+    success: true,
+    primaryOwner: PRIMARY_OWNER_EMAIL,
+    members,
+  });
+});
+
+app.put('/api/admin/team-roles', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const email = String(req.userEmail || req.user?.email || '').trim().toLowerCase();
+  if (!isPrimaryOwner(email)) {
+    return res.status(403).json({ error: 'المالك الأساسي فقط يملك صلاحية ترقية أو إيقاف فريق الإدارة' });
+  }
+  const rawMembers = req.body?.members;
+  if (!Array.isArray(rawMembers)) {
+    return res.status(400).json({ error: 'قائمة الأعضاء غير صالحة' });
+  }
+  const sanitized = sanitizeServerAdminTeam(rawMembers).map((m) => ({
+    ...m,
+    updatedAt: new Date().toISOString(),
+  }));
+  const nowIso = new Date().toISOString();
+  const { error } = await supabaseAdminClient.from('platform_settings').upsert(
+    {
+      key: SERVER_ADMIN_TEAM_KEY,
+      value: {
+        primaryOwner: PRIMARY_OWNER_EMAIL,
+        members: sanitized,
+        updatedBy: email,
+        updatedAt: nowIso,
+      },
+      updated_at: nowIso,
+    },
+    { onConflict: 'key' }
+  );
+  if (error) {
+    return res.status(500).json({ error: 'تعذر حفظ صلاحيات الفريق في قاعدة البيانات' });
+  }
+  cachedServerAdminTeam = sanitized;
+  cachedServerAdminTeamLoadedAt = Date.now();
+  setDynamicAdminEmails(sanitized.filter((m) => m.status === 'active').map((m) => m.email));
+  return res.json({
+    success: true,
+    primaryOwner: PRIMARY_OWNER_EMAIL,
+    members: sanitized,
   });
 });
 
@@ -1951,6 +2131,11 @@ app.post('/api/admin/workshops/:id/selective-delete', requireAuth, async (req: A
   const { mode } = req.body || {};
   const client = getDbClient(req);
 
+  const { data: targetWsCheck } = await client.from('workshops').select('email').eq('id', targetWid).maybeSingle();
+  if (isPrimaryOwner(targetWsCheck?.email)) {
+    return res.status(403).json({ error: 'لا يمكن حذف أو تعديل بيانات حساب المالك الأساسي للمنظومة' });
+  }
+
   try {
     if (mode === 'catalog_inventory') {
       await Promise.allSettled([
@@ -2396,7 +2581,10 @@ app.post('/api/admin/workshops/:id/status', requireAuth, async (req: Authenticat
   let workshopName = 'ورشة الشمساوية';
 
   try {
-    const { data: wsRow } = await client.from('workshops').select('brand_name').eq('id', targetWid).maybeSingle();
+    const { data: wsRow } = await client.from('workshops').select('brand_name, email').eq('id', targetWid).maybeSingle();
+    if (isPrimaryOwner(wsRow?.email)) {
+      return res.status(403).json({ error: 'لا يمكن إيقاف أو حظر حساب المالك الأساسي للمنظومة' });
+    }
     if (wsRow?.brand_name) workshopName = wsRow.brand_name;
 
     const { error: stErr } = await client.from('workshops').update(updateData).eq('id', targetWid);

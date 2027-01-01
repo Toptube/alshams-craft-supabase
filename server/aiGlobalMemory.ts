@@ -59,14 +59,40 @@ try {
   console.warn('[AI Global Memory] Local cache init warning:', e);
 }
 
+export const PRIMARY_OWNER_EMAIL = 'hmb.top.tube@gmail.com';
+const dynamicActiveAdminEmails = new Set<string>(['cruch.ropes@gmail.com']);
+
 /**
- * Super Admin check:
- * Approved email: hmb.top.tube@gmail.com (Eng. Hossam / الباشمهندس حسام)
+ * Primary Owner check (Tier 1 - Immutable):
+ * Only hmb.top.tube@gmail.com (Eng. Hossam / الباشمهندس حسام)
+ */
+export function isPrimaryOwner(email?: string): boolean {
+  if (!email || typeof email !== 'string') return false;
+  return email.toLowerCase().trim() === PRIMARY_OWNER_EMAIL;
+}
+
+/**
+ * Sync active delegated admin emails loaded from Supabase platform_settings
+ */
+export function setDynamicAdminEmails(emails: string[]): void {
+  dynamicActiveAdminEmails.clear();
+  for (const raw of emails) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (clean && clean.includes('@') && clean !== PRIMARY_OWNER_EMAIL) {
+      dynamicActiveAdminEmails.add(clean);
+    }
+  }
+}
+
+/**
+ * Super Admin / Active Admin Team check:
+ * Primary Owner (hmb.top.tube@gmail.com) + any active delegated admin promoted by the Primary Owner
  */
 export function isSuperAdmin(email?: string): boolean {
   if (!email || typeof email !== 'string') return false;
   const normalized = email.toLowerCase().trim();
-  return normalized === 'hmb.top.tube@gmail.com';
+  if (normalized === PRIMARY_OWNER_EMAIL) return true;
+  return dynamicActiveAdminEmails.has(normalized);
 }
 
 /**

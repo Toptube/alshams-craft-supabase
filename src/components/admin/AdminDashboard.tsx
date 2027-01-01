@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy } from 'react';
-import { UserProfile, WorkshopProfile, isUserAdmin } from '../../types';
+import { UserProfile, WorkshopProfile, isUserAdmin, isPrimaryOwner } from '../../types';
 import { tenantStorage } from '../../db/dexieDB';
 import { supabase } from '../../lib/supabase';
 import { ensureValidSupabaseSession } from '../../db/supabaseService';
@@ -126,6 +126,9 @@ const AdminGrowthHubPage = lazy(() =>
 );
 const SuperAdminPulseDashboard = lazy(() =>
   import('./SuperAdminPulseDashboard').then((m) => ({ default: m.SuperAdminPulseDashboard }))
+);
+const AdminTeamRolesPage = lazy(() =>
+  import('./AdminTeamRolesPage').then((m) => ({ default: m.AdminTeamRolesPage }))
 );
 
 const AdminSubViewFallback: React.FC = () => (
@@ -282,6 +285,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
   onLogout,
 }) => {
   const isAdmin = isUserAdmin(profile);
+  const isPrimaryOwnerAccount = isPrimaryOwner(profile);
 
   // Page & SubTab Navigation
   const initialRoute = mapExecutiveTabToPage(initialTab);
@@ -2573,6 +2577,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
           onOpenThemeStoreGovernance={() => setIsGlobalThemeStoreOpen(true)}
           syncingMaterialsToDb={syncingMaterialsToDb}
           onSyncUnifiedMaterialsToDb={handleSyncUnifiedMaterialsToDb}
+          isPrimaryOwnerAccount={isPrimaryOwnerAccount}
         />
       )}
 
@@ -2915,6 +2920,18 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
               setSavingMarketSettings(false);
             }
           }}
+        />
+      )}
+
+      {currentPage === 'admin_team' && isPrimaryOwnerAccount && (
+        <AdminTeamRolesPage
+          workshops={workshops}
+          onBack={() => handleNavigatePage('home')}
+          onNotifySuccess={(msg) => {
+            playSuccessSound();
+            showSuccess(msg);
+          }}
+          onNotifyError={showError}
         />
       )}
 
