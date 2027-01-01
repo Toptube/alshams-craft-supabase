@@ -926,7 +926,7 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
     try {
       const workshopLightCols =
         'id, owner_id, owner_uid, brand_name, artist_name, gender, email, phone, phone_number, country, currency, currency_symbol, selected_crafts, default_vat_percent, role, status, is_frozen, frozen_reason, suspended_reason, suspension_reason, suspension_duration, suspended_until, appeal_status, appeal_message, rejection_reason, appeal_submitted_at, rating_stars, medal, medal_note, medal_awarded_at, store_slug, hide_storefront, hide_from_market, logo_url, created_at, updated_at';
-      let [wsRes, profRes, emailMap] = await Promise.all([
+      let [wsRes, profRes, supRes, emailMap] = await Promise.all([
         raceWithTimeout(
           client.from('workshops').select(workshopLightCols).order('created_at', { ascending: false }).limit(250),
           6000,
@@ -935,6 +935,11 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
         raceWithTimeout(
           client.from('profiles').select('id, email, workshop_id, artist_name, full_name, name, brand_name, phone_number, phone, status, suspended_until, appeal_status, rejection_reason, country, currency, currency_symbol, calling_code, role, account_role, created_at, updated_at').limit(300),
           5000,
+          { data: null, error: { message: 'timeout' } } as any
+        ),
+        raceWithTimeout(
+          supabaseAdminClient.from('platform_suppliers').select('id, owner_uid, email, brand_name, owner_name, supply_sections').limit(300),
+          4000,
           { data: null, error: { message: 'timeout' } } as any
         ),
         raceWithTimeout(getAuthUserEmailMap(), 2500, authUsersCache.map),
@@ -961,6 +966,10 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
       } else if (profRes.error) {
         console.error('[Admin Profiles] Supabase profiles query error:', profRes.error);
       }
+
+      if (!supRes.error && Array.isArray(supRes.data)) {
+        (req as any).__adminSuppliersSnapshot = supRes.data;
+      }
     } catch (e: any) {
       console.error('[Admin Workshops] Supabase query exception:', e?.message);
     }
@@ -970,6 +979,20 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
       if (p.id) profilesMap.set(p.id, p);
       if (p.email) profilesMap.set(p.email.toLowerCase(), p);
       if (p.workshop_id) profilesMap.set(p.workshop_id, p);
+    });
+
+    const suppliersMap = new Map<string, any>();
+    const allSuppliersForLookup: any[] = [
+      ...readJsonArray(PLATFORM_SUPPLIERS_FILE),
+      ...(((req as any).__adminSuppliersSnapshot as any[]) || []),
+    ];
+    allSuppliersForLookup.forEach((s) => {
+      if (!s) return;
+      if (s.id) suppliersMap.set(String(s.id), s);
+      const sOwner = String(s.owner_uid || s.ownerUid || '').trim();
+      if (sOwner) suppliersMap.set(sOwner, s);
+      const sEmail = String(s.email || '').trim().toLowerCase();
+      if (sEmail) suppliersMap.set(sEmail, s);
     });
 
     const localList = loadPersistentWorkshops();
@@ -1047,6 +1070,27 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
         }
       }
 
+      const matchedSupplier =
+        suppliersMap.get(String(row.id)) ||
+        (rowOwner ? suppliersMap.get(rowOwner) : undefined) ||
+        (wsEmail ? suppliersMap.get(wsEmail.toLowerCase()) : undefined) ||
+        null;
+      const resolvedAccountRole: 'supplier' | 'artisan' =
+        matchedSupplier ||
+        prof.account_role === 'supplier' ||
+        row.account_role === 'supplier' ||
+        existing.accountRole === 'supplier' ||
+        row.role === 'supplier'
+          ? 'supplier'
+          : 'artisan';
+      const resolvedSupplySections: string[] = Array.isArray(matchedSupplier?.supply_sections)
+        ? matchedSupplier.supply_sections
+        : Array.isArray(matchedSupplier?.supplySections)
+        ? matchedSupplier.supplySections
+        : Array.isArray(existing.supplySections)
+        ? existing.supplySections
+        : [];
+
       map.set(row.id, {
         ...existing,
         ...row,
@@ -1057,7 +1101,11 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
           cleanRealBrandName(existing.brandName) ||
           row.brand_name ||
           existing.brandName,
-        artistName: artistName || 'فنان',
+        artistName: artistName || (resolvedAccountRole === 'supplier' ? 'مورد' : 'فنان'),
+        accountRole: resolvedAccountRole,
+        account_role: resolvedAccountRole,
+        supplySections: resolvedSupplySections,
+        supply_sections: resolvedSupplySections,
         phoneNumber: phoneNumber || '',
         email: wsEmail,
         calling_code: prof.calling_code || existing.calling_code || '+20',
@@ -1088,7 +1136,23 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
       if ((wOwner && seenOwnerIds.has(wOwner)) || (wEmail && seenEmails.has(wEmail))) {
         return;
       }
-      map.set(w.id, w);
+      const matchedSup =
+        suppliersMap.get(String(w.id)) ||
+        (wOwner ? suppliersMap.get(wOwner) : undefined) ||
+        (wEmail ? suppliersMap.get(wEmail) : undefined) ||
+        null;
+      const accountRole =
+        matchedSup || w.accountRole === 'supplier' || w.account_role === 'supplier'
+          ? 'supplier'
+          : 'artisan';
+      const supplySections = Array.isArray(matchedSup?.supply_sections)
+        ? matchedSup.supply_sections
+        : Array.isArray(matchedSup?.supplySections)
+        ? matchedSup.supplySections
+        : Array.isArray(w.supplySections)
+        ? w.supplySections
+        : [];
+      map.set(w.id, { ...w, accountRole, account_role: accountRole, supplySections, supply_sections: supplySections });
       trackIdentity(w.id, wOwner, wEmail);
     });
 
@@ -1107,13 +1171,32 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
       ) {
         return;
       }
+      const matchedSup =
+        suppliersMap.get(String(pid)) ||
+        suppliersMap.get(String(p.id)) ||
+        (pEmail ? suppliersMap.get(pEmail) : undefined) ||
+        null;
+      const isSup = Boolean(matchedSup || p.account_role === 'supplier' || p.role === 'supplier');
+      const supplySections = Array.isArray(matchedSup?.supply_sections)
+        ? matchedSup.supply_sections
+        : Array.isArray(matchedSup?.supplySections)
+        ? matchedSup.supplySections
+        : [];
 
       map.set(pid, {
         id: pid,
         workshopId: pid,
         ownerUid: p.id,
-        brandName: p.brand_name || p.brandName || 'ورشة ' + (p.artist_name || p.full_name || (pEmail ? pEmail.split('@')[0] : 'حرفية')),
-        artistName: p.artist_name || p.full_name || p.name || (pEmail ? pEmail.split('@')[0] : 'فنان'),
+        brandName:
+          p.brand_name ||
+          p.brandName ||
+          matchedSup?.brand_name ||
+          (isSup ? 'متجر ' : 'ورشة ') + (p.artist_name || p.full_name || (pEmail ? pEmail.split('@')[0] : 'حرفي')),
+        artistName: p.artist_name || p.full_name || p.name || matchedSup?.owner_name || (pEmail ? pEmail.split('@')[0] : isSup ? 'مورد' : 'فنان'),
+        accountRole: isSup ? 'supplier' : 'artisan',
+        account_role: isSup ? 'supplier' : 'artisan',
+        supplySections,
+        supply_sections: supplySections,
         email: p.email || '',
         phoneNumber: p.phone_number || p.phone || '',
         country: p.country || 'مصر',
@@ -1122,7 +1205,7 @@ app.get('/api/admin/workshops', requireAuth, async (req: AuthenticatedRequest, r
         status: p.status || 'active',
         isFrozen: p.status === 'suspended' || p.status === 'banned',
         selectedCrafts: p.selected_crafts || ['macrame'],
-        role: p.role || 'artisan',
+        role: p.role || (isSup ? 'supplier' : 'artisan'),
         createdAt: p.created_at ? new Date(p.created_at).getTime() : Date.now(),
         updatedAt: p.updated_at ? new Date(p.updated_at).getTime() : Date.now(),
       });
@@ -3552,6 +3635,10 @@ async function getWorkshopDirectoryMap(_client?: SupabaseClient): Promise<Map<st
             incoming.accountRole === 'supplier' || existing.accountRole === 'supplier'
               ? 'supplier'
               : 'artisan',
+          supplySections:
+            (Array.isArray(incoming.supplySections) && incoming.supplySections.length > 0)
+              ? incoming.supplySections
+              : (Array.isArray(existing.supplySections) ? existing.supplySections : []),
           artistName: pickFirstRealName(incoming.artistName, existing.artistName),
           brandName: pickFirstRealBrand(incoming.brandName, existing.brandName),
           avatarUrl: incoming.personalAvatar || existing.personalAvatar || incoming.avatarUrl || existing.avatarUrl || null,
@@ -3641,6 +3728,11 @@ async function getWorkshopDirectoryMap(_client?: SupabaseClient): Promise<Map<st
       ownerId,
       storeSlug: slug,
       accountRole: role,
+      supplySections: Array.isArray(raw.supply_sections)
+        ? raw.supply_sections
+        : Array.isArray(raw.supplySections)
+        ? raw.supplySections
+        : [],
       artistName: realArtist,
       brandName: realBrand,
       gender: resolvedGender,
@@ -3829,6 +3921,13 @@ function enrichFamilyRecord(raw: any, dirMap: Map<string, any>) {
     authorEmail: email,
     isSuperAdmin: false,
     authorRole: resolvedRole,
+    supplySections: Array.isArray(profileMatch?.supplySections)
+      ? profileMatch.supplySections
+      : Array.isArray(raw.supply_sections)
+      ? raw.supply_sections
+      : Array.isArray(raw.supplySections)
+      ? raw.supplySections
+      : [],
     authorName: resolvedArtist,
     authorGender: (profileMatch?.gender === 'male' ? 'male' : 'female') as 'male' | 'female',
     brandName: resolvedBrand,
@@ -4151,6 +4250,8 @@ app.get('/api/family/feed', requireAuth, async (req: AuthenticatedRequest, res: 
           workshopId: v.id,
           memberId: v.memberId || v.id,
           accountRole: v.accountRole || 'artisan',
+          authorRole: v.accountRole || 'artisan',
+          supplySections: Array.isArray(v.supplySections) ? v.supplySections : [],
           email: v.email,
           artistName: v.artistName || (v.accountRole === 'supplier' ? 'مورد خامات معتمد' : 'فنان الشمساوية'),
           brandName: v.brandName || (v.accountRole === 'supplier' ? 'متجر مورد معتمد' : 'ورشة الشمساوية'),

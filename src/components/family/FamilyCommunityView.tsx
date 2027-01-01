@@ -30,6 +30,7 @@ import { MemberPersonalProfileView } from '../profile/MemberPersonalProfileView'
 import { extractEmbeddedMediaFromContent } from '../../types/artisanGrowth';
 import { EmbeddedSocialMediaCard } from '../common/EmbeddedSocialMediaCard';
 import { navigateCleanPath } from '../../lib/appRoutes';
+import { formatSupplierSpecialtyLabel } from '../../types/supplier';
 
 export type FamilyReactionType = 'like' | 'dislike' | 'love' | 'clap' | 'rose';
 
@@ -47,6 +48,7 @@ export interface FamilyCommentItem {
   memberId?: string;
   authorEmail: string;
   authorRole?: 'artisan' | 'supplier' | 'superadmin';
+  supplySections?: string[];
   isSuperAdmin: boolean;
   authorName: string;
   brandName: string;
@@ -63,6 +65,7 @@ export interface FamilyPostItem {
   memberId?: string;
   authorEmail: string;
   authorRole?: 'artisan' | 'supplier' | 'superadmin';
+  supplySections?: string[];
   isSuperAdmin: boolean;
   authorName: string;
   brandName: string;
@@ -85,6 +88,7 @@ export interface FamilyChatMessage {
   memberId?: string;
   authorEmail: string;
   authorRole?: 'artisan' | 'supplier' | 'superadmin';
+  supplySections?: string[];
   isSuperAdmin: boolean;
   authorName: string;
   brandName: string;
@@ -112,6 +116,8 @@ export interface FamilyMemberEntry {
   artistName: string;
   brandName: string;
   authorRole?: 'artisan' | 'supplier' | 'superadmin';
+  accountRole?: 'artisan' | 'supplier' | 'superadmin';
+  supplySections?: string[];
   avatarUrl?: string | null;
   medal?: string | null;
   ratingStars?: number;
@@ -181,6 +187,7 @@ interface AuthorIdentityProps {
   avatarUrl?: string | null;
   isSuperAdmin: boolean;
   authorRole?: 'artisan' | 'supplier' | 'superadmin';
+  supplySections?: string[];
   memberId?: string;
   medal?: string | null;
   ratingStars?: number;
@@ -195,6 +202,7 @@ const FamilyAuthorIdentity: React.FC<AuthorIdentityProps> = ({
   avatarUrl,
   isSuperAdmin,
   authorRole,
+  supplySections,
   memberId,
   medal,
   ratingStars = 5,
@@ -256,10 +264,16 @@ const FamilyAuthorIdentity: React.FC<AuthorIdentityProps> = ({
           </span>
         )}
 
-      {!isSuperAdmin && authorRole === 'supplier' && (
-        <span className="text-[11px] font-black text-[#C2410C] dark:text-[#FBBF24]">
-          · مورد خامات
-        </span>
+      {!isSuperAdmin && (
+        authorRole === 'supplier' ? (
+          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35 text-[10px] font-black">
+            {formatSupplierSpecialtyLabel(supplySections)}
+          </span>
+        ) : (
+          <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-500/30 text-[10px] font-black">
+            فنان
+          </span>
+        )
       )}
     </>
   );
@@ -1076,8 +1090,9 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
                       authorName={m.artistName}
                       brandName={m.brandName}
                       avatarUrl={m.avatarUrl}
-                      isSuperAdmin={m.authorRole === 'superadmin'}
-                      authorRole={m.authorRole}
+                      isSuperAdmin={(m.authorRole || m.accountRole) === 'superadmin'}
+                      authorRole={m.authorRole || m.accountRole}
+                      supplySections={m.supplySections}
                       memberId={m.memberId || m.workshopId || m.email}
                       medal={m.medal}
                       ratingStars={m.ratingStars}
@@ -1173,13 +1188,14 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
           <form onSubmit={handlePublishPost} className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <FamilyAuthorIdentity
-                authorName={isAdmin ? 'كبير العيلة' : (profile.artistName || 'فنان الشمساوية')}
-                brandName={isAdmin ? '' : (profile.brandName || 'ورشة الشمساوية')}
+                authorName={isAdmin ? 'كبير العيلة' : (profile.artistName || ((profile as any)?.accountRole === 'supplier' ? 'مورد الشمساوية' : 'فنان الشمساوية'))}
+                brandName={isAdmin ? '' : (profile.brandName || ((profile as any)?.accountRole === 'supplier' ? 'متجر مورد معتمد' : 'ورشة الشمساوية'))}
                 avatarUrl={
                   (profile as any)?.logo_url || profile?.logoUrl || profile?.logoBase64 || null
                 }
                 isSuperAdmin={isAdmin}
                 authorRole={(profile as any)?.accountRole}
+                supplySections={(profile as any)?.supplySections}
                 memberId={myWorkshopId || myEmail}
                 medal={(profile as any)?.medal || null}
                 ratingStars={(profile as any)?.ratingStars || (profile as any)?.rating_stars || 5}
@@ -1389,6 +1405,7 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
                     avatarUrl={post.avatarUrl}
                     isSuperAdmin={post.isSuperAdmin}
                     authorRole={post.authorRole}
+                    supplySections={post.supplySections}
                     memberId={post.memberId || post.workshopId || post.authorEmail}
                     medal={post.medal}
                     ratingStars={post.ratingStars}
@@ -1646,6 +1663,7 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
                               avatarUrl={comment.avatarUrl}
                               isSuperAdmin={comment.isSuperAdmin}
                               authorRole={comment.authorRole}
+                              supplySections={comment.supplySections}
                               memberId={comment.memberId || comment.workshopId || comment.authorEmail}
                               medal={comment.medal}
                               ratingStars={comment.ratingStars}
@@ -1870,6 +1888,7 @@ export const FamilyCommunityView: React.FC<FamilyCommunityViewProps> = ({
                           avatarUrl={msg.avatarUrl}
                           isSuperAdmin={msg.isSuperAdmin}
                           authorRole={msg.authorRole}
+                          supplySections={msg.supplySections}
                           memberId={msg.memberId || msg.workshopId || msg.authorEmail}
                           medal={msg.medal}
                           ratingStars={msg.ratingStars}

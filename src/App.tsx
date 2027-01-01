@@ -495,7 +495,7 @@ import {
 } from './lib/storefrontThemes';
 
 // Icons for the sub-page navigation bar
-import { ArrowRight, ExternalLink, Home, ShoppingBag, Sparkles, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ExternalLink, Home, ShoppingBag, X } from 'lucide-react';
 
 export type ActiveView =
   | 'home'
@@ -4088,7 +4088,11 @@ export const App: React.FC = () => {
           <div className="flex items-center gap-2">
             <span className="text-sm">👑</span>
             <span>
-              أنت الآن في وضع الإشراف التنفيذي الشامل على ورشة: <strong className="text-[#FDBA74]">"{switchedWorkshopContext.brandName}"</strong> (الفنان: {switchedWorkshopContext.artistName})
+              أنت الآن في وضع الإشراف على{' '}
+              {(switchedWorkshopContext as any)?.accountRole === 'supplier' ? 'متجر المورد' : 'ورشة'}:{' '}
+              <strong className="text-[#FDBA74]">"{switchedWorkshopContext.brandName}"</strong> (
+              {(switchedWorkshopContext as any)?.accountRole === 'supplier' ? 'المورد' : 'الفنان'}:{' '}
+              {switchedWorkshopContext.artistName})
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -4120,9 +4124,19 @@ export const App: React.FC = () => {
       {showWelcomeBanner && profile && !isSuperAdminMode && (
         <aside aria-label="رسالة الترحيب" className="bg-gradient-to-l from-[#F7F3EA] via-[#EFE9DC] to-[#FFEDD5] dark:from-[#0D162E] dark:via-[#132040] dark:to-[#1E130A] border-b border-[#D4CCBC] dark:border-[#EA580C]/35 px-4 py-2.5 text-xs font-bold text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-between animate-in fade-in slide-in-from-top-2 duration-300">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#EA580C] dark:text-amber-400 shrink-0" />
+            <img
+              src="/alshams_falcon_emblem.png"
+              alt=""
+              className="w-5 h-5 object-contain shrink-0"
+            />
             <span>
-              أهلاً بك يا <strong className="text-[#C2410C] dark:text-amber-300">{profile.artistName || 'فنان الشمساوية'}</strong> في {profile.accountRole === 'supplier' ? 'متجر المورد' : 'ورشتك'} <strong>{profile.brandName || 'الشمساوية هاند ميد'}</strong> ✨ نسعد بوجودك معنا ونتمنى لك يوماً إنتاجياً موفقاً!
+              أهلاً بك يا{' '}
+              <strong className="text-[#C2410C] dark:text-amber-300">
+                {profile.artistName ||
+                  (profile.accountRole === 'supplier' ? 'مورد الشمساوية' : 'فنان الشمساوية')}
+              </strong>{' '}
+              في {profile.accountRole === 'supplier' ? 'متجر المورد' : 'ورشتك'}{' '}
+              <strong>{profile.brandName || 'الشمساوية هاند ميد'}</strong> — نتمنى لك يوماً موفقاً!
             </span>
           </div>
           <button
@@ -5493,7 +5507,7 @@ export const App: React.FC = () => {
           dir="rtl"
           className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-2xl bg-[#0C1427] dark:bg-[#F7F3EA] text-[#F7F3EA] dark:text-[#0C1427] text-xs sm:text-sm font-black shadow-2xl border border-[#EA580C]/50 flex items-center gap-2 max-w-[92vw]"
         >
-          <Sparkles className="w-4 h-4 text-[#FBBF24] dark:text-[#EA580C] shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-[#FBBF24] dark:text-[#EA580C] shrink-0" />
           <span className="truncate">{globalThemeStoreToast}</span>
         </div>
       )}
@@ -5510,6 +5524,9 @@ export const App: React.FC = () => {
             notificationSummary={jewelNotificationSummary}
             isSupplier={profile.accountRole === 'supplier'}
             isSuperAdmin={isUserAdmin(profile)}
+            userAvatarUrl={(profile as any)?.personalAvatar || (profile as any)?.logo_url || profile.logoUrl || profile.logoBase64}
+            brandLogoUrl={(profile as any)?.logo_url || profile.logoUrl || profile.logoBase64}
+            artistName={profile.artistName || profile.brandName}
             onAction={(actionId) => {
               const isSup = profile.accountRole === 'supplier';
               const isAdmin = isUserAdmin(profile);
@@ -5574,7 +5591,7 @@ export const App: React.FC = () => {
                   }
                   break;
                 case 'account_settings':
-                  setIsProfileSettingsOpen(true);
+                  navigateTo('personal_profile');
                   break;
                 case 'home':
                   goHome();

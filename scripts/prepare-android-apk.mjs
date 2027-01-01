@@ -31,7 +31,12 @@ if (existsSync(nativeDrawableSrc)) {
     copyFileSync(join(nativeDrawableSrc, file), join(nativeDrawableDest, file));
   }
 }
-for (const imgName of ['jewel_falcon_icon.png', 'falcon_mascot_transparent.png', 'alshams_falcon_emblem.png']) {
+for (const imgName of [
+  'jewel_falcon_icon.png',
+  'falcon_mascot_transparent.png',
+  'alshams_falcon_emblem.png',
+  'shamousa_mascot_transparent.png',
+]) {
   const srcImg = resolve(rootDir, 'public', imgName);
   if (existsSync(srcImg)) {
     copyFileSync(srcImg, join(nativeDrawableDest, imgName));

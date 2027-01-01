@@ -430,16 +430,25 @@ public class ShamsForegroundService extends Service {
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "خدمة الشمساوية الموحدة",
-                    NotificationManager.IMPORTANCE_LOW
-            );
-            channel.setDescription("إشعار واحد موحّد لجوهرة الشمساوية العايمة والإشعارات الحية والمزامنة");
-            channel.setShowBadge(false);
-            channel.setSound(null, null);
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
+                // Clean up any legacy notification channels so only ONE unified entry ever exists
+                try {
+                    manager.deleteNotificationChannel("alshams_jewel_channel");
+                    manager.deleteNotificationChannel("alshams_floating_jewel");
+                    manager.deleteNotificationChannel("alshams_bg_service");
+                } catch (Exception ignored) {
+                }
+                NotificationChannel channel = new NotificationChannel(
+                        CHANNEL_ID,
+                        "جوهرة الشمساوية",
+                        NotificationManager.IMPORTANCE_MIN
+                );
+                channel.setDescription("إشعار واحد موحّد لجوهرة الشمساوية والإشعارات الحية");
+                channel.setShowBadge(false);
+                channel.setSound(null, null);
+                channel.enableLights(false);
+                channel.enableVibration(false);
                 manager.createNotificationChannel(channel);
             }
         }
@@ -460,16 +469,16 @@ public class ShamsForegroundService extends Service {
         }
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("الشمساوية")
-                .setContentText("الجوهرة العايمة والإشعارات الحية تعملان في الخلفية")
+                .setContentTitle("جوهرة الشمساوية")
+                .setContentText("الإشعارات والجوهرة تعملان بهدوء")
                 .setSmallIcon(smallIcon)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
-                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .build();
     }
@@ -938,20 +947,20 @@ public class ShamsForegroundService extends Service {
 
         RadialItemSpec[] items = new RadialItemSpec[] {
                 new RadialItemSpec("notifications", "الإشعارات", "\uD83D\uDD14", "#D97706", "#FDE68A", "#FFFFFF", generalCount + publicMarketCount),
-                new RadialItemSpec("shamousa", "شموسة", "\u2728", "#EA580C", "#FDBA74", "#FFFFFF", 0),
-                new RadialItemSpec("falcon", "صقر AI", "\uD83E\uDD85", "#0369A1", "#7DD3FC", "#FFFFFF", 0),
+                new RadialItemSpec("shamousa", "شموسة", "\u2600", "#EA580C", "#FDBA74", "#FFFFFF", 0),
+                new RadialItemSpec("falcon", "صقر", "\uD83E\uDD85", "#0369A1", "#7DD3FC", "#FFFFFF", 0),
                 new RadialItemSpec("store_orders", "الطلبات", "\uD83D\uDECD", "#047857", "#6EE7B7", "#FFFFFF", privateStoreCount),
                 new RadialItemSpec("admin_messages", "الأدمن", "\u2709", "#BE123C", "#FDA4AF", "#FFFFFF", adminMessagesCount),
                 new RadialItemSpec("family", "العيلة", "\uD83D\uDC65", "#0F766E", "#5EEAD4", "#FFFFFF", familyMessagesCount),
                 new RadialItemSpec("customers", "عملائي", "\uD83D\uDC64", "#4338CA", "#A5B4FC", "#FFFFFF", 0),
                 new RadialItemSpec("quick_product", "منتج سريع", "\u2795", "#C2410C", "#FCD34D", "#FFFFFF", 0),
                 new RadialItemSpec("add_workshop", "ورشة", "\uD83C\uDFEA", "#0E7490", "#67E8F9", "#FFFFFF", 0),
-                new RadialItemSpec("account_settings", "حسابي", "\u2699", "#334155", "#CBD5E1", "#FFFFFF", 0),
+                new RadialItemSpec("account_settings", "صفحتي", "\uD83D\uDC64", "#334155", "#CBD5E1", "#FFFFFF", 0),
                 new RadialItemSpec("home", "الهوم", "\uD83C\uDFE0", "#0B2C2D", "#FBBF24", "#FBBF24", 0),
         };
 
-        int itemW = dpToPx(64);
-        int itemH = dpToPx(66);
+        int itemW = dpToPx(82);
+        int itemH = dpToPx(68);
         int circlePx = dpToPx(44);
 
         for (int i = 0; i < items.length; i++) {
@@ -971,17 +980,37 @@ public class ShamsForegroundService extends Service {
             circleWrap.setClipChildren(false);
             circleWrap.setClipToPadding(false);
 
-            TextView iconCircle = new TextView(this);
             GradientDrawable cBg = new GradientDrawable();
             cBg.setShape(GradientDrawable.OVAL);
             cBg.setColor(Color.parseColor(item.bgHex));
             cBg.setStroke(dpToPx(1), Color.parseColor(item.borderHex));
-            iconCircle.setBackground(cBg);
-            iconCircle.setText(item.glyph);
-            iconCircle.setTextColor(Color.parseColor(item.textHex));
-            iconCircle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-            iconCircle.setGravity(Gravity.CENTER);
-            circleWrap.addView(iconCircle, new FrameLayout.LayoutParams(circlePx, circlePx, Gravity.CENTER));
+
+            int realDrawableRes = 0;
+            if ("shamousa".equals(item.actionId)) {
+                realDrawableRes = getResources().getIdentifier("shamousa_mascot_transparent", "drawable", getPackageName());
+            } else if ("falcon".equals(item.actionId)) {
+                realDrawableRes = getResources().getIdentifier("falcon_mascot_transparent", "drawable", getPackageName());
+            } else if ("home".equals(item.actionId)) {
+                realDrawableRes = getResources().getIdentifier("alshams_falcon_emblem", "drawable", getPackageName());
+            }
+
+            if (realDrawableRes != 0) {
+                ImageView iconImg = new ImageView(this);
+                iconImg.setBackground(cBg);
+                iconImg.setImageResource(realDrawableRes);
+                iconImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                int pad = dpToPx(4);
+                iconImg.setPadding(pad, pad, pad, pad);
+                circleWrap.addView(iconImg, new FrameLayout.LayoutParams(circlePx, circlePx, Gravity.CENTER));
+            } else {
+                TextView iconCircle = new TextView(this);
+                iconCircle.setBackground(cBg);
+                iconCircle.setText(item.glyph);
+                iconCircle.setTextColor(Color.parseColor(item.textHex));
+                iconCircle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+                iconCircle.setGravity(Gravity.CENTER);
+                circleWrap.addView(iconCircle, new FrameLayout.LayoutParams(circlePx, circlePx, Gravity.CENTER));
+            }
 
             if (item.badgeCount > 0) {
                 TextView itemBadge = new TextView(this);
@@ -1022,8 +1051,8 @@ public class ShamsForegroundService extends Service {
             labelTv.setTypeface(Typeface.DEFAULT_BOLD);
             labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             labelTv.setGravity(Gravity.CENTER);
-            labelTv.setPadding(dpToPx(5), dpToPx(1), dpToPx(5), dpToPx(1));
-            labelTv.setMaxLines(1);
+            labelTv.setPadding(dpToPx(6), dpToPx(1), dpToPx(6), dpToPx(1));
+            labelTv.setSingleLine(true);
             LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT

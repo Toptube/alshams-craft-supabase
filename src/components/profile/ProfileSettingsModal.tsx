@@ -992,31 +992,33 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#060B18]/75 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-[#F2ECE1] dark:bg-[#060B18] w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl shadow-2xl border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] p-5 sm:p-7 relative text-right">
-        {/* Header — Unified Facebook-Style «الإعدادات والأذونات» Hub */}
-        <div className="flex items-center justify-between pb-4 border-b border-[#D4CCBC] dark:border-[#22355E]">
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#060B18]/75 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="bg-[#F2ECE1] dark:bg-[#060B18] w-full max-w-2xl max-h-[92vh] overflow-y-auto overflow-x-hidden rounded-3xl shadow-2xl border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] p-4 sm:p-6 relative text-right">
+        {/* Header — Clean, Unclipped RTL Header */}
+        <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[#D4CCBC] dark:border-[#22355E]">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-9 h-9 rounded-xl bg-[#F7F3EA] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-center shrink-0">
+              <AlShamsBrandIcon size={28} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+                  الإعدادات والأذونات
+                </h2>
+                <Settings className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24] shrink-0" />
+              </div>
+              <p className="text-[11px] font-medium text-[#475569] dark:text-[#94A3B8] truncate">
+                الحساب · الأذونات · الجوهرة · المظهر
+              </p>
+            </div>
+          </div>
           <button
             onClick={onClose}
             aria-label="إغلاق الإعدادات والأذونات"
-            className="p-2 rounded-xl bg-[#F7F3EA] dark:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] hover:bg-[#DFD7C6] dark:hover:bg-[#1A2B54] border border-[#D4CCBC] dark:border-[#22355E] transition cursor-pointer"
+            className="w-9 h-9 rounded-xl bg-[#F7F3EA] dark:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] hover:bg-[#DFD7C6] dark:hover:bg-[#1A2B54] border border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-center transition cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <div className="flex items-center justify-end gap-1.5">
-                <h2 className="text-base sm:text-lg font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                  الإعدادات والأذونات
-                </h2>
-                <Settings className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
-              </div>
-              <p className="text-[11px] font-medium text-[#334155] dark:text-[#CBD5E1]">
-                كل إعدادات صفحتك الشخصية والأذونات والجوهرة والخصوصية في مكان واحد
-              </p>
-            </div>
-            <AlShamsBrandLogo maxWidth={120} maxHeight={46} />
-          </div>
         </div>
 
         {/* Back to Unified Hub Bar when inside any sub-section */}
@@ -1028,10 +1030,10 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 playButtonClickSound();
                 setActiveTab('overview');
               }}
-              className="px-3 py-1.5 rounded-xl bg-[#0C1427] text-[#FBBF24] hover:bg-[#EA580C] hover:text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-[#0C1427] text-[#FBBF24] hover:bg-[#EA580C] hover:text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer shrink-0"
             >
               <ArrowRight className="w-3.5 h-3.5" />
-              <span>كل الإعدادات والأذونات</span>
+              <span>الإعدادات</span>
             </button>
 
             <div className="flex items-center gap-1.5 overflow-x-auto">
@@ -1061,7 +1063,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E]'
                 }`}
               >
-                الأذونات والجوهرة
+                الأذونات
               </button>
               <button
                 type="button"
@@ -1075,7 +1077,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E]'
                 }`}
               >
-                اللغة والمظهر
+                المظهر
               </button>
             </div>
           </div>
@@ -1083,26 +1085,26 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
 
         {/* Alerts */}
         {validationError && (
-          <div className="mt-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+          <div className="mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{validationError}</span>
           </div>
         )}
 
         {successNotice && (
-          <div className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2 font-bold">
+          <div className="mt-3 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2 font-bold">
             <Check className="w-4 h-4 flex-shrink-0" />
-            <span>تم حفظ التعديلات وتحديث هوية البراند بنجاح!</span>
+            <span>تم حفظ التعديلات بنجاح!</span>
           </div>
         )}
 
-        {/* OVERVIEW: FACEBOOK-STYLE UNIFIED SETTINGS & PERMISSIONS HUB */}
+        {/* OVERVIEW: COMPACT, CONCISE UNIFIED SETTINGS & PERMISSIONS HUB */}
         {activeTab === 'overview' && (
-          <div className="mt-4 space-y-5" dir="rtl">
-            {/* Group 1: إعدادات الصفحة الشخصية والحساب */}
-            <div className="space-y-2">
-              <h3 className="text-xs font-black text-[#475569] dark:text-[#94A3B8] px-1">
-                إعدادات الصفحة الشخصية والحساب
+          <div className="mt-4 space-y-4" dir="rtl">
+            {/* Group 1: الحساب */}
+            <div className="space-y-1.5">
+              <h3 className="text-[11px] font-black text-[#475569] dark:text-[#94A3B8] px-1">
+                الحساب
               </h3>
               <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] divide-y divide-[#D4CCBC]/70 dark:divide-[#22355E] overflow-hidden">
                 <button
@@ -1111,18 +1113,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     playButtonClickSound();
                     setActiveTab('profile');
                   }}
-                  className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                  className="w-full px-3.5 py-3 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-2.5 text-right transition cursor-pointer"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-[#EA580C]/15 border border-[#EA580C]/30 flex items-center justify-center shrink-0">
-                      <User className="w-5 h-5 text-[#EA580C]" />
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-xl bg-[#EA580C]/15 border border-[#EA580C]/30 flex items-center justify-center shrink-0">
+                      <User className="w-4 h-4 text-[#EA580C]" />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                        {isSupplier ? 'بيانات المورد وأقسام التوريد والأمان' : 'بيانات الحساب والبراند والورش وكلمة المرور'}
+                        {isSupplier ? 'بيانات المورد' : 'بيانات الحساب'}
                       </div>
                       <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
-                        الاسم، الشعار الموحد، روابط التواصل، الحِرف المختارة، وتغيير كلمة المرور
+                        الاسم، الشعار، كلمة المرور
                       </p>
                     </div>
                   </div>
@@ -1137,18 +1139,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       onClose();
                       onOpenPersonalProfile();
                     }}
-                    className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                    className="w-full px-3.5 py-3 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-2.5 text-right transition cursor-pointer"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
-                        <Eye className="w-5 h-5 text-sky-700 dark:text-sky-400" />
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+                        <Eye className="w-4 h-4 text-sky-700 dark:text-sky-400" />
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                          إعدادات صفحتي الشخصية وأذونات الظهور
+                          صفحتي الشخصية
                         </div>
                         <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
-                          التحكم في بيانات صفحتك العامة ومن يرى تفاصيلك
+                          الظهور ومعرض الأعمال
                         </p>
                       </div>
                     </div>
@@ -1162,18 +1164,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     playButtonClickSound();
                     setActiveTab('export_data');
                   }}
-                  className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                  className="w-full px-3.5 py-3 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-2.5 text-right transition cursor-pointer"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                      <Download className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                      <Download className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                        تصدير البيانات والنسخ الاحتياطي
+                        النسخ الاحتياطي
                       </div>
                       <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
-                        تنزيل نسخة كاملة من بيانات الورشة والمنتجات والعملاء
+                        تصدير بياناتك بالكامل
                       </p>
                     </div>
                   </div>
@@ -1182,30 +1184,30 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               </div>
             </div>
 
-            {/* Group 2: إعدادات الأذونات والجوهرة */}
-            <div className="space-y-2">
-              <h3 className="text-xs font-black text-[#475569] dark:text-[#94A3B8] px-1">
-                إعدادات الأذونات والنظام
+            {/* Group 2: الأذونات والجوهرة */}
+            <div className="space-y-1.5">
+              <h3 className="text-[11px] font-black text-[#475569] dark:text-[#94A3B8] px-1">
+                الأذونات والجوهرة
               </h3>
-              <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-2 border-[#EA580C]/45 dark:border-[#FBBF24]/35 divide-y divide-[#D4CCBC]/70 dark:divide-[#22355E] overflow-hidden shadow-xs">
+              <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-2 border-[#EA580C]/45 dark:border-[#FBBF24]/35 overflow-hidden shadow-xs">
                 <button
                   type="button"
                   onClick={() => {
                     playButtonClickSound();
                     setActiveTab('permissions');
                   }}
-                  className="w-full px-4 py-4 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                  className="w-full px-3.5 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-2.5 text-right transition cursor-pointer"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-xl bg-[#EA580C] text-white flex items-center justify-center shrink-0 shadow-sm">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-10 h-10 rounded-xl bg-[#EA580C] text-white flex items-center justify-center shrink-0 shadow-sm">
                       <ShieldCheck className="w-5 h-5" />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                        أذونات الجهاز، التخزين الداخلي، والجوهرة العائمة
+                        أذونات الجهاز والجوهرة
                       </div>
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug mt-0.5">
-                        الإشعارات · الميكروفون · الكاميرا · الموقع · التخزين الداخلي · الظهور فوق التطبيقات · البطارية · الصوت والجوهرة
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        الإشعارات · البطارية · التخزين · الجوهرة
                       </p>
                     </div>
                   </div>
@@ -1214,10 +1216,10 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               </div>
             </div>
 
-            {/* Group 3: الإعدادات الخاصة والتفضيلات */}
-            <div className="space-y-2">
-              <h3 className="text-xs font-black text-[#475569] dark:text-[#94A3B8] px-1">
-                الإعدادات الخاصة والمزامنة والمظهر
+            {/* Group 3: المظهر والتفضيلات */}
+            <div className="space-y-1.5">
+              <h3 className="text-[11px] font-black text-[#475569] dark:text-[#94A3B8] px-1">
+                المظهر والتفضيلات
               </h3>
               <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] divide-y divide-[#D4CCBC]/70 dark:divide-[#22355E] overflow-hidden">
                 <button
@@ -1226,18 +1228,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     playButtonClickSound();
                     setActiveTab('language');
                   }}
-                  className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                  className="w-full px-3.5 py-3 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-2.5 text-right transition cursor-pointer"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center shrink-0">
-                      <Globe className="w-5 h-5 text-indigo-700 dark:text-indigo-400" />
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center shrink-0">
+                      <Globe className="w-4 h-4 text-indigo-700 dark:text-indigo-400" />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                        اللغة والعملة وحجم الخط والمظهر
+                        اللغة والمظهر
                       </div>
                       <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
-                        الوضع الليلي/النهاري، وضع الأداء، العملة، ولغات التطبيق
+                        الوضع الليلي، اللغة، العملة
                       </p>
                     </div>
                   </div>
@@ -1251,18 +1253,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       playButtonClickSound();
                       setActiveTab('reminders');
                     }}
-                    className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                    className="w-full px-3.5 py-3 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-2.5 text-right transition cursor-pointer"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
-                        <Bell className="w-5 h-5 text-amber-700 dark:text-amber-400" />
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+                        <Bell className="w-4 h-4 text-amber-700 dark:text-amber-400" />
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                          التنبيهات اليومية وتذكيرات الورشة
+                          تنبيهات الورشة
                         </div>
                         <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
-                          مواعيد التسليم، صيانة المعدات، وتنبيهات المخزون
+                          التسليم والمخزون والصيانة
                         </p>
                       </div>
                     </div>
@@ -1270,20 +1272,20 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   </button>
                 )}
 
-                <div className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-right">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                      <Wifi className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+                <div className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-right">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                      <Wifi className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] flex flex-wrap items-center gap-1.5">
-                        <span>الوضع الاقتصادي للباقة (توفير الإنترنت)</span>
+                        <span>توفير الباقة</span>
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
                           {dataSaverNetwork.labelAr}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug mt-0.5">
-                        يمنع تحميل صور الكتالوجات الثقيلة تلقائياً على بيانات الهاتف ويحمّلها كاملة على الواي فاي فقط
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        صور خفيفة على بيانات الهاتف
                       </p>
                     </div>
                   </div>
@@ -1305,18 +1307,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       onClose();
                       onOpenSyncCenter();
                     }}
-                    className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                    className="w-full px-3.5 py-3 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-2.5 text-right transition cursor-pointer"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center shrink-0">
-                        <CloudUpload className="w-5 h-5 text-teal-700 dark:text-teal-400" />
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-9 h-9 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center shrink-0">
+                        <CloudUpload className="w-4 h-4 text-teal-700 dark:text-teal-400" />
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                          المزامنة السحابية والخصوصية وتنبيهات السحابة
+                          المزامنة السحابية
                         </div>
                         <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
-                          مزامنة الصور والبيانات، تنبيهات تيليجرام وواتساب، وإعدادات الخصوصية
+                          مزامنة البيانات وتنبيهات واتساب وتيليجرام
                         </p>
                       </div>
                     </div>
@@ -1330,18 +1332,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     playButtonClickSound();
                     setActiveTab('error_reports');
                   }}
-                  className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                  className="w-full px-3.5 py-3 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-2.5 text-right transition cursor-pointer"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-slate-500/15 border border-slate-500/30 flex items-center justify-center shrink-0">
-                      <Lock className="w-5 h-5 text-slate-700 dark:text-slate-300" />
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-xl bg-slate-500/15 border border-slate-500/30 flex items-center justify-center shrink-0">
+                      <Lock className="w-4 h-4 text-slate-700 dark:text-slate-300" />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                        تقارير الأعطال والخصوصية
+                        تقارير الأعطال
                       </div>
                       <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
-                        التحكم في إرسال تقارير الأعطال التقنية (مغلقة افتراضياً)
+                        الخصوصية وإرسال الأعطال
                       </p>
                     </div>
                   </div>
@@ -1355,18 +1357,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       playButtonClickSound();
                       setActiveTab('factory_reset');
                     }}
-                    className="w-full px-4 py-3.5 hover:bg-rose-50/70 dark:hover:bg-rose-950/30 flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                    className="w-full px-3.5 py-3 hover:bg-rose-50/70 dark:hover:bg-rose-950/30 flex items-center justify-between gap-2.5 text-right transition cursor-pointer"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
-                        <ShieldAlert className="w-5 h-5 text-rose-700 dark:text-rose-400" />
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+                        <ShieldAlert className="w-4 h-4 text-rose-700 dark:text-rose-400" />
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs sm:text-sm font-black text-rose-800 dark:text-rose-300">
-                          تصفير قاعدة البيانات
+                          تصفير البيانات
                         </div>
                         <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
-                          إعادة ضبط بيانات الورشة المحلية
+                          إعادة ضبط بيانات الورشة
                         </p>
                       </div>
                     </div>

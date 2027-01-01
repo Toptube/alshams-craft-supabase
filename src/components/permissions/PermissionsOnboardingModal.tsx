@@ -279,65 +279,65 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     {
       key: 'notifications',
       title: 'الإشعارات',
-      description: 'تنبيهات الأوردرات الجديدة والمواعيد والرسائل حتى والتطبيق في الخلفية.',
+      description: 'تنبيهات الأوردرات والرسائل.',
       status: resolveNotificationStatus(),
       icon: <Bell className="w-4 h-4 text-[#EA580C]" />,
     },
     {
       key: 'microphone',
       title: 'الميكروفون',
-      description: 'الإملاء الصوتي والتحدث المباشر مع صقر وشموسة بدون كتابة.',
+      description: 'الصوت والتحدث مع صقر وشموسة.',
       status: resolveMicStatus(),
       icon: <Mic className="w-4 h-4 text-[#EA580C]" />,
     },
     {
       key: 'camera',
       title: 'الكاميرا',
-      description: 'تصوير المشغولات والمنتجات ومسح الباركود داخل الورشة والمتجر.',
+      description: 'تصوير المنتجات والباركود.',
       status: resolveCameraStatus(),
       icon: <Camera className="w-4 h-4 text-[#EA580C]" />,
     },
     {
       key: 'geolocation',
-      title: 'الموقع (اللوكيشن)',
-      description: 'تحديد موقع الورشة الجغرافي لتسهيل الشحن ونطاق التوصيل للعملاء.',
+      title: 'الموقع',
+      description: 'تحديد موقع الورشة للتوصيل.',
       status: resolveGeoStatus(),
       icon: <MapPin className="w-4 h-4 text-[#EA580C]" />,
       extraMeta: locationDetails
-        ? `الإحداثيات المحفوظة: ${locationDetails.lat.toFixed(3)}, ${locationDetails.lng.toFixed(3)}`
+        ? `${locationDetails.lat.toFixed(3)}, ${locationDetails.lng.toFixed(3)}`
         : undefined,
     },
     {
       key: 'persistentStorage',
-      title: 'التخزين الداخلي (حفظ الأوفلاين)',
-      description: 'تفعيل وحماية التخزين المحلي للورشة والمسودات والعمل بدون إنترنت.',
+      title: 'التخزين الداخلي',
+      description: 'حفظ البيانات للعمل أوفلاين.',
       status: resolveStorageStatus(),
       icon: <Database className="w-4 h-4 text-[#EA580C]" />,
       extraMeta: storageQuota
-        ? `المساحة المتاحة: ${
+        ? `المتاح: ${
             storageQuota.quotaMb >= 1024
-              ? `${(storageQuota.quotaMb / 1024).toFixed(1)} جيجابايت`
-              : `${storageQuota.quotaMb} ميجابايت`
-          } (مستخدم: ${storageQuota.usageMb} ميجابايت)`
+              ? `${(storageQuota.quotaMb / 1024).toFixed(1)} جيجا`
+              : `${storageQuota.quotaMb} ميجا`
+          }`
         : undefined,
     },
     // Android-only native permissions — hidden completely on Web
     ...(isAndroidNative
       ? [
           {
-            key: 'overlay' as const,
-            title: 'الظهور فوق التطبيقات',
-            description: 'إظهار جوهرة الشمساوية السريعة فوق التطبيقات لالتقاط الأوردرات فوراً.',
-            status: resolveOverlayStatus(),
-            icon: <Layers className="w-4 h-4 text-[#EA580C]" />,
+            key: 'batteryOptimization' as const,
+            title: 'استثناء البطارية',
+            description: 'بقاء الإشعارات والجوهرة شغّالة بدون توقف.',
+            status: resolveBatteryStatus(),
+            icon: <BatteryCharging className="w-4 h-4 text-[#EA580C]" />,
             androidOnly: true,
           },
           {
-            key: 'batteryOptimization' as const,
-            title: 'استثناء تحسين البطارية',
-            description: 'ضمان استمرار وصول إشعارات الأوردرات الفورية وعدم إيقاف التطبيق بالخلفية.',
-            status: resolveBatteryStatus(),
-            icon: <BatteryCharging className="w-4 h-4 text-[#EA580C]" />,
+            key: 'overlay' as const,
+            title: 'الظهور فوق التطبيقات',
+            description: 'تشغيل جوهرة الشمساوية خارج التطبيق.',
+            status: resolveOverlayStatus(),
+            icon: <Layers className="w-4 h-4 text-[#EA580C]" />,
             androidOnly: true,
           },
         ]
@@ -592,6 +592,43 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     );
   };
 
+  const waitForReturnToApp = (maxWaitMs = 18000): Promise<void> =>
+    new Promise((resolve) => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') {
+        resolve();
+        return;
+      }
+      let settled = false;
+      let sawBlurOrHide = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        window.removeEventListener('blur', onLeave);
+        window.removeEventListener('focus', onReturn);
+        document.removeEventListener('visibilitychange', onVis);
+        // Give Android 350ms to flush the new permission state
+        window.setTimeout(resolve, 350);
+      };
+      const onLeave = () => {
+        sawBlurOrHide = true;
+      };
+      const onReturn = () => {
+        if (sawBlurOrHide) done();
+      };
+      const onVis = () => {
+        if (document.visibilityState === 'hidden') {
+          sawBlurOrHide = true;
+        } else if (document.visibilityState === 'visible' && sawBlurOrHide) {
+          done();
+        }
+      };
+      window.addEventListener('blur', onLeave);
+      window.addEventListener('focus', onReturn);
+      document.addEventListener('visibilitychange', onVis);
+      const timer = window.setTimeout(done, maxWaitMs);
+    });
+
   const handleToggleMasterSwitch = async (nextChecked: boolean) => {
     // Turning OFF: never revokes granted permissions — stops any pending sequential requests
     if (!nextChecked) {
@@ -600,12 +637,12 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
       setMasterRunning(false);
       showTempNotice(
         'info',
-        'تم إيقاف طلب الأذونات الجديدة فقط. الأذونات الممنوحة سابقاً تظل كما هي ويمكن تعديلها من إعدادات الجهاز.'
+        'تم إيقاف طلب الأذونات الجديدة فقط. الأذونات المفعّلة تظل شغّالة.'
       );
       return;
     }
 
-    // Turning ON: request permissions strictly sequentially using fresh OS state before each step
+    // Turning ON: request ALL permissions strictly sequentially — INCLUDING Battery Optimization & Overlay!
     cancelMasterRef.current = false;
     setMasterSwitchRequested(true);
     setMasterRunning(true);
@@ -616,7 +653,15 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     setVibrationOn(true);
 
     const sequence: PermissionKey[] = isAndroidNative
-      ? ['notifications', 'microphone', 'camera', 'geolocation', 'overlay', 'batteryOptimization']
+      ? [
+          'notifications',
+          'microphone',
+          'camera',
+          'geolocation',
+          'persistentStorage',
+          'batteryOptimization',
+          'overlay',
+        ]
       : ['notifications', 'microphone', 'camera', 'geolocation', 'persistentStorage'];
 
     let newlyGranted = 0;
@@ -633,7 +678,13 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
           if (key === 'geolocation') return Boolean(latest.nativeState.geolocation);
           if (key === 'overlay') return Boolean(latest.nativeState.overlay);
           if (key === 'batteryOptimization') return Boolean(latest.nativeState.batteryOptimization);
-          if (key === 'persistentStorage') return true;
+          if (key === 'persistentStorage') {
+            try {
+              return localStorage.getItem('alshams_internal_storage_enabled_v1') === 'true';
+            } catch {
+              return true;
+            }
+          }
         }
         const b = latest.browserState;
         if (key === 'notifications') return b.notifications === 'granted';
@@ -648,16 +699,25 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
         continue;
       }
 
+      if (isAndroidNative && (key === 'batteryOptimization' || key === 'overlay')) {
+        // Start listening for app focus return BEFORE triggering Android system dialog/screen
+        const resumeWaiter = waitForReturnToApp(20000);
+        await requestSinglePermission(key, true);
+        await resumeWaiter;
+        const afterState = await refreshStatuses();
+        const nowGranted =
+          key === 'batteryOptimization'
+            ? Boolean(afterState.nativeState?.batteryOptimization)
+            : Boolean(afterState.nativeState?.overlay);
+        if (nowGranted) newlyGranted += 1;
+        continue;
+      }
+
       const ok = await requestSinglePermission(key, true);
       if (ok) newlyGranted += 1;
 
       if (cancelMasterRef.current) break;
-
-      // On Android, overlay / battery open external system settings; stop cleanly so user returns to app
-      if (isAndroidNative && (key === 'overlay' || key === 'batteryOptimization')) {
-        break;
-      }
-      await sleep(260);
+      await sleep(240);
     }
 
     setMasterRunning(false);
@@ -670,15 +730,9 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
 
     if (newlyGranted > 0) {
       playSuccessSound();
-      showTempNotice(
-        'success',
-        `تم تفعيل الأذونات بنجاح (تم منح ${newlyGranted} إذن جديد).`
-      );
+      showTempNotice('success', `تم تفعيل الأذونات بنجاح (${newlyGranted} إذن جديد).`);
     } else {
-      showTempNotice(
-        'info',
-        'تمت مراجعة جميع الأذونات على جهازك — يمكنك تعديل أي إذن مرفوض من «افتح إعدادات الجهاز».'
-      );
+      showTempNotice('info', 'تمت مراجعة جميع الأذونات على جهازك.');
     }
   };
 
@@ -786,10 +840,10 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
                   <h3 className="text-sm sm:text-base font-black text-[#0B152B] dark:text-white">
                     تفعيل كل الأذونات
                   </h3>
-                  <p className="text-xs text-stone-600 dark:text-stone-300 mt-0.5 leading-relaxed">
+                  <p className="text-xs text-stone-600 dark:text-stone-300 mt-0.5">
                     {masterRunning
-                      ? 'جاري طلب الأذونات واحداً تلو الآخر بالتتابع...'
-                      : 'يطلب الأذونات المتاحة على جهازك واحداً تلو الآخر بالتتابع (وليس دفعة واحدة).'}
+                      ? 'جاري تفعيل الأذونات بالتتابع...'
+                      : 'تفعيل جميع الأذونات والبطارية بالتتابع.'}
                   </p>
                 </div>
               </div>
@@ -799,16 +853,6 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
                 onChange={(next) => void handleToggleMasterSwitch(next)}
                 ariaLabel="تفعيل كل الأذونات"
               />
-            </div>
-
-            {/* Clear written note about turning OFF the master switch */}
-            <div className="rounded-xl bg-[#FAF6EE] dark:bg-stone-900/80 border border-stone-200 dark:border-stone-700 px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-stone-700 dark:text-stone-300 leading-relaxed">
-              <Info className="w-3.5 h-3.5 text-[#EA580C] shrink-0 mt-0.5" />
-              <span>
-                <strong>ملاحظة مهمة:</strong> إيقاف «تفعيل كل الأذونات» يوقف طلب أي أذونات جديدة
-                فقط، ولا يسحب الأذونات التي وافقت عليها بالفعل من النظام — لإلغاء أي إذن ممنوح،
-                يمكنك تعديله من إعدادات الجهاز أو المتصفح.
-              </span>
             </div>
           </div>
 
@@ -989,35 +1033,29 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-black text-[#0B152B] dark:text-white">
-                      جوهرة الشمساوية العايمة
+                      جوهرة الشمساوية
                     </h3>
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-[#FAF6EE] dark:bg-stone-900 text-[#0B152B] dark:text-amber-300 border border-stone-200 dark:border-stone-700">
                       {jewelPrefs.showInsideApp && jewelPrefs.showOutsideApp
-                        ? 'تظهر داخل التطبيق وخارجه'
+                        ? 'داخل وخارج التطبيق'
                         : !jewelPrefs.showInsideApp && jewelPrefs.showOutsideApp
-                        ? 'تظهر خارج التطبيق فقط بعد الإغلاق'
+                        ? 'خارج التطبيق فقط'
                         : jewelPrefs.showInsideApp && !jewelPrefs.showOutsideApp
-                        ? 'تظهر داخل التطبيق فقط'
-                        : 'مخفية حالياً'}
+                        ? 'داخل التطبيق فقط'
+                        : 'مخفية'}
                     </span>
                   </div>
-                  <p className="text-xs text-stone-600 dark:text-stone-300 mt-1 leading-relaxed">
-                    تحكّم في ظهور الجوهرة على طرف الشاشة وأنت شغال داخل التطبيق أو بعد إغلاقه لمتابعة الإشعارات والرسائل فوراً بدون فتح التطبيق.
-                  </p>
                 </div>
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {/* Switch 1: Inside App */}
               <div className="rounded-xl bg-[#FAF6EE] dark:bg-stone-900/80 border border-stone-200/90 dark:border-stone-700 p-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-xs font-black text-[#0B152B] dark:text-white">
-                    إظهار جوهرة الشمساوية داخل التطبيق
+                    إظهار الجوهرة داخل التطبيق
                   </div>
-                  <p className="text-[11px] text-stone-600 dark:text-stone-400 mt-0.5 leading-snug">
-                    لو قفلته هتختفي الجوهرة وأنت شغال جوه التطبيق عشان الشاشة تفضل أوسع، وتقدر ترجعها في أي وقت.
-                  </p>
                 </div>
                 <div className="shrink-0">
                   <ShamsSwitch
@@ -1031,7 +1069,7 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
                         'info',
                         nextVal
                           ? 'تم إظهار جوهرة الشمساوية داخل التطبيق.'
-                          : 'تم إخفاء جوهرة الشمساوية أثناء العمل داخل التطبيق.'
+                          : 'تم إخفاء جوهرة الشمساوية داخل التطبيق.'
                       );
                     }}
                     ariaLabel="إظهار أو إخفاء جوهرة الشمساوية داخل التطبيق"
@@ -1044,17 +1082,14 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs font-black text-[#0B152B] dark:text-white">
-                      إظهار جوهرة الشمساوية خارج التطبيق (بعد الإغلاق)
+                      إظهار الجوهرة خارج التطبيق
                     </span>
                     {!isAndroidNative && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300">
-                        لتطبيق الأندرويد
+                        أندرويد
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-stone-600 dark:text-stone-400 mt-0.5 leading-snug">
-                    تفضل الجوهرة مستخبية بنعومة على طرف الشاشة بعد قفل التطبيق، ومع أي إشعار تفتحلك شريط الأيقونات العائم (المتجر الخاص، السوق، الأدمن، العيلة) بدون ما تدخّلك التطبيق.
-                  </p>
                 </div>
                 <div className="shrink-0">
                   <ShamsSwitch

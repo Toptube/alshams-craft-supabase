@@ -5,7 +5,7 @@ import {
   Store,
   Boxes,
   UserCheck,
-  Sparkles,
+  PackageCheck,
   Scale,
   PlusCircle,
   BarChart2,
@@ -42,7 +42,9 @@ import {
   getWorkshopStatusKey,
   getWorkshopStatusLabel,
   formatWhatsAppPhone,
+  normalizeCountryLabel,
 } from './adminTypes';
+import { formatSupplierSpecialtyLabel } from '../../types/supplier';
 import { playSuccessSound } from '../../lib/sounds';
 
 interface AdminHomeViewProps {
@@ -204,7 +206,7 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
     {
       id: 'product_approvals',
       label: 'المنتجات المعلقة',
-      icon: <Sparkles className="w-5 h-5 sm:w-6 sm:h-6 text-[#EA580C] dark:text-[#FBBF24]" />,
+      icon: <PackageCheck className="w-5 h-5 sm:w-6 sm:h-6 text-[#EA580C] dark:text-[#FBBF24]" />,
       circleClass: 'bg-amber-100 dark:bg-amber-950/60 border-amber-300/60 dark:border-amber-700/60',
       badgeCount: pendingProductsCount,
       badgeAccent: 'bg-[#EA580C] text-white',
@@ -390,14 +392,14 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h2 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-2">
             <Search className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
-            <span>البحث المتقدم في الورش</span>
+            <span>البحث السريع في الورش والموردين</span>
           </h2>
           <span className="text-[11px] font-bold text-[#475569] dark:text-[#94A3B8] font-mono tabular-nums">
-            إجمالي الورش: {workshops.length}
+            الإجمالي: {workshops.length}
           </span>
         </div>
 
-        {/* حقل البحث الفوري + قائمة اختيار الورشة */}
+        {/* حقل البحث الفوري + قائمة اختيار مختصرة */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           <div className="relative">
             <Search className="w-4 h-4 text-[#475569] dark:text-[#94A3B8] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -421,7 +423,7 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
                   }
                 }
               }}
-              placeholder="ابحث باسم البراند، الفنان، الهاتف، أو البريد..."
+              placeholder="ابحث بالاسم، البراند، الهاتف، أو البريد..."
               className="w-full h-11 pr-10 pl-9 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs sm:text-sm font-bold text-[#0C1427] dark:text-[#F7F3EA] placeholder-[#475569] dark:placeholder-[#94A3B8] outline-none focus:border-[#EA580C]"
             />
             {quickSearch && (
@@ -442,23 +444,33 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
               onSelectWorkshopId(e.target.value);
               setShowManageMenu(false);
             }}
-            aria-label="اختيار الورشة من نتائج البحث"
+            aria-label="اختيار الورشة أو المورد"
             className="w-full h-11 px-3.5 rounded-xl bg-[#EFE9DC] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] outline-none focus:border-[#EA580C] cursor-pointer"
           >
             {matchingWorkshops.length === 0 ? (
-              <option value="">لا توجد ورشة مطابقة للبحث</option>
+              <option value="">لا توجد نتائج مطابقة</option>
             ) : (
-              matchingWorkshops.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.brandName} — {w.artistName} ({w.country || 'مصر'})
-                </option>
-              ))
+              matchingWorkshops.map((w) => {
+                const isSup = w.accountRole === 'supplier' || w.role === 'supplier';
+                const shortRole = isSup ? formatSupplierSpecialtyLabel(w.supplySections) : 'فنان';
+                return (
+                  <option key={w.id} value={w.id}>
+                    {w.brandName} ({shortRole})
+                  </option>
+                );
+              })
             )}
           </select>
         </div>
 
-        {/* بطاقة الورشة المحددة وأزرار التحكم الفوري */}
-        {activeWorkshop ? (
+        {/* بطاقة الحساب المحدد وأزرار التحكم الفوري */}
+        {activeWorkshop ? (() => {
+          const isActiveSupplier =
+            activeWorkshop.accountRole === 'supplier' || activeWorkshop.role === 'supplier';
+          const roleBadgeText = isActiveSupplier
+            ? formatSupplierSpecialtyLabel(activeWorkshop.supplySections)
+            : 'فنان · ورشة';
+          return (
           <div className="rounded-xl bg-[#EFE9DC]/70 dark:bg-[#132040]/80 border border-[#D4CCBC] dark:border-[#22355E] p-3.5 sm:p-4 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="space-y-1 min-w-0">
@@ -466,6 +478,15 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
                   <h3 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
                     {activeWorkshop.brandName}
                   </h3>
+                  <span
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-black ${
+                      isActiveSupplier
+                        ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/35'
+                        : 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/35'
+                    }`}
+                  >
+                    {roleBadgeText}
+                  </span>
                   {statusMeta && (
                     <span className={`px-2 py-0.5 rounded-md border text-[10px] font-black ${statusMeta.badgeClass}`}>
                       {statusMeta.label}
@@ -474,10 +495,13 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#334155] dark:text-[#CBD5E1] font-medium">
-                  <span>الفنان: <strong className="text-[#0C1427] dark:text-[#F7F3EA]">{activeWorkshop.artistName}</strong></span>
+                  <span>
+                    {isActiveSupplier ? 'المورد:' : 'الفنان:'}{' '}
+                    <strong className="text-[#0C1427] dark:text-[#F7F3EA]">{activeWorkshop.artistName}</strong>
+                  </span>
                   <span className="inline-flex items-center gap-1">
                     <Globe className="w-3.5 h-3.5 text-[#EA580C] dark:text-[#FBBF24]" />
-                    {activeWorkshop.country || 'مصر'}
+                    {normalizeCountryLabel(activeWorkshop.country)}
                   </span>
                   {activeWorkshop.phoneNumber && (
                     <span className="inline-flex items-center gap-1 font-mono tabular-nums" dir="ltr">
@@ -645,9 +669,10 @@ export const AdminHomeView: React.FC<AdminHomeViewProps> = ({
               </div>
             )}
           </div>
-        ) : (
+          );
+        })() : (
           <p className="text-xs text-[#475569] dark:text-[#94A3B8] text-center py-4">
-            لا توجد ورش مسجلة مطابقة للبحث الحالي.
+            لا توجد نتائج مطابقة للبحث الحالي.
           </p>
         )}
       </section>

@@ -30,7 +30,9 @@ import {
   getInactivityDays,
   formatWhatsAppPhone,
   getMedalArabic,
+  normalizeCountryLabel,
 } from './adminTypes';
+import { formatSupplierSpecialtyLabel } from '../../types/supplier';
 
 interface AdminWorkshopsPageProps {
   workshops: EnrichedWorkshopProfile[];
@@ -315,7 +317,7 @@ export const AdminWorkshopsPage: React.FC<AdminWorkshopsPageProps> = ({
             <table className="w-full text-right border-collapse">
               <thead>
                 <tr className="border-b border-[#D4CCBC] dark:border-[#22355E] bg-[#EFE9DC]/70 dark:bg-[#132040] text-[11px] font-black text-[#334155] dark:text-[#CBD5E1]">
-                  <th className="py-3 px-4">الورشة والفنان</th>
+                  <th className="py-3 px-4">الحساب والنوع</th>
                   <th className="py-3 px-3">التواصل والدولة</th>
                   <th className="py-3 px-3">الحالة</th>
                   <th className="py-3 px-3 text-center">المنتجات / السوق</th>
@@ -330,6 +332,8 @@ export const AdminWorkshopsPage: React.FC<AdminWorkshopsPageProps> = ({
                   const statusKey = getWorkshopStatusKey(ws);
                   const inactivity = getInactivityDays(ws);
                   const waPhone = formatWhatsAppPhone(ws.phoneNumber);
+                  const isSup = ws.accountRole === 'supplier' || ws.role === 'supplier';
+                  const roleLabel = isSup ? formatSupplierSpecialtyLabel(ws.supplySections) : 'فنان · ورشة';
 
                   return (
                     <tr
@@ -337,16 +341,28 @@ export const AdminWorkshopsPage: React.FC<AdminWorkshopsPageProps> = ({
                       className="hover:bg-[#EFE9DC]/50 dark:hover:bg-[#132040]/50 transition-colors"
                     >
                       <td className="py-3 px-4 align-top">
-                        <div className="font-black text-xs text-[#0C1427] dark:text-[#F7F3EA]">
-                          {ws.brandName}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-black text-xs text-[#0C1427] dark:text-[#F7F3EA]">
+                            {ws.brandName}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md border text-[9.5px] font-black ${
+                              isSup
+                                ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/35'
+                                : 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/35'
+                            }`}
+                          >
+                            {roleLabel}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-[#475569] dark:text-[#94A3B8] font-bold">
+                        <div className="text-[11px] text-[#475569] dark:text-[#94A3B8] font-bold mt-0.5">
+                          {isSup ? 'المورد: ' : 'الفنان: '}
                           {ws.artistName}
                         </div>
                       </td>
 
                       <td className="py-3 px-3 align-top text-[11px] space-y-0.5">
-                        <div className="font-bold text-[#0C1427] dark:text-[#F7F3EA]">{ws.country || 'مصر'}</div>
+                        <div className="font-bold text-[#0C1427] dark:text-[#F7F3EA]">{normalizeCountryLabel(ws.country)}</div>
                         {ws.phoneNumber && (
                           <div className="font-mono tabular-nums text-[#334155] dark:text-[#CBD5E1]" dir="ltr">
                             {ws.phoneNumber}
@@ -544,16 +560,30 @@ export const AdminWorkshopsPage: React.FC<AdminWorkshopsPageProps> = ({
               const statusMeta = getWorkshopStatusLabel(ws);
               const statusKey = getWorkshopStatusKey(ws);
               const waPhone = formatWhatsAppPhone(ws.phoneNumber);
+              const isSup = ws.accountRole === 'supplier' || ws.role === 'supplier';
+              const roleLabel = isSup ? formatSupplierSpecialtyLabel(ws.supplySections) : 'فنان · ورشة';
               return (
                 <div
                   key={ws.id}
                   className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] p-3.5 space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">{ws.brandName}</h3>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">{ws.brandName}</h3>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md border text-[9.5px] font-black shrink-0 ${
+                            isSup
+                              ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/35'
+                              : 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/35'
+                          }`}
+                        >
+                          {roleLabel}
+                        </span>
+                      </div>
                       <p className="text-xs text-[#475569] dark:text-[#94A3B8] font-bold truncate">
-                        {ws.artistName} · {ws.country || 'مصر'}
+                        {isSup ? 'المورد: ' : 'الفنان: '}
+                        {ws.artistName} · {normalizeCountryLabel(ws.country)}
                       </p>
                     </div>
                     <span className={`px-2 py-0.5 rounded-md border text-[10px] font-black shrink-0 ${statusMeta.badgeClass}`}>

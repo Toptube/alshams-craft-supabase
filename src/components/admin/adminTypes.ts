@@ -44,6 +44,8 @@ export type ExecutiveTab =
 export type WorkshopSortMode = 'newest' | 'name' | 'status' | 'country' | 'most_active';
 
 export type EnrichedWorkshopProfile = WorkshopProfile & {
+  accountRole?: 'artisan' | 'supplier';
+  supplySections?: string[];
   productsCount?: number;
   marketplaceProductsCount?: number;
   ordersCount?: number;
@@ -51,6 +53,15 @@ export type EnrichedWorkshopProfile = WorkshopProfile & {
   activityScore?: number;
   lastActiveAt?: number;
 };
+
+export function normalizeCountryLabel(country?: string): string {
+  const raw = String(country || '').trim();
+  if (!raw) return 'مصر';
+  if (raw.includes('جمهورية مصر') || raw.toLowerCase() === 'egypt') return 'مصر';
+  if (raw.includes('المملكة العربية السعودية')) return 'السعودية';
+  if (raw.includes('الإمارات العربية')) return 'الإمارات';
+  return raw;
+}
 
 export function mapExecutiveTabToPage(tab?: ExecutiveTab): { page: AdminPageId; catalogSubTab?: 'materials' | 'products' | 'contacts' | 'treasuries' | 'orders' } {
   switch (tab) {

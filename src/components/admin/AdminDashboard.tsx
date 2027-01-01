@@ -583,6 +583,17 @@ export const AdminDashboardContent: React.FC<AdminDashboardProps> = ({
                 defaultVatPercent: row.default_vat_percent ?? 14,
                 showTaxInfoOnInvoice: false,
                 role: row.role || 'artisan',
+                accountRole:
+                  row.accountRole === 'supplier' ||
+                  row.account_role === 'supplier' ||
+                  row.role === 'supplier'
+                    ? 'supplier'
+                    : 'artisan',
+                supplySections: Array.isArray(row.supplySections)
+                  ? row.supplySections
+                  : Array.isArray(row.supply_sections)
+                  ? row.supply_sections
+                  : [],
                 status: row.status || (row.is_frozen || row.isFrozen ? 'suspended' : 'active'),
                 isFrozen: Boolean(
                   row.is_frozen ||

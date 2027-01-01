@@ -272,6 +272,7 @@ public class ShamsNativePlugin extends Plugin {
     @PluginMethod
     public void requestBatteryOptimizationExemption(PluginCall call) {
         Context ctx = getContext();
+        android.app.Activity act = getActivity();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             JSObject ret = new JSObject();
             ret.put("granted", true);
@@ -287,13 +288,24 @@ public class ShamsNativePlugin extends Plugin {
         }
         Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
         intent.setData(Uri.parse("package:" + ctx.getPackageName()));
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
-            ctx.startActivity(intent);
+            if (act != null && !act.isFinishing()) {
+                act.startActivity(intent);
+            } else {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+            }
         } catch (Exception e) {
             Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
             fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(fallback);
+            try {
+                ctx.startActivity(fallback);
+            } catch (Exception ignored) {
+                Intent appDetails = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                appDetails.setData(Uri.parse("package:" + ctx.getPackageName()));
+                appDetails.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(appDetails);
+            }
         }
         JSObject ret = new JSObject();
         ret.put("openedSettings", true);

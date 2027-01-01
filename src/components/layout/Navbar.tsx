@@ -15,7 +15,7 @@ import {
   ShoppingCart,
   Layers,
   Calculator,
-  Sparkles,
+  Zap,
   Settings,
   X,
 } from 'lucide-react';
@@ -432,7 +432,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <div className="px-2 py-1 border-b border-[#D4CCBC] dark:border-[#22355E] flex items-center justify-between">
                   <span className="text-[11px] font-black text-[#0C1427] dark:text-[#F7F3EA] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#2563EB] dark:text-sky-300" />
+                    <Zap className="w-3.5 h-3.5 text-[#2563EB] dark:text-sky-300" />
                     <span>{isSupplierAccount ? 'إجراءات المتجر السريعة' : 'إجراءات الورشة السريعة'}</span>
                   </span>
                   <button

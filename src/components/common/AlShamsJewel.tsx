@@ -1,16 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
-  Sparkles,
-  Bot,
   ShoppingBag,
   Mail,
   Users,
   UserCheck,
   PackagePlus,
   Building2,
-  Settings,
-  Home,
+  User,
   X,
 } from 'lucide-react';
 import {
@@ -68,6 +65,9 @@ export interface AlShamsJewelProps {
   notificationSummary?: JewelNotificationSummary;
   isSupplier?: boolean;
   isSuperAdmin?: boolean;
+  userAvatarUrl?: string;
+  brandLogoUrl?: string;
+  artistName?: string;
 }
 
 interface JewelPosition {
@@ -139,6 +139,9 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   notificationSummary,
   isSupplier = false,
   isSuperAdmin = false,
+  userAvatarUrl,
+  brandLogoUrl,
+  artistName,
 }) => {
   const [position, setPosition] = useState<JewelPosition>(() => loadSavedPosition());
   const [isOpen, setIsOpen] = useState(false);
@@ -148,6 +151,8 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const [showDismissUndo, setShowDismissUndo] = useState(false);
   const [shakeRestoredToast, setShakeRestoredToast] = useState(false);
   const [iconSrc, setIconSrc] = useState('/jewel_falcon_icon.png');
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const [brandLogoLoadFailed, setBrandLogoLoadFailed] = useState(false);
   const [visibilityPrefs, setVisibilityPrefs] = useState<JewelVisibilityPrefs>(() =>
     getJewelVisibilityPrefs()
   );
@@ -159,8 +164,17 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const idleTimerRef = useRef<number | null>(null);
   const undoTimerRef = useRef<number | null>(null);
   const shakeToastTimerRef = useRef<number | null>(null);
+  const openedAtRef = useRef<number>(0);
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [userAvatarUrl]);
+
+  useEffect(() => {
+    setBrandLogoLoadFailed(false);
+  }, [brandLogoUrl]);
 
   const dragStateRef = useRef<{
     active: boolean;
@@ -414,6 +428,13 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     unreadFamilyMessagesCount,
   ]);
 
+  const resolvedAvatarUrl =
+    !avatarLoadFailed && (userAvatarUrl || brandLogoUrl)
+      ? userAvatarUrl || brandLogoUrl
+      : '';
+  const resolvedHomeLogoUrl =
+    !brandLogoLoadFailed && brandLogoUrl ? brandLogoUrl : '/alshams_falcon_emblem.png';
+
   const actions: RadialActionSpec[] = useMemo(
     () => [
       {
@@ -428,15 +449,29 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         id: 'shamousa',
         label: 'شات شموسة',
         shortLabel: 'شموسة',
-        icon: <Sparkles className="w-4 h-4" />,
-        accentClass: 'bg-orange-600 text-white border-orange-300/70',
+        icon: (
+          <img
+            src="/shamousa_mascot_transparent.png"
+            alt="شموسة"
+            draggable={false}
+            className="w-8 h-8 object-contain pointer-events-none select-none"
+          />
+        ),
+        accentClass: 'bg-[#FFFBEB] text-amber-900 border-amber-400/90 overflow-hidden',
       },
       {
         id: 'falcon',
         label: 'شات صقر',
-        shortLabel: 'صقر AI',
-        icon: <Bot className="w-4 h-4" />,
-        accentClass: 'bg-sky-700 text-white border-sky-300/70',
+        shortLabel: 'صقر',
+        icon: (
+          <img
+            src="/falcon_mascot_transparent.png"
+            alt="صقر"
+            draggable={false}
+            className="w-8 h-8 object-contain pointer-events-none select-none"
+          />
+        ),
+        accentClass: 'bg-[#0B2C2D] text-white border-sky-400/90 overflow-hidden',
       },
       {
         id: 'store_orders',
@@ -485,30 +520,52 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
       },
       {
         id: 'account_settings',
-        label: 'إعدادات حسابي',
-        shortLabel: 'حسابي',
-        icon: <Settings className="w-4 h-4" />,
-        accentClass: 'bg-slate-700 text-white border-slate-300/70',
+        label: 'صفحتي الشخصية',
+        shortLabel: 'صفحتي الشخصية',
+        icon: resolvedAvatarUrl ? (
+          <img
+            src={resolvedAvatarUrl}
+            alt={artistName || 'صفحتي الشخصية'}
+            onError={() => setAvatarLoadFailed(true)}
+            draggable={false}
+            className="w-full h-full object-cover rounded-full pointer-events-none select-none"
+          />
+        ) : (
+          <User className="w-4 h-4" />
+        ),
+        accentClass: 'bg-slate-800 text-white border-amber-300/80 overflow-hidden',
       },
       {
         id: 'home',
         label: 'الهوم',
         shortLabel: 'الهوم',
-        icon: <Home className="w-4 h-4" />,
-        accentClass: 'bg-[#0B2C2D] text-[#FBBF24] border-[#FBBF24]/70',
+        icon: (
+          <img
+            src={resolvedHomeLogoUrl}
+            alt="الهوم"
+            onError={() => setBrandLogoLoadFailed(true)}
+            draggable={false}
+            className="w-8 h-8 object-contain rounded-full pointer-events-none select-none"
+          />
+        ),
+        accentClass: 'bg-[#0B2C2D] text-[#FBBF24] border-[#FBBF24]/80 overflow-hidden',
       },
     ],
-    [isSupplier, isSuperAdmin, effectiveSummary]
+    [isSupplier, isSuperAdmin, effectiveSummary, resolvedAvatarUrl, resolvedHomeLogoUrl, artistName]
   );
 
   const toggleMenuOnce = useCallback(() => {
     const now = Date.now();
-    if (now - dragStateRef.current.lastToggleTs < 240) return;
+    if (now - dragStateRef.current.lastToggleTs < 280) return;
     dragStateRef.current.lastToggleTs = now;
     setIsOpen((prev) => {
       const next = !prev;
-      if (!next) resetIdleTimer();
-      else setIsIdle(false);
+      if (next) {
+        openedAtRef.current = now;
+        setIsIdle(false);
+      } else {
+        resetIdleTimer();
+      }
       return next;
     });
   }, [resetIdleTimer]);
@@ -580,7 +637,9 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
       }
       resetIdleTimer();
     } else {
-      // Instant single-tap open!
+      // Instant single-tap open — suppress browser's synthetic follow-up click so it never ghost-clicks a radial button!
+      e.preventDefault();
+      e.stopPropagation();
       toggleMenuOnce();
     }
   };
@@ -593,29 +652,32 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     resetIdleTimer();
   };
 
-  const handleClick = () => {
-    if (!dragStateRef.current.moved) {
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // Only handle keyboard activation (detail === 0); pointer/touch taps are handled cleanly in pointerup
+    if (e.detail === 0 && !dragStateRef.current.moved) {
       toggleMenuOnce();
     }
   };
 
   const handleActionSelect = (id: ShamsJewelActionId) => {
+    // Guard against ghost clicks arriving right after single-tap opens the radial ring
+    if (Date.now() - openedAtRef.current < 380) return;
     setIsOpen(false);
     resetIdleTimer();
     onAction(id);
   };
 
-  // Compute safe radial center when expanded so all 11 icons always fit cleanly on any screen
+  // Compute safe radial center when expanded so all 11 icons & stretched labels always fit cleanly on any screen
   const { w: vpW, h: vpH } = getViewportSize();
-  const radius = vpW < 420 ? 118 : 134;
-  const safeMargin = radius + 44;
+  const radius = vpW < 420 ? 116 : 134;
+  const safeMargin = radius + 58;
   const radialCenterX = Math.min(
     Math.max(position.x + JEWEL_SIZE / 2, safeMargin),
     Math.max(safeMargin, vpW - safeMargin)
   );
   const radialCenterY = Math.min(
-    Math.max(position.y + JEWEL_SIZE / 2, safeMargin + 20),
-    Math.max(safeMargin + 20, vpH - safeMargin - 16)
+    Math.max(position.y + JEWEL_SIZE / 2, safeMargin + 16),
+    Math.max(safeMargin + 16, vpH - safeMargin - 16)
   );
 
   const totalBadge = effectiveSummary.total;
@@ -691,6 +753,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
           dir="rtl"
           className="fixed inset-0 z-[130] bg-[#061518]/55 backdrop-blur-[3px] transition-opacity"
           onClick={() => {
+            if (Date.now() - openedAtRef.current < 380) return;
             setIsOpen(false);
             resetIdleTimer();
           }}
@@ -731,7 +794,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
                       </span>
                     )}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded-md bg-[#0B2C2D]/95 text-[#F7F3EA] text-[10px] font-black whitespace-nowrap shadow border border-[#FBBF24]/30">
+                  <span className="px-2 py-0.5 rounded-md bg-[#0B2C2D]/95 text-[#F7F3EA] text-[10px] font-black whitespace-nowrap w-max max-w-none shadow border border-[#FBBF24]/30">
                     {item.shortLabel}
                   </span>
                 </button>
@@ -743,6 +806,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
               type="button"
               aria-label="إغلاق جوهرة الشمساوية"
               onClick={() => {
+                if (Date.now() - openedAtRef.current < 380) return;
                 setIsOpen(false);
                 resetIdleTimer();
               }}

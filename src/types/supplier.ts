@@ -467,6 +467,41 @@ export const SUPPLIER_SUPPLY_SECTIONS: SupplierSupplySectionMeta[] = [
   },
 ];
 
+const SUPPLIER_SECTION_SHORT_LABELS: Record<string, string> = {
+  ropes_textiles: 'خيوط وحبال',
+  beads_embroidery: 'خرز وإكسسوارات',
+  clays_composites: 'ريزن وخامات',
+  woods: 'أخشاب وخوص',
+};
+
+/**
+ * Returns a concise Arabic label distinguishing a supplier's specialty
+ * (e.g. "مورد خيوط وحبال", "مورد خرز وإكسسوارات", or "مورد عام" for general/multi-section suppliers).
+ */
+export function formatSupplierSpecialtyLabel(supplySections?: string[] | null): string {
+  const unique = Array.from(
+    new Set(
+      (Array.isArray(supplySections) ? supplySections : [])
+        .map((s) => String(s || '').trim())
+        .filter((s) => Boolean(SUPPLIER_SECTION_SHORT_LABELS[s]))
+    )
+  );
+  if (unique.length === 0 || unique.length >= 3) {
+    return 'مورد عام';
+  }
+  if (unique.length === 1) {
+    return `مورد ${SUPPLIER_SECTION_SHORT_LABELS[unique[0]]}`;
+  }
+  const compactParts = unique.map((id) => {
+    if (id === 'ropes_textiles') return 'خيوط';
+    if (id === 'beads_embroidery') return 'خرز وإكسسوارات';
+    if (id === 'clays_composites') return 'ريزن';
+    if (id === 'woods') return 'أخشاب';
+    return SUPPLIER_SECTION_SHORT_LABELS[id];
+  });
+  return `مورد ${compactParts.join(' و')}`;
+}
+
 export const SUPPLIER_DEFAULT_UNITS = [
   'بكرة',
   'كيلو',

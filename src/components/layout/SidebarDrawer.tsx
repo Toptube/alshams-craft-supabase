@@ -13,7 +13,6 @@ import {
   MessageSquare,
   Home,
   Users,
-  Sparkles,
   RefreshCw,
   User,
   Crown,
@@ -366,22 +365,22 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
         {/* جسم القائمة: الرئيسية ثم الأقسام الرئيسية القابلة للطي */}
         <nav className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
-          {/* أزرار القمة السريعة: الرئيسية + صفحتي الشخصية */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* أزرار القمة السريعة: الرئيسية + صفحتي الشخصية (بدون قص النص أبداً) */}
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 onSelectView('home');
                 onClose();
               }}
-              className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
+              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
                 activeView === 'home'
                   ? 'bg-[#0C1427] text-[#F7F3EA] border-[#EA580C] dark:bg-[#EA580C] dark:text-white dark:border-[#FBBF24]'
                   : 'bg-[#F7F3EA] text-[#0C1427] border-[#D4CCBC] hover:border-[#EA580C] dark:bg-[#0D162E] dark:text-[#F7F3EA] dark:border-[#22355E] dark:hover:border-[#FBBF24]'
               }`}
             >
               <Home className={`w-4 h-4 shrink-0 ${activeView === 'home' ? 'text-[#FBBF24] dark:text-white' : 'text-[#C2410C] dark:text-[#FBBF24]'}`} />
-              <span className="truncate">الرئيسية</span>
+              <span>الرئيسية</span>
             </button>
 
             <button
@@ -390,25 +389,34 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                 onSelectView('personal_profile');
                 onClose();
               }}
-              className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
+              className={`flex-1 min-w-0 min-h-[44px] px-2.5 py-2 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
                 activeView === 'personal_profile'
                   ? 'bg-[#EA580C] text-white border-[#FBBF24]'
                   : 'bg-[#F7F3EA] text-[#0C1427] border-[#D4CCBC] hover:border-[#EA580C] dark:bg-[#0D162E] dark:text-[#F7F3EA] dark:border-[#22355E] dark:hover:border-[#FBBF24]'
               }`}
             >
-              <User className={`w-4 h-4 shrink-0 ${activeView === 'personal_profile' ? 'text-white' : 'text-[#C2410C] dark:text-[#FBBF24]'}`} />
-              <span className="truncate">صفحتي الشخصية</span>
+              {workshopLogo ? (
+                <img
+                  src={workshopLogo}
+                  alt={profile.artistName || 'صفحتي الشخصية'}
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 rounded-full object-cover border border-[#FBBF24]/70 shrink-0"
+                />
+              ) : (
+                <User className={`w-4 h-4 shrink-0 ${activeView === 'personal_profile' ? 'text-white' : 'text-[#C2410C] dark:text-[#FBBF24]'}`} />
+              )}
+              <span>صفحتي الشخصية</span>
             </button>
           </div>
 
-          {/* زر موحّد بالترس: الإعدادات والأذونات (كل الإعدادات في مكان واحد مثل فيسبوك) */}
+          {/* زر موحّد بالترس: الإعدادات والأذونات */}
           <button
             type="button"
             onClick={() => {
               onOpenProfileSettings();
               onClose();
             }}
-            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border border-[#EA580C]/45 dark:border-[#FBBF24]/40 bg-[#F7F3EA] hover:bg-[#E9E2D4] dark:bg-[#0D162E] dark:hover:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-between gap-2 text-right transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+            className="w-full min-h-[44px] px-3 py-2 rounded-2xl border border-[#EA580C]/45 dark:border-[#FBBF24]/40 bg-[#F7F3EA] hover:bg-[#E9E2D4] dark:bg-[#0D162E] dark:hover:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-between gap-2 text-right transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-7 h-7 rounded-lg bg-[#0C1427] text-[#FBBF24] flex items-center justify-center shrink-0">
@@ -417,7 +425,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
               <div className="min-w-0">
                 <span className="text-xs font-black block truncate">الإعدادات والأذونات</span>
                 <span className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8] block truncate">
-                  الصفحة الشخصية · الأذونات · الجوهرة · المزامنة
+                  الحساب · الأذونات · الجوهرة
                 </span>
               </div>
             </div>
@@ -429,14 +437,18 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             <button
               type="button"
               onClick={handleRestoreJewel}
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0B2C2D] hover:bg-[#103E40] text-[#FBBF24] border border-[#FBBF24]/55 flex items-center justify-between gap-2 text-right shadow-sm transition-colors cursor-pointer active:scale-[0.99]"
+              className="w-full min-h-[42px] px-3 py-2 rounded-2xl bg-[#0B2C2D] hover:bg-[#103E40] text-[#FBBF24] border border-[#FBBF24]/55 flex items-center justify-between gap-2 text-right shadow-sm transition-colors cursor-pointer active:scale-[0.99]"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <Sparkles className="w-4 h-4 shrink-0 text-[#FBBF24]" />
+                <img
+                  src="/jewel_falcon_icon.png"
+                  alt="جوهرة الشمساوية"
+                  className="w-6 h-6 rounded-full object-contain shrink-0"
+                />
                 <div className="min-w-0">
                   <span className="text-xs font-black block truncate">إظهار جوهرة الشمساوية</span>
                   <span className="text-[10px] font-semibold text-[#F7F3EA]/80 block truncate">
-                    إرجاع الجوهرة بضغطة واحدة (أو بهزّ الهاتف)
+                    إرجاع بضغطة واحدة أو هزّ الهاتف
                   </span>
                 </div>
               </div>
@@ -629,12 +641,12 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <Sparkles
-                  className={`w-4 h-4 shrink-0 ${
-                    activeView === 'ai_agent' ? 'text-white' : 'text-[#C2410C] dark:text-[#FBBF24]'
-                  }`}
+                <img
+                  src="/falcon_mascot_transparent.png"
+                  alt="صقر"
+                  className="w-6 h-6 rounded-full object-contain shrink-0"
                 />
-                <span className="text-xs font-black truncate">المستشار الهندسي صقر AI</span>
+                <span className="text-xs font-black truncate">المستشار صقر</span>
               </div>
               <ChevronLeft className="w-4 h-4 shrink-0 opacity-75" />
             </button>
