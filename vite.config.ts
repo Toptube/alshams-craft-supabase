@@ -46,6 +46,8 @@ export default defineConfig(({ command }) => {
           'sw-push.js',
           'alshams_falcon_emblem.png',
           'jewel_falcon_icon.png',
+          'jewel_falcon_search_icon.png',
+          'jewel_shamosa_search_icon.png',
           'brand_icon_light.png',
         ],
         manifest: {

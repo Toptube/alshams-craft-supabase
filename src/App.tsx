@@ -17,6 +17,10 @@ import {
   updateWorkshopProfileInSupabase,
 } from './db/supabaseService';
 import { flushProductSync, startProductSync } from './db/productsCloud';
+import {
+  fetchMemberPersonalProfile,
+  getCachedMemberPersonalProfile,
+} from './db/memberProfileService';
 import { tenantStorage } from './db/dexieDB';
 import {
   playPostaNotificationSound,
@@ -59,9 +63,11 @@ import {
   subscribeToWebPush,
   unsubscribeFromWebPush,
   checkAndDispatchEquipmentMaintenanceAlerts,
+  dispatchArtisanNotification,
   notifyNewOrder,
   notifyNewMessage,
 } from './lib/pushNotifications';
+import { checkAndTriggerProactiveBrowserNotifications } from './lib/browserNotifications';
 import { initOfflineSyncListeners, flushOfflineMutations } from './db/offlineMutationQueue';
 
 // Core Shell Components (eager)
@@ -1118,15 +1124,25 @@ export const App: React.FC = () => {
     loadSearchCacheAndNotifications();
   }, [loadSearchCacheAndNotifications]);
 
-  // تشغيل الفحص الوقائي للتنبيهات والاستماع للتحديثات الفورية وعودة الإنترنت
+  // تشغيل الفحص الوقائي الدوري للتنبيهات الحقيقية (كل 60 ثانية + عند العودة للتطبيق وعودة الإنترنت)
   useEffect(() => {
     if (!profile) return;
     const tid = profile.tenantId || profile.workshopId || profile.id;
 
-    tenantStorage
-      .generateProactiveNotifications(tid, profile)
-      .then(() => loadSearchCacheAndNotifications())
-      .catch(() => {});
+    const runPeriodicRealNotificationCycle = () => {
+      tenantStorage
+        .generateProactiveNotifications(tid, profile)
+        .then(() => loadSearchCacheAndNotifications())
+        .catch(() => {});
+      checkAndTriggerProactiveBrowserNotifications(tid, profile).catch(() => {});
+      checkAndDispatchEquipmentMaintenanceAlerts(tid).catch(() => {});
+    };
+
+    runPeriodicRealNotificationCycle();
+
+    const periodicTimer = window.setInterval(() => {
+      runPeriodicRealNotificationCycle();
+    }, 60 * 1000);
 
     const handleRefreshNotifications = () => {
       loadSearchCacheAndNotifications();
@@ -1141,19 +1157,28 @@ export const App: React.FC = () => {
 
     const handleOnlineReconnect = () => {
       flushOfflineMutations().catch(() => {});
-      loadSearchCacheAndNotifications();
+      runPeriodicRealNotificationCycle();
+    };
+
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        runPeriodicRealNotificationCycle();
+      }
     };
 
     window.addEventListener('alshams_notifications_updated', handleRefreshNotifications);
     window.addEventListener('alshams_notifications_changed', handleRefreshNotifications);
     window.addEventListener('alshams_new_order_received', handleNewOrder);
     window.addEventListener('online', handleOnlineReconnect);
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
 
     return () => {
+      window.clearInterval(periodicTimer);
       window.removeEventListener('alshams_notifications_updated', handleRefreshNotifications);
       window.removeEventListener('alshams_notifications_changed', handleRefreshNotifications);
       window.removeEventListener('alshams_new_order_received', handleNewOrder);
       window.removeEventListener('online', handleOnlineReconnect);
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
     };
   }, [
     profile?.tenantId,
@@ -1804,16 +1829,22 @@ export const App: React.FC = () => {
     } catch {}
   }, [profile?.email, profile?.role, switchedWorkshopContext, fetchWithTimeout]);
 
-  // Deferred check after dashboard shell paints cleanly
+  // Deferred & periodic cloud check for real announcements, admin alerts, and inbox messages (every 60s)
   useEffect(() => {
     let initTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollTimer: number | null = null;
+    const runCloudChecks = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      loadAnnouncements();
+      loadAdminAlerts();
+      loadAdminInboxUnreadCount();
+    };
     if (profile?.id) {
       initTimer = setTimeout(() => {
         checkWorkshopStatus();
-        loadAnnouncements();
-        loadAdminAlerts();
-        loadAdminInboxUnreadCount();
+        runCloudChecks();
       }, 600);
+      pollTimer = window.setInterval(runCloudChecks, 60 * 1000);
     }
     const handleAdminAlertsChanged = () => {
       loadAdminAlerts();
@@ -1821,14 +1852,73 @@ export const App: React.FC = () => {
     const handleAdminInboxChanged = () => {
       loadAdminInboxUnreadCount();
     };
+    const handleVisibilityPoll = () => {
+      if (document.visibilityState === 'visible' && profile?.id) {
+        runCloudChecks();
+      }
+    };
     window.addEventListener('alshams_admin_alerts_changed', handleAdminAlertsChanged);
     window.addEventListener('alshams_admin_inbox_changed', handleAdminInboxChanged);
+    document.addEventListener('visibilitychange', handleVisibilityPoll);
     return () => {
       if (initTimer) clearTimeout(initTimer);
+      if (pollTimer !== null) window.clearInterval(pollTimer);
       window.removeEventListener('alshams_admin_alerts_changed', handleAdminAlertsChanged);
       window.removeEventListener('alshams_admin_inbox_changed', handleAdminInboxChanged);
+      document.removeEventListener('visibilitychange', handleVisibilityPoll);
     };
   }, [profile?.id, profile?.workshopId, checkWorkshopStatus, loadAnnouncements, loadAdminAlerts, loadAdminInboxUnreadCount]);
+
+  // Audible + top-bar real-notification dispatcher whenever a brand-new real alert/notification arrives
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const seenAdminAlertIdsRef = useRef<Set<string>>(new Set());
+  const prevUnreadMessagesCountRef = useRef<number>(0);
+  const notifDispatcherArmedAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    seenNotifIdsRef.current = new Set();
+    seenAdminAlertIdsRef.current = new Set();
+    prevUnreadMessagesCountRef.current = 0;
+    // Allow initial Dexie & cloud hydration to settle silently before ringing for genuinely new arrivals
+    notifDispatcherArmedAtRef.current = profile?.id ? Date.now() + 4000 : Number.MAX_SAFE_INTEGER;
+  }, [profile?.id]);
+
+  useEffect(() => {
+    if (!profile?.id) return;
+    const unread = notifications.filter((n) => !n.isRead);
+    const isArmed = Date.now() >= notifDispatcherArmedAtRef.current;
+    const fresh = isArmed ? unread.filter((n) => !seenNotifIdsRef.current.has(n.id)) : [];
+    unread.forEach((n) => seenNotifIdsRef.current.add(n.id));
+    if (fresh.length > 0) {
+      const top = fresh[0];
+      const isOrder =
+        top.type === 'order_due' ||
+        top.type === 'delivery' ||
+        /طلبية|أوردر/i.test(`${top.title} ${top.message}`);
+      dispatchArtisanNotification(top.title || 'إشعار جديد — الشمساوية', {
+        body: top.message || 'لديك تنبيه جديد في منظومة الشمساوية.',
+        tag: `notif-${top.id}`,
+        url: isOrder ? '/#orders' : '/',
+        kind: isOrder ? 'order' : 'urgent',
+      }).catch(() => {});
+    }
+  }, [notifications, profile?.id]);
+
+  useEffect(() => {
+    if (!profile?.id || !isUserAdmin(profile)) return;
+    const isArmed = Date.now() >= notifDispatcherArmedAtRef.current;
+    const fresh = isArmed ? adminAlerts.filter((a) => !seenAdminAlertIdsRef.current.has(a.id)) : [];
+    adminAlerts.forEach((a) => seenAdminAlertIdsRef.current.add(a.id));
+    if (fresh.length > 0) {
+      const top = fresh[0];
+      dispatchArtisanNotification(top.title || 'تنبيه إداري جديد — الشمساوية', {
+        body: top.message || 'يوجد طلب أو إشعار إداري جديد بانتظار المراجعة.',
+        tag: `admin-alert-${top.id}`,
+        url: '/',
+        kind: 'urgent',
+      }).catch(() => {});
+    }
+  }, [adminAlerts, profile]);
 
   // Realtime subscription for incoming announcements, artist replies, and status changes (deferred 1.5s)
   useEffect(() => {
@@ -2005,6 +2095,20 @@ export const App: React.FC = () => {
       latestCategory,
     };
   }, [notifications, adminAlerts, unreadMessagesCount, unreadFamilyMessagesCount, profile]);
+
+  useEffect(() => {
+    if (!profile?.id) return;
+    const isArmed = Date.now() >= notifDispatcherArmedAtRef.current;
+    if (isArmed && unreadMessagesCount > prevUnreadMessagesCountRef.current) {
+      dispatchArtisanNotification('✉️ رسالة إدارية جديدة — الشمساوية', {
+        body: `لديك ${unreadMessagesCount} رسالة غير مقروءة في صندوق الرسائل.`,
+        tag: `inbox-${unreadMessagesCount}`,
+        url: '/#messages',
+        kind: 'message',
+      }).catch(() => {});
+    }
+    prevUnreadMessagesCountRef.current = unreadMessagesCount;
+  }, [unreadMessagesCount, profile?.id]);
 
   // Register Web Push Service Worker for real-time background workshop alerts & offline sync
   useEffect(() => {
@@ -2506,7 +2610,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     const handleProfileSynced = (e: Event) => {
       const detail = (e as CustomEvent<{
+        artistName?: string;
         logoUrl?: string;
+        personalAvatar?: string;
         brandName?: string;
         phoneNumber?: string;
         governorate?: string;
@@ -2522,6 +2628,12 @@ export const App: React.FC = () => {
       setProfile((prev) => {
         if (!prev) return prev;
         const nextLogo = detail.logoUrl !== undefined ? detail.logoUrl : prev.logoUrl;
+        const nextPersonalAvatar =
+          detail.personalAvatar !== undefined
+            ? detail.personalAvatar
+            : detail.logoUrl !== undefined
+            ? detail.logoUrl
+            : (prev as any).personalAvatar;
         const nextStoreConfig =
           prev.accountRole === 'supplier'
             ? {
@@ -2535,8 +2647,14 @@ export const App: React.FC = () => {
 
         const next: UserProfile = {
           ...prev,
-          ...(detail.logoUrl !== undefined
-            ? { logoUrl: nextLogo, logo_url: nextLogo, logoBase64: nextLogo }
+          ...(detail.artistName ? { artistName: detail.artistName } : {}),
+          ...(detail.logoUrl !== undefined || detail.personalAvatar !== undefined
+            ? {
+                logoUrl: nextLogo,
+                logo_url: nextLogo,
+                logoBase64: nextLogo,
+                personalAvatar: nextPersonalAvatar,
+              }
             : {}),
           ...(detail.brandName ? { brandName: detail.brandName } : {}),
           ...(detail.phoneNumber !== undefined ? { phoneNumber: detail.phoneNumber } : {}),
@@ -2572,6 +2690,50 @@ export const App: React.FC = () => {
     window.addEventListener('alshams_profile_synced', handleProfileSynced);
     return () => window.removeEventListener('alshams_profile_synced', handleProfileSynced);
   }, []);
+
+  // Hydrate personalAvatar from cloud/cache once per logged-in user so the Floating Jewel & profile always show the real photo across Web, Android APK & Desktop
+  const activeMemberAvatarKey = profile
+    ? String(profile.workshopId || profile.id || profile.email || '').trim()
+    : '';
+  useEffect(() => {
+    if (!activeMemberAvatarKey) return;
+    let cancelled = false;
+    const applyAvatarToProfile = (avatarUrl?: string | null) => {
+      const clean = typeof avatarUrl === 'string' ? avatarUrl.trim() : '';
+      if (!clean || cancelled) return;
+      setProfile((prev) => {
+        if (!prev) return prev;
+        if ((prev as any).personalAvatar === clean) return prev;
+        const next: UserProfile = {
+          ...prev,
+          personalAvatar: clean,
+          logoUrl: prev.logoUrl || clean,
+          logo_url: (prev as any).logo_url || clean,
+        } as UserProfile;
+        try {
+          localStorage.setItem('alshams_profile', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    };
+
+    const cached = getCachedMemberPersonalProfile(activeMemberAvatarKey, 'owner');
+    if (cached?.profile?.personalAvatar || cached?.profile?.brandLogo) {
+      applyAvatarToProfile(cached.profile.personalAvatar || cached.profile.brandLogo);
+    }
+
+    fetchMemberPersonalProfile(activeMemberAvatarKey, 'owner')
+      .then((res) => {
+        if (cancelled || !res.success || !res.profile) return;
+        const syncedPhoto = res.profile.personalAvatar || res.profile.brandLogo || '';
+        if (syncedPhoto) applyAvatarToProfile(syncedPhoto);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMemberAvatarKey]);
 
   const [erpSelectedBranchId, setErpSelectedBranchId] = useState<string | undefined>(undefined);
   const [lockedTerminal, setLockedTerminal] = useState<LockedTerminalConfig | null>(() =>

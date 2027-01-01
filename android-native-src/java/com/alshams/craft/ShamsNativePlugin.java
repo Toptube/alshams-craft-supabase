@@ -750,6 +750,24 @@ public class ShamsNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void showNativeAlertNotification(PluginCall call) {
+        String title = call.getString("title", "");
+        String body = call.getString("body", "");
+        String targetAction = call.getString("targetAction", "notifications");
+        String kind = call.getString("kind", "urgent");
+        boolean posted = ShamsForegroundService.postLiveAlertNotification(
+                getContext(),
+                title,
+                body,
+                targetAction,
+                kind
+        );
+        JSObject ret = new JSObject();
+        ret.put("posted", posted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void consumePendingJewelOpen(PluginCall call) {
         boolean pending = PENDING_OPEN_JEWEL.getAndSet(false);
         String action = pendingTargetAction;

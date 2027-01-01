@@ -64,6 +64,12 @@ interface ShamsNativePluginInterface {
   notifyAppForegroundState(options: { inForeground: boolean }): Promise<{ inForeground: boolean }>;
   setJewelBadgeCount(options: { count: number }): Promise<{ count: number }>;
   setJewelNotificationSummary(options: JewelNotificationSummary): Promise<{ total: number }>;
+  showNativeAlertNotification(options: {
+    title: string;
+    body?: string;
+    targetAction?: string;
+    kind?: 'order' | 'urgent' | 'message';
+  }): Promise<{ posted?: boolean }>;
   consumePendingJewelOpen(): Promise<{ shouldOpenMenu: boolean; targetAction?: string }>;
   addListener(
     eventName: 'jewelOpenMenu',
@@ -367,6 +373,26 @@ export async function setNativeJewelSummary(summary: JewelNotificationSummary): 
     await ShamsNative.setJewelNotificationSummary(normalized);
   } catch {
     await setNativeJewelBadge(normalized.total);
+  }
+}
+
+export async function showNativeAndroidAlertNotification(options: {
+  title: string;
+  body?: string;
+  targetAction?: string;
+  kind?: 'order' | 'urgent' | 'message';
+}): Promise<boolean> {
+  if (!isAndroidNativeApp() || !options?.title) return false;
+  try {
+    const res = await ShamsNative.showNativeAlertNotification({
+      title: options.title.slice(0, 140),
+      body: (options.body || 'إشعار جديد من منظومة الشمساوية').slice(0, 280),
+      targetAction: options.targetAction || 'notifications',
+      kind: options.kind || 'urgent',
+    });
+    return Boolean(res?.posted);
+  } catch {
+    return false;
   }
 }
 

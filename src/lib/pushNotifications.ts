@@ -8,6 +8,10 @@ import {
   triggerStrongVibration,
   unlockAudioEngine,
 } from './sounds';
+import {
+  isAndroidNativeApp,
+  showNativeAndroidAlertNotification,
+} from './shamsNativeBridge';
 
 export interface BrowserPermissionsState {
   notifications: PermissionState | 'unsupported';
@@ -612,6 +616,23 @@ export async function dispatchArtisanNotification(
     }
   } catch {}
 
+  // On Android Native APK: post directly via native high-importance sound channel in Android top notification shade
+  if (isAndroidNativeApp()) {
+    const targetAction =
+      kind === 'order' || options?.url === '/#orders'
+        ? 'store_orders'
+        : options?.url === '/#messages'
+        ? 'admin_messages'
+        : 'notifications';
+    await showNativeAndroidAlertNotification({
+      title,
+      body: options?.body || 'تنبيه جديد من منظومة الشمساوية',
+      targetAction,
+      kind,
+    });
+    return;
+  }
+
   if (!('Notification' in window)) return;
 
   if (Notification.permission !== 'granted') {
@@ -724,7 +745,8 @@ export async function notifyToolMaintenance(toolName: string, daysLeft: number):
  */
 export async function checkAndDispatchEquipmentMaintenanceAlerts(tenantId: string): Promise<number> {
   if (typeof window === 'undefined') return 0;
-  if (!('Notification' in window) || Notification.permission !== 'granted') return 0;
+  const canWebNotify = 'Notification' in window && Notification.permission === 'granted';
+  if (!isAndroidNativeApp() && !canWebNotify) return 0;
 
   try {
     const assets = await tenantStorage.getFixedAssets(tenantId);

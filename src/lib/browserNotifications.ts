@@ -7,7 +7,9 @@
 import { tenantStorage } from '../db/dexieDB';
 import { UserProfile, isUserAdmin } from '../types';
 import { getStoredUserSubscription, isModuleUnlockedBySubscription } from '../types/subscriptions';
-import { playUrgentNotificationSound, playAlertSound } from './sounds';
+import { playAlertSound } from './sounds';
+import { isAndroidNativeApp } from './shamsNativeBridge';
+import { dispatchArtisanNotification } from './pushNotifications';
 
 const NOTIFIED_CACHE_KEY = 'alshams_browser_notified_ids';
 
@@ -119,7 +121,8 @@ export async function checkAndTriggerProactiveBrowserNotifications(
   tenantId: string,
   profile?: UserProfile | null
 ): Promise<void> {
-  if (!isBrowserNotificationSupported() || Notification.permission !== 'granted') {
+  const canWebNotify = isBrowserNotificationSupported() && Notification.permission === 'granted';
+  if (!isAndroidNativeApp() && !canWebNotify) {
     return;
   }
 
@@ -163,12 +166,12 @@ export async function checkAndTriggerProactiveBrowserNotifications(
           const notifKey = `mat_stock_${mat.id}_${Math.floor(now / (4 * 3600 * 1000))}`; // مرة كل 4 ساعات
           if (!notifiedIds.has(notifKey)) {
             markIdAsNotified(notifKey);
-            playUrgentNotificationSound();
             const materialDisplayName = mat.materialName || (mat as any).name || 'خامة';
-            sendBrowserNotification(`⚠️ تنبيه انخفاض المخزون: ${materialDisplayName}`, {
+            await dispatchArtisanNotification(`⚠️ انخفاض المخزون: ${materialDisplayName}`, {
               body: `الرصيد المتبقي: ${currentStock} ${mat.unit || 'وحدة'} فقط (حد الأمان: ${threshold}). يرجى إصدار أمر توريد.`,
               tag: `stock_${mat.id}`,
-              playSound: false, // تم تشغيله أعلاه بنغمة عاجلة
+              url: '/#inventory',
+              kind: 'urgent',
             });
             break; // إشعار واحد في الدورة الواحدة لتجنب الإزعاج
           }
@@ -193,20 +196,20 @@ export async function checkAndTriggerProactiveBrowserNotifications(
 
             if (!notifiedIds.has(notifKey)) {
               markIdAsNotified(notifKey);
-              playUrgentNotificationSound();
 
               const title = isOverdue
-                ? `🚨 تأخر موعد تسليم طلبية: ${order.customerName || 'عميل'}`
-                : `⏳ اقتراب موعد استحقاق أمر تشغيل: ${order.customerName || 'عميل'}`;
+                ? `🚨 تأخر تسليم طلبية: ${order.customerName || 'عميل'}`
+                : `⏳ موعد تسليم قريب: ${order.customerName || 'عميل'}`;
 
               const body = isOverdue
                 ? `الطلبية رقم #${(order as any).invoiceNumber || order.id?.slice(-4)} تأخرت عن موعدها المحدد!`
                 : `الطلبية رقم #${(order as any).invoiceNumber || order.id?.slice(-4)} موعد تسليمها خلال ساعات معدودة.`;
 
-              sendBrowserNotification(title, {
+              await dispatchArtisanNotification(title, {
                 body,
                 tag: `order_${order.id}`,
-                playSound: false,
+                url: '/#orders',
+                kind: 'order',
               });
               break;
             }

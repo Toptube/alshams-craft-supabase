@@ -33,6 +33,8 @@ if (existsSync(nativeDrawableSrc)) {
 }
 for (const imgName of [
   'jewel_falcon_icon.png',
+  'jewel_falcon_search_icon.png',
+  'jewel_shamosa_search_icon.png',
   'falcon_mascot_transparent.png',
   'alshams_falcon_emblem.png',
   'shamousa_mascot_transparent.png',

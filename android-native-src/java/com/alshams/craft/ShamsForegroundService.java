@@ -10,11 +10,14 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioAttributes;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
@@ -39,23 +42,30 @@ import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Single Unified Foreground Service for Al-Shamsawya (mediaPlayback|specialUse).
  * Carries BOTH:
- *  1) System-wide floating Al-Shamsawya Jewel — IDENTICAL circular 11-action radial hub
+ *  1) System-wide floating Al-Shamsawya Jewel — IDENTICAL circular 10-action radial hub
  *     as the in-app Jewel, instant single-tap opening, smooth edge-peek idle tucking,
- *     new transparent Falcon PNG icon, and live red unread badges per action.
- *  2) Live background notifications & sync keep-alive
+ *     custom Saqr & Shamosa icons, and live red unread badges per action.
+ *  2) Live background notifications (high-importance sound channel) & sync keep-alive
  *
- * Guarantees strictly ONE persistent notification in the Android notification shade.
+ * Guarantees strictly ONE persistent foreground notification (ID 7001), while real incoming
+ * alerts appear as high-priority heads-up notifications WITH sound & vibration!
  */
 public class ShamsForegroundService extends Service {
 
     public static final String CHANNEL_ID = "alshams_core_service";
+    public static final String ALERTS_CHANNEL_ID = "alshams_live_alerts_v2";
     public static final int NOTIFICATION_ID = 7001;
+    private static final AtomicInteger ALERT_NOTIFICATION_SEQ = new AtomicInteger(7100);
+    private static volatile String lastPostedAlertSig = "";
+    private static volatile long lastPostedAlertAt = 0L;
 
     public static final String ACTION_START = "com.alshams.craft.ACTION_START_UNIFIED_SERVICE";
     public static final String ACTION_SHOW_OVERLAY = "com.alshams.craft.ACTION_SHOW_OVERLAY";
@@ -375,8 +385,21 @@ public class ShamsForegroundService extends Service {
                 if (radialMenuRoot != null) {
                     showRadialMenuOverlay();
                 }
-                if (currentBadgeCount > previousCount && !APP_IN_FOREGROUND) {
-                    notifyIncomingBackgroundAlert();
+                if (currentBadgeCount > previousCount) {
+                    if (!APP_IN_FOREGROUND) {
+                        notifyIncomingBackgroundAlert();
+                    }
+                    if (latestTitle != null && !latestTitle.trim().isEmpty()) {
+                        String targetAction = mapCategoryToAction(latestCategory);
+                        String kind = "private_store".equals(latestCategory) ? "order" : "urgent";
+                        postLiveAlertNotification(
+                                ShamsForegroundService.this,
+                                latestTitle,
+                                latestBody,
+                                targetAction,
+                                kind
+                        );
+                    }
                 }
             });
         } else {
@@ -428,11 +451,137 @@ public class ShamsForegroundService extends Service {
         }
     }
 
+    private static String mapCategoryToAction(@Nullable String category) {
+        if ("private_store".equals(category)) return "store_orders";
+        if ("admin_messages".equals(category)) return "admin_messages";
+        if ("family_messages".equals(category)) return "family";
+        return "notifications";
+    }
+
+    public static void ensureLiveAlertsChannel(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            if (manager != null) {
+                NotificationChannel alertsChannel = new NotificationChannel(
+                        ALERTS_CHANNEL_ID,
+                        "تنبيهات وإشعارات الشمساوية",
+                        NotificationManager.IMPORTANCE_HIGH
+                );
+                alertsChannel.setDescription("إشعارات الطلبيات والرسائل وتنبيهات الورشة الفورية بصوت واهتزاز");
+                alertsChannel.setShowBadge(true);
+                alertsChannel.enableLights(true);
+                alertsChannel.enableVibration(true);
+                alertsChannel.setVibrationPattern(new long[]{0L, 280L, 120L, 320L});
+                alertsChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (soundUri != null) {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build();
+                    alertsChannel.setSound(soundUri, attrs);
+                }
+                manager.createNotificationChannel(alertsChannel);
+            }
+        }
+    }
+
+    public static boolean postLiveAlertNotification(
+            Context context,
+            String title,
+            String body,
+            @Nullable String targetAction,
+            @Nullable String kind
+    ) {
+        if (context == null || title == null || title.trim().isEmpty()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+
+        String safeTitle = title.trim();
+        String safeBody = body != null && !body.trim().isEmpty()
+                ? body.trim()
+                : "إشعار جديد من منظومة الشمساوية";
+        String sig = safeTitle + "|" + safeBody;
+        long now = System.currentTimeMillis();
+        if (sig.equals(lastPostedAlertSig) && (now - lastPostedAlertAt) < 12_000L) {
+            return false;
+        }
+        lastPostedAlertSig = sig;
+        lastPostedAlertAt = now;
+
+        ensureLiveAlertsChannel(context);
+
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) {
+            return false;
+        }
+
+        String resolvedAction = (targetAction != null && !targetAction.trim().isEmpty())
+                ? targetAction.trim()
+                : "notifications";
+
+        int notifId = ALERT_NOTIFICATION_SEQ.getAndIncrement();
+        if (notifId > 7199) {
+            ALERT_NOTIFICATION_SEQ.set(7100);
+            notifId = 7100;
+        }
+
+        Intent launchIntent = new Intent(context, MainActivity.class);
+        launchIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        launchIntent.putExtra(MainActivity.EXTRA_OPEN_JEWEL_MENU, true);
+        launchIntent.putExtra(MainActivity.EXTRA_JEWEL_ACTION, resolvedAction);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            piFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent pendingIntent = PendingIntent.getActivity(context, notifId, launchIntent, piFlags);
+
+        int smallIcon = context.getResources().getIdentifier("ic_alshams_notif", "drawable", context.getPackageName());
+        if (smallIcon == 0) {
+            smallIcon = context.getApplicationInfo().icon;
+        }
+
+        long[] vibratePattern = "order".equals(kind)
+                ? new long[]{0L, 400L, 140L, 400L, 140L, 500L}
+                : new long[]{0L, 280L, 120L, 320L};
+
+        Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, ALERTS_CHANNEL_ID)
+                .setContentTitle(safeTitle)
+                .setContentText(safeBody)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(safeBody))
+                .setSmallIcon(smallIcon)
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setVibrate(vibratePattern)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+
+        if (soundUri != null) {
+            builder.setSound(soundUri);
+        }
+
+        try {
+            manager.notify(notifId, builder.build());
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
-                // Clean up any legacy notification channels so only ONE unified entry ever exists
+                // Clean up any legacy notification channels so only ONE persistent service entry ever exists
                 try {
                     manager.deleteNotificationChannel("alshams_jewel_channel");
                     manager.deleteNotificationChannel("alshams_floating_jewel");
@@ -452,6 +601,7 @@ public class ShamsForegroundService extends Service {
                 manager.createNotificationChannel(channel);
             }
         }
+        ensureLiveAlertsChannel(this);
     }
 
     private Notification buildUnifiedNotification() {
@@ -947,8 +1097,8 @@ public class ShamsForegroundService extends Service {
 
         RadialItemSpec[] items = new RadialItemSpec[] {
                 new RadialItemSpec("notifications", "الإشعارات", "\uD83D\uDD14", "#D97706", "#FDE68A", "#FFFFFF", generalCount + publicMarketCount),
-                new RadialItemSpec("shamousa", "شموسة", "\u2600", "#EA580C", "#FDBA74", "#FFFFFF", 0),
-                new RadialItemSpec("falcon", "صقر", "\uD83E\uDD85", "#0369A1", "#7DD3FC", "#FFFFFF", 0),
+                new RadialItemSpec("shamousa", "شموسة", "\u2600", "#FFFBEB", "#FBBF24", "#92400E", 0),
+                new RadialItemSpec("falcon", "صقر", "\uD83E\uDD85", "#0B2C2D", "#38BDF8", "#FFFFFF", 0),
                 new RadialItemSpec("store_orders", "الطلبات", "\uD83D\uDECD", "#047857", "#6EE7B7", "#FFFFFF", privateStoreCount),
                 new RadialItemSpec("admin_messages", "الأدمن", "\u2709", "#BE123C", "#FDA4AF", "#FFFFFF", adminMessagesCount),
                 new RadialItemSpec("family", "العيلة", "\uD83D\uDC65", "#0F766E", "#5EEAD4", "#FFFFFF", familyMessagesCount),
@@ -956,7 +1106,6 @@ public class ShamsForegroundService extends Service {
                 new RadialItemSpec("quick_product", "منتج سريع", "\u2795", "#C2410C", "#FCD34D", "#FFFFFF", 0),
                 new RadialItemSpec("add_workshop", "ورشة", "\uD83C\uDFEA", "#0E7490", "#67E8F9", "#FFFFFF", 0),
                 new RadialItemSpec("account_settings", "صفحتي", "\uD83D\uDC64", "#334155", "#CBD5E1", "#FFFFFF", 0),
-                new RadialItemSpec("home", "الهوم", "\uD83C\uDFE0", "#0B2C2D", "#FBBF24", "#FBBF24", 0),
         };
 
         int itemW = dpToPx(82);
@@ -987,11 +1136,15 @@ public class ShamsForegroundService extends Service {
 
             int realDrawableRes = 0;
             if ("shamousa".equals(item.actionId)) {
-                realDrawableRes = getResources().getIdentifier("shamousa_mascot_transparent", "drawable", getPackageName());
+                realDrawableRes = getResources().getIdentifier("jewel_shamosa_search_icon", "drawable", getPackageName());
+                if (realDrawableRes == 0) {
+                    realDrawableRes = getResources().getIdentifier("shamousa_mascot_transparent", "drawable", getPackageName());
+                }
             } else if ("falcon".equals(item.actionId)) {
-                realDrawableRes = getResources().getIdentifier("falcon_mascot_transparent", "drawable", getPackageName());
-            } else if ("home".equals(item.actionId)) {
-                realDrawableRes = getResources().getIdentifier("alshams_falcon_emblem", "drawable", getPackageName());
+                realDrawableRes = getResources().getIdentifier("jewel_falcon_search_icon", "drawable", getPackageName());
+                if (realDrawableRes == 0) {
+                    realDrawableRes = getResources().getIdentifier("falcon_mascot_transparent", "drawable", getPackageName());
+                }
             }
 
             if (realDrawableRes != 0) {
@@ -999,7 +1152,7 @@ public class ShamsForegroundService extends Service {
                 iconImg.setBackground(cBg);
                 iconImg.setImageResource(realDrawableRes);
                 iconImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                int pad = dpToPx(4);
+                int pad = dpToPx(2);
                 iconImg.setPadding(pad, pad, pad, pad);
                 circleWrap.addView(iconImg, new FrameLayout.LayoutParams(circlePx, circlePx, Gravity.CENTER));
             } else {

@@ -134,6 +134,8 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [offlineFallbackNotice, setOfflineFallbackNotice] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [rawProfile, setRawProfile] = useState<MemberPersonalProfile | null>(null);
   const [isOwner, setIsOwner] = useState(false);
 
@@ -284,18 +286,75 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
     }
 
     setErrorMsg(null);
+    setOfflineFallbackNotice(null);
     syncGrowthHubConfigFromCloud().catch(() => {});
 
+    const buildLocalOwnerFallback = (): MemberPersonalProfile | null => {
+      if (!currentUserProfile) return null;
+      const targetNorm = String(targetMemberId || '').trim().toLowerCase();
+      const myKeys = [
+        currentUserProfile.id,
+        currentUserProfile.workshopId,
+        currentUserProfile.tenantId,
+        currentUserProfile.email,
+        (currentUserProfile as any).ownerUid,
+      ]
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter(Boolean);
+      if (!targetNorm || !myKeys.includes(targetNorm)) return null;
+      const localAvatar =
+        (currentUserProfile as any).personalAvatar ||
+        (currentUserProfile as any).logo_url ||
+        currentUserProfile.logoUrl ||
+        currentUserProfile.logoBase64 ||
+        null;
+      const localRole: 'artisan' | 'supplier' | 'superadmin' = isUserAdmin(currentUserProfile)
+        ? 'superadmin'
+        : currentUserProfile.accountRole === 'supplier'
+        ? 'supplier'
+        : 'artisan';
+      return {
+        memberId: targetMemberId,
+        ownerUid: (currentUserProfile as any).ownerUid,
+        email: currentUserProfile.email,
+        displayName: currentUserProfile.artistName || currentUserProfile.brandName || '',
+        brandName: currentUserProfile.brandName || '',
+        accountRole: localRole,
+        personalAvatar: localAvatar,
+        brandLogo: localAvatar || undefined,
+        coverImage: null,
+        bioHeadline: '',
+        storyText: '',
+        phone: currentUserProfile.phoneNumber || '',
+        governorate: currentUserProfile.governorate || '',
+        gender: currentUserProfile.gender === 'male' ? 'male' : 'female',
+        skillLevel: currentUserProfile.skillLevel || 'intermediate',
+        assessmentScore: currentUserProfile.assessmentScore,
+        visibility: normalizeVisibilityMatrix(null),
+        showcasePosts: [],
+        trainerPosts: [],
+        craftsLabels: [],
+      };
+    };
+
     // 2. Quiet background refresh
-    fetchMemberPersonalProfile(targetMemberId, 'owner').then((res) => {
+    fetchMemberPersonalProfile(targetMemberId, 'owner', { force: reloadNonce > 0 }).then((res) => {
       if (!active) return;
       if (!res.success || !res.profile) {
         if (!cached?.profile) {
-          setErrorMsg(res.error || 'تعذر تحميل الصفحة الشخصية');
-          setRawProfile(null);
-          setIsOwner(false);
+          const fallback = buildLocalOwnerFallback();
+          if (fallback) {
+            applyLoadedProfile(fallback, true);
+            setOfflineFallbackNotice('تم فتح بياناتك المحلية مؤقتاً — اضغط إعادة المحاولة للمزامنة السحابية.');
+            setErrorMsg(null);
+          } else {
+            setErrorMsg(res.error || 'تعذر تحميل الصفحة الشخصية');
+            setRawProfile(null);
+            setIsOwner(false);
+          }
         }
       } else {
+        setOfflineFallbackNotice(null);
         applyLoadedProfile(res.profile, Boolean(res.isOwner));
         if (!res.isOwner && targetMemberId) {
           trackAnalyticsEvent({
@@ -311,7 +370,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
     return () => {
       active = false;
     };
-  }, [targetMemberId, callerAudience]);
+  }, [targetMemberId, callerAudience, reloadNonce]);
 
   useEffect(() => {
     if (!lightboxPost) return;
@@ -500,6 +559,7 @@ export const MemberPersonalProfileView: React.FC<MemberPersonalProfileViewProps>
           detail: {
             ...(resolvedSyncedArtist ? { artistName: resolvedSyncedArtist } : {}),
             logoUrl: syncedPhoto,
+            personalAvatar: res.profile.personalAvatar || syncedPhoto,
             brandName: res.profile.brandName,
             phoneNumber: res.profile.phone,
             governorate: res.profile.governorate,
@@ -1145,11 +1205,32 @@ ${
           </p>
         </div>
       ) : errorMsg || !effectiveProfile || !rawProfile ? (
-        <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 p-6 text-center text-xs font-bold text-rose-700 dark:text-rose-300">
-          {errorMsg || (isEnView ? 'Could not find this profile.' : 'تعذر العثور على هذا الملف الشخصي.')}
+        <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 p-6 text-center space-y-3">
+          <p className="text-xs font-bold text-rose-700 dark:text-rose-300">
+            {errorMsg || (isEnView ? 'Could not find this profile.' : 'تعذر العثور على هذا الملف الشخصي.')}
+          </p>
+          <button
+            type="button"
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-black cursor-pointer transition"
+          >
+            {isEnView ? 'Retry' : 'إعادة المحاولة'}
+          </button>
         </div>
       ) : (
         <>
+          {offlineFallbackNotice && (
+            <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
+              <span>{offlineFallbackNotice}</span>
+              <button
+                type="button"
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="px-3 py-1.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-black shrink-0 self-start sm:self-auto cursor-pointer transition"
+              >
+                إعادة المحاولة
+              </button>
+            </div>
+          )}
           {/* Owner Audience Preview Switcher Bar */}
           {isOwner && (
             <section className="rounded-2xl bg-[#0C1427] dark:bg-[#132040] text-[#F7F3EA] p-3 sm:p-4 border border-[#22355E] flex flex-wrap items-center justify-between gap-3">
@@ -1670,12 +1751,12 @@ ${
                 />
 
                 {/* بانر الترجمة الفورية الشاملة لكل بيانات الصفحة بضغطة واحدة */}
-                <div className="rounded-2xl bg-gradient-to-l from-[#FFF7ED] via-[#FFFDF8] to-[#EFF6FF] dark:from-[#132040] dark:via-[#0D162E] dark:to-[#132040] border border-[#EA580C]/35 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                <div className="rounded-2xl bg-gradient-to-l from-[#FFF7ED] via-[#FFFDF8] to-[#EFF6FF] dark:from-[#132040] dark:via-[#0D162E] dark:to-[#132040] border border-[#EA580C]/35 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="w-full sm:min-w-0 sm:flex-1 space-y-1">
+                    <p className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA] leading-snug">
                       اكتب كل بيانات صفحتك بالعربي براحتك ✨
                     </p>
-                    <p className="text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                    <p className="text-[11px] sm:text-xs font-bold text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                       الاسم، البراند، الوصف، المحافظة، وقصتك — اكتبهم بالعربي وضغطة واحدة هنا وهنترجملك الصفحة كلها في ثانية مجاناً!
                     </p>
                   </div>
@@ -1683,7 +1764,7 @@ ${
                     type="button"
                     disabled={translatingKey !== null}
                     onClick={handleAutoTranslateAllProfile}
-                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0C1427] via-[#1E3A8A] to-[#EA580C] hover:opacity-95 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-55 shrink-0"
+                    className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0C1427] via-[#1E3A8A] to-[#EA580C] hover:opacity-95 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-55 shrink-0"
                   >
                     {translatingKey === 'all_profile' ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1712,12 +1793,12 @@ ${
 
                 {/* الاسم والبراند (عربي + إنجليزي معاً — اختياري أيهما أو كلاهما) */}
                 <div className="rounded-2xl bg-[#EFE9DC]/60 dark:bg-[#060B18]/60 border border-[#D4CCBC] dark:border-[#22355E] p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                    <div className="w-full sm:min-w-0 sm:flex-1 space-y-0.5">
                       <span className="block text-xs font-black text-[#0C1427] dark:text-[#F7F3EA]">
                         الاسم والبراند (عربي وإنجليزي)
                       </span>
-                      <span className="block text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+                      <span className="block text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                         اكتب بالعربي براحتك واضغط ترجمة فورية — وكمان شغالة بالعكس من إنجليزي لعربي.
                       </span>
                     </div>

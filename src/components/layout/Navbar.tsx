@@ -16,7 +16,6 @@ import {
   Layers,
   Calculator,
   Zap,
-  Settings,
   X,
 } from 'lucide-react';
 import { AlShamsBrandIcon, AlShamsBrandLogo } from '../brand/BrandAssets';
@@ -90,8 +89,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigateToFamily,
   onNavigateToExecutiveBrief,
   onOpenPersonalProfile,
-  onOpenSyncCenter,
-  onOpenSettingsHub,
   activeView,
 }) => {
   const flags = useFeatureFlags();
@@ -400,11 +397,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       {/* الوسط: الأزرار الديناميكية المرتبة من هندسة الواجهات */}
-      <div className="flex items-center min-w-0 shrink gap-1 sm:gap-1.5">
+      <div className="flex items-center min-w-0 shrink overflow-x-auto no-scrollbar gap-1 sm:gap-1.5">
         {middleItemsOrdered.map((mi) => renderMiddleItem(mi.id, mi.label))}
       </div>
 
-      {/* اليسار: زر الإجراءات السريعة (+) بين العيلة والإشعارات + تثبيت التطبيق + جرس الإشعارات + الثيم + القائمة الجانبية */}
+      {/* اليسار: الإجراءات السريعة + المزامنة + التحميل + الإشعارات + القائمة الجانبية */}
       <div className="flex items-center shrink-0 gap-1 sm:gap-1.5">
         {showQuickAddButton && (
           <div className="relative" ref={quickAddWrapperRef}>
@@ -619,19 +616,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           }
           return null;
         })}
-
-        {/* زر الترس الموحّد ⚙️: الإعدادات والأذونات */}
-        {(onOpenSettingsHub || onOpenSyncCenter) && (
-          <button
-            onClick={onOpenSettingsHub || onOpenSyncCenter}
-            type="button"
-            aria-label="الإعدادات والأذونات"
-            title="الإعدادات والأذونات (الصفحة الشخصية · الأذونات · الجوهرة · المزامنة والخصوصية)"
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#0C1427] dark:text-[#FBBF24] hover:text-[#EA580C] flex items-center justify-center transition cursor-pointer shrink-0 group"
-          >
-            <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4 group-hover:rotate-45 transition-transform duration-200" />
-          </button>
-        )}
 
         {/* زر القائمة الجانبية ☰ المنسدلة */}
         <button

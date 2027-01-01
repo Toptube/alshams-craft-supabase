@@ -29,6 +29,7 @@ import {
   setJewelVisibilityPrefs,
 } from '../../lib/jewelVisibilityPrefs';
 import { KeepAliveGuideModal } from './KeepAliveGuideModal';
+import { resolveApiUrl } from '../../lib/runtimeConfig';
 
 export type ShamsJewelActionId =
   | 'notifications'
@@ -152,7 +153,6 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const [shakeRestoredToast, setShakeRestoredToast] = useState(false);
   const [iconSrc, setIconSrc] = useState('/jewel_falcon_icon.png');
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
-  const [brandLogoLoadFailed, setBrandLogoLoadFailed] = useState(false);
   const [visibilityPrefs, setVisibilityPrefs] = useState<JewelVisibilityPrefs>(() =>
     getJewelVisibilityPrefs()
   );
@@ -171,10 +171,6 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   useEffect(() => {
     setAvatarLoadFailed(false);
   }, [userAvatarUrl]);
-
-  useEffect(() => {
-    setBrandLogoLoadFailed(false);
-  }, [brandLogoUrl]);
 
   const dragStateRef = useRef<{
     active: boolean;
@@ -428,12 +424,13 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     unreadFamilyMessagesCount,
   ]);
 
+  const rawAvatarCandidate = userAvatarUrl || brandLogoUrl || '';
   const resolvedAvatarUrl =
-    !avatarLoadFailed && (userAvatarUrl || brandLogoUrl)
-      ? userAvatarUrl || brandLogoUrl
+    !avatarLoadFailed && rawAvatarCandidate
+      ? rawAvatarCandidate.startsWith('/api/')
+        ? resolveApiUrl(rawAvatarCandidate)
+        : rawAvatarCandidate
       : '';
-  const resolvedHomeLogoUrl =
-    !brandLogoLoadFailed && brandLogoUrl ? brandLogoUrl : '/alshams_falcon_emblem.png';
 
   const actions: RadialActionSpec[] = useMemo(
     () => [
@@ -451,10 +448,10 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         shortLabel: 'شموسة',
         icon: (
           <img
-            src="/shamousa_mascot_transparent.png"
+            src="/jewel_shamosa_search_icon.png"
             alt="شموسة"
             draggable={false}
-            className="w-8 h-8 object-contain pointer-events-none select-none"
+            className="w-9 h-9 object-contain pointer-events-none select-none"
           />
         ),
         accentClass: 'bg-[#FFFBEB] text-amber-900 border-amber-400/90 overflow-hidden',
@@ -465,10 +462,10 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         shortLabel: 'صقر',
         icon: (
           <img
-            src="/falcon_mascot_transparent.png"
+            src="/jewel_falcon_search_icon.png"
             alt="صقر"
             draggable={false}
-            className="w-8 h-8 object-contain pointer-events-none select-none"
+            className="w-9 h-9 object-contain pointer-events-none select-none"
           />
         ),
         accentClass: 'bg-[#0B2C2D] text-white border-sky-400/90 overflow-hidden',
@@ -535,23 +532,8 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         ),
         accentClass: 'bg-slate-800 text-white border-amber-300/80 overflow-hidden',
       },
-      {
-        id: 'home',
-        label: 'الهوم',
-        shortLabel: 'الهوم',
-        icon: (
-          <img
-            src={resolvedHomeLogoUrl}
-            alt="الهوم"
-            onError={() => setBrandLogoLoadFailed(true)}
-            draggable={false}
-            className="w-8 h-8 object-contain rounded-full pointer-events-none select-none"
-          />
-        ),
-        accentClass: 'bg-[#0B2C2D] text-[#FBBF24] border-[#FBBF24]/80 overflow-hidden',
-      },
     ],
-    [isSupplier, isSuperAdmin, effectiveSummary, resolvedAvatarUrl, resolvedHomeLogoUrl, artistName]
+    [isSupplier, isSuperAdmin, effectiveSummary, resolvedAvatarUrl, artistName]
   );
 
   const toggleMenuOnce = useCallback(() => {

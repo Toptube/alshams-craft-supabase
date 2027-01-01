@@ -280,6 +280,54 @@ function jsonResponse(payload: unknown, status = 200): Response {
   });
 }
 
+function resolveAllowedCorsOrigin(request: Request): string | null {
+  const origin = request.headers.get('Origin');
+  if (!origin) return null;
+  const lower = origin.toLowerCase();
+  if (
+    lower === 'https://localhost' ||
+    lower === 'http://localhost' ||
+    lower.startsWith('http://localhost:') ||
+    lower.startsWith('https://localhost:') ||
+    lower.startsWith('http://127.0.0.1:') ||
+    lower === 'http://127.0.0.1' ||
+    lower === 'capacitor://localhost' ||
+    lower === 'ionic://localhost' ||
+    lower === 'app://alshamsawya' ||
+    lower === 'https://alshamsawya.egcraft.workers.dev' ||
+    lower.endsWith('.workers.dev') ||
+    lower.endsWith('.run.app')
+  ) {
+    return origin;
+  }
+  if (lower === 'null') {
+    return '*';
+  }
+  return null;
+}
+
+function applyApiCorsHeaders(response: Response, request: Request): Response {
+  if (response.status === 101) return response;
+  const allowedOrigin = resolveAllowedCorsOrigin(request);
+  if (!allowedOrigin) return response;
+  const headers = new Headers(response.headers);
+  headers.set('Access-Control-Allow-Origin', allowedOrigin);
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  headers.set(
+    'Access-Control-Allow-Headers',
+    'Authorization, Content-Type, X-User-Email, X-Workshop-Id, X-Requested-With, Prefer, Accept, Cache-Control'
+  );
+  headers.set('Access-Control-Max-Age', '86400');
+  if (allowedOrigin !== '*') {
+    headers.append('Vary', 'Origin');
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 function applySecurityHeaders(response: Response): Response {
   if (response.status === 101) return response;
   const headers = new Headers(response.headers);
@@ -1374,7 +1422,7 @@ async function handleNativeEdgeApi(
   const method = request.method.toUpperCase();
 
   if (method === 'OPTIONS') {
-    return new Response(null, { status: 204 });
+    return applyApiCorsHeaders(new Response(null, { status: 204 }), request);
   }
 
   // 1. System & AI health status
@@ -9610,12 +9658,12 @@ export default {
         });
 
         const upstreamRes = await fetch(proxyRequest);
-        return applySecurityHeaders(upstreamRes);
+        return applyApiCorsHeaders(applySecurityHeaders(upstreamRes), request);
       }
 
       // Run natively on Cloudflare Edge using Variables & Secrets configured in Cloudflare Workers!
       const edgeRes = await handleNativeEdgeApi(request, url, env, ctx);
-      return applySecurityHeaders(edgeRes);
+      return applyApiCorsHeaders(applySecurityHeaders(edgeRes), request);
     }
 
     // Serve SPA, Service Worker & dynamic OpenGraph HTML directly from Cloudflare edge

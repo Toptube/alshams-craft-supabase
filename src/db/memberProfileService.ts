@@ -1,4 +1,5 @@
 import { authedFetch } from '../lib/apiClient';
+import { resolveApiUrl } from '../lib/runtimeConfig';
 import {
   AudienceRole,
   AudienceRule,
@@ -47,6 +48,33 @@ function makeProfileCacheKey(memberId: string, viewerRole: string): string {
   return `${memberId.trim().toLowerCase()}::${viewerRole}`;
 }
 
+function resolveMaybeApiMediaUrl(url?: string | null): string | null {
+  if (typeof url !== 'string') return url ?? null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/api/')) return resolveApiUrl(trimmed);
+  return trimmed;
+}
+
+function normalizeMemberProfileMedia(raw: MemberPersonalProfile): MemberPersonalProfile {
+  return {
+    ...raw,
+    personalAvatar: resolveMaybeApiMediaUrl(raw.personalAvatar),
+    coverImage: resolveMaybeApiMediaUrl(raw.coverImage),
+    brandLogo: resolveMaybeApiMediaUrl(raw.brandLogo) || undefined,
+    brandLogoEn: resolveMaybeApiMediaUrl(raw.brandLogoEn),
+    visibility: normalizeVisibilityMatrix(raw.visibility),
+    showcasePosts: Array.isArray(raw.showcasePosts)
+      ? raw.showcasePosts.slice(0, MAX_SHOWCASE_POSTS).map((post) => ({
+          ...post,
+          imageUrl: resolveMaybeApiMediaUrl(post.imageUrl) || post.imageUrl,
+        }))
+      : [],
+    trainerPosts: Array.isArray(raw.trainerPosts) ? raw.trainerPosts : [],
+    craftsLabels: Array.isArray(raw.craftsLabels) ? raw.craftsLabels : [],
+  };
+}
+
 export function getCachedMemberPersonalProfile(
   memberId: string,
   viewerRole: AudienceRole | 'owner' = 'customers'
@@ -57,12 +85,16 @@ export function getCachedMemberPersonalProfile(
   if (mem) return { profile: mem.profile, isOwner: mem.isOwner };
 
   if (typeof window !== 'undefined') {
+    const storageKey = `alshams_mp_cache_${key}`;
     try {
-      const raw = sessionStorage.getItem(`alshams_mp_cache_${key}`);
+      const raw = sessionStorage.getItem(storageKey) || localStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed?.profile) {
-          return { profile: parsed.profile, isOwner: Boolean(parsed.isOwner) };
+          return {
+            profile: normalizeMemberProfileMedia(parsed.profile),
+            isOwner: Boolean(parsed.isOwner),
+          };
         }
       }
     } catch {}
@@ -81,6 +113,7 @@ export function invalidateMemberProfileCache(memberId?: string): void {
       memberProfileMemCache.delete(k);
       try {
         sessionStorage.removeItem(`alshams_mp_cache_${k}`);
+        localStorage.removeItem(`alshams_mp_cache_${k}`);
       } catch {}
     }
   }
@@ -115,15 +148,7 @@ export async function fetchMemberPersonalProfile(
       );
       const json = await res.json().catch(() => ({}));
       if (res.ok && json?.profile) {
-        const normalizedProfile: MemberPersonalProfile = {
-          ...json.profile,
-          visibility: normalizeVisibilityMatrix(json.profile.visibility),
-          showcasePosts: Array.isArray(json.profile.showcasePosts)
-            ? json.profile.showcasePosts.slice(0, MAX_SHOWCASE_POSTS)
-            : [],
-          trainerPosts: Array.isArray(json.profile.trainerPosts) ? json.profile.trainerPosts : [],
-          craftsLabels: Array.isArray(json.profile.craftsLabels) ? json.profile.craftsLabels : [],
-        };
+        const normalizedProfile = normalizeMemberProfileMedia(json.profile);
         const isOwnerFlag = Boolean(json.isOwner);
         memberProfileMemCache.set(key, {
           expiresAt: Date.now() + PROFILE_CACHE_TTL_MS,
@@ -131,11 +156,16 @@ export async function fetchMemberPersonalProfile(
           isOwner: isOwnerFlag,
         });
         if (typeof window !== 'undefined') {
+          const storageKey = `alshams_mp_cache_${key}`;
+          const serialized = JSON.stringify({ profile: normalizedProfile, isOwner: isOwnerFlag });
           try {
-            sessionStorage.setItem(
-              `alshams_mp_cache_${key}`,
-              JSON.stringify({ profile: normalizedProfile, isOwner: isOwnerFlag })
-            );
+            sessionStorage.setItem(storageKey, serialized);
+          } catch {}
+          try {
+            // Keep lightweight persistent copy for packaged Android APK / Desktop cold starts
+            if (serialized.length < 220_000) {
+              localStorage.setItem(storageKey, serialized);
+            }
           } catch {}
         }
         return {
@@ -235,14 +265,7 @@ export async function saveMemberPersonalProfile(payload: {
       } catch {}
       return {
         success: true,
-        profile: {
-          ...json.profile,
-          visibility: normalizeVisibilityMatrix(json.profile.visibility),
-          showcasePosts: Array.isArray(json.profile.showcasePosts)
-            ? json.profile.showcasePosts
-            : [],
-          trainerPosts: Array.isArray(json.profile.trainerPosts) ? json.profile.trainerPosts : [],
-        },
+        profile: normalizeMemberProfileMedia(json.profile),
       };
     }
     return { success: false, error: json?.error || 'تعذر حفظ بيانات الملف الشخصي' };

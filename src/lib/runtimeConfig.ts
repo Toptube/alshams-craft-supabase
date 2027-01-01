@@ -9,6 +9,8 @@
  *   Set VITE_PUBLIC_APP_URL=https://yourdomain.com
  */
 
+export const PRODUCTION_CLOUDFLARE_ORIGIN = 'https://alshamsawya.egcraft.workers.dev';
+
 function stripTrailingSlash(value: string): string {
   return value.trim().replace(/\/+$/, '');
 }
@@ -22,12 +24,50 @@ function isSafeHttpUrl(url: string): boolean {
   }
 }
 
+/**
+ * Detects packaged native / desktop shells (Android Capacitor APK, Electron Windows/Linux/macOS)
+ * whose local origin (`https://localhost`, `capacitor://localhost`, `app://alshamsawya`, `file://`)
+ * does NOT host `/api/*` endpoints.
+ * Never triggers on local Vite dev (`http://localhost:3000`), AI Studio previews (`*.run.app`),
+ * or live Cloudflare web (`https://alshamsawya.egcraft.workers.dev`).
+ */
+export function isPackagedAppRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const cap = (window as any).Capacitor;
+    if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) {
+      return true;
+    }
+    if ((window as any).alshamsDesktop?.isDesktop === true) {
+      return true;
+    }
+    const proto = String(window.location?.protocol || '').toLowerCase();
+    if (proto === 'capacitor:' || proto === 'ionic:' || proto === 'app:' || proto === 'file:') {
+      return true;
+    }
+    // Capacitor Android uses `androidScheme: "https"` -> origin `https://localhost` (no port)
+    const host = String(window.location?.hostname || '').toLowerCase();
+    const port = String(window.location?.port || '');
+    if (proto === 'https:' && host === 'localhost' && !port) {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 export function getApiBaseUrl(): string {
   const raw =
     (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL) || '';
-  if (typeof raw !== 'string' || !raw.trim()) return '';
-  const cleaned = stripTrailingSlash(raw);
-  return isSafeHttpUrl(cleaned) ? cleaned : '';
+  if (typeof raw === 'string' && raw.trim()) {
+    const cleaned = stripTrailingSlash(raw);
+    if (isSafeHttpUrl(cleaned)) return cleaned;
+  }
+  if (isPackagedAppRuntime()) {
+    return PRODUCTION_CLOUDFLARE_ORIGIN;
+  }
+  return '';
 }
 
 export function getPublicAppOrigin(): string {
@@ -36,6 +76,9 @@ export function getPublicAppOrigin(): string {
   if (typeof configured === 'string' && configured.trim()) {
     const cleaned = stripTrailingSlash(configured);
     if (isSafeHttpUrl(cleaned)) return cleaned;
+  }
+  if (isPackagedAppRuntime()) {
+    return PRODUCTION_CLOUDFLARE_ORIGIN;
   }
   if (typeof window !== 'undefined' && window.location?.origin) {
     return stripTrailingSlash(window.location.origin);
@@ -85,7 +128,7 @@ let interceptorInstalled = false;
 
 /**
  * Installs a lightweight global fetch interceptor:
- * 1) Rewrites relative `/api/*` requests to VITE_API_BASE_URL if configured.
+ * 1) Rewrites relative `/api/*` requests to VITE_API_BASE_URL or Cloudflare production origin in packaged apps.
  * 2) Applies a safe AbortController timeout to every `/api/*` request that lacks its own signal,
  *    so slow or stalled mobile connections never leave any page spinning indefinitely.
  */
@@ -95,12 +138,12 @@ export function installRuntimeApiInterceptor(): void {
   }
 
   interceptorInstalled = true;
-  const apiBase = getApiBaseUrl();
   const nativeFetch = window.fetch.bind(window);
 
   const wrappedFetch: typeof window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     let targetInput: RequestInfo | URL = input;
     let matchedApiPath = '';
+    const apiBase = getApiBaseUrl();
 
     try {
       if (typeof input === 'string' && (input.startsWith('/api/') || input === '/api')) {
