@@ -1,19 +1,42 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ command }) => {
   const isBuild = command === 'build';
+  const buildId = isBuild
+    ? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    : 'dev';
   return {
+    define: {
+      __ALSHAMS_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
       ...(isBuild
         ? [
+            ({
+              name: 'alshams-web-version-manifest',
+              generateBundle() {
+                this.emitFile({
+                  type: 'asset',
+                  fileName: 'web-version.json',
+                  source: JSON.stringify(
+                    {
+                      buildId,
+                      builtAt: new Date().toISOString(),
+                    },
+                    null,
+                    2
+                  ),
+                });
+              },
+            } satisfies Plugin),
             VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'favicon.ico',
           'apple-touch-icon.png',
@@ -82,13 +105,15 @@ export default defineConfig(({ command }) => {
           ],
         },
         workbox: {
-          cacheId: 'alshams-v2026-fast-v7',
+          cacheId: 'alshams-v2026-fast-v8',
           importScripts: ['/sw-push.js'],
-          skipWaiting: true,
-          clientsClaim: true,
+          skipWaiting: false,
+          clientsClaim: false,
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
           navigateFallbackDenylist: [
+            /^\/web-version\.json/,
+            /^\/android-ota\.json/,
             /^\/api\//,
             /^\/ws\//,
             /^\/go\//,

@@ -54,8 +54,8 @@ if (typeof window !== 'undefined') {
   });
 }
 
-// Controlled background PWA auto-update (strict cooldown prevents reload loops on mobile browsers)
-// In dev mode, unregister any stale Service Worker so it never hijacks Vite module requests
+// Silent background PWA update detection: NEVER reloads or flips the active page without user permission.
+// In dev mode, unregister any stale Service Worker so it never hijacks Vite module requests.
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.DEV) {
   navigator.serviceWorker
     .getRegistrations()
@@ -64,17 +64,11 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
 } else if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   try {
     let hasReloadedForNewSw = false;
-    const hadControllerInitially = Boolean(navigator.serviceWorker.controller);
-    const SW_RELOAD_COOLDOWN_KEY = 'alshams_sw_last_reload_at';
-    const SW_COOLDOWN_MS = 3 * 60 * 1000;
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadControllerInitially || hasReloadedForNewSw) return;
-      try {
-        const lastReload = Number(sessionStorage.getItem(SW_RELOAD_COOLDOWN_KEY) || 0);
-        if (lastReload && Date.now() - lastReload < SW_COOLDOWN_MS) return;
-        sessionStorage.setItem(SW_RELOAD_COOLDOWN_KEY, String(Date.now()));
-      } catch {}
+      if (hasReloadedForNewSw) return;
+      // Only reload when the user explicitly clicked Update / Refresh
+      if (!(window as any).__alshamsUserApprovedReload) return;
       hasReloadedForNewSw = true;
       window.location.reload();
     });
@@ -86,11 +80,6 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
           (window as any).__alshamsWebUpdatePending = true;
           window.dispatchEvent(new CustomEvent('alshams-web-update-available'));
         } catch {}
-        try {
-          const lastReload = Number(sessionStorage.getItem(SW_RELOAD_COOLDOWN_KEY) || 0);
-          if (lastReload && Date.now() - lastReload < SW_COOLDOWN_MS) return;
-        } catch {}
-        updateSW(true);
       },
       onRegisteredSW(_swUrl, r) {
         if (!r) return;
@@ -104,7 +93,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
         let lastCheckAt = Date.now();
         const safeCheckUpdate = () => {
           const now = Date.now();
-          if (now - lastCheckAt < 10 * 60 * 1000) return;
+          if (now - lastCheckAt < 15 * 60 * 1000) return;
           lastCheckAt = now;
           r.update().catch(() => {});
         };
@@ -116,7 +105,10 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
         });
       },
     });
-    (window as any).__alshamsTriggerSwUpdate = () => updateSW(true);
+    (window as any).__alshamsTriggerSwUpdate = () => {
+      (window as any).__alshamsUserApprovedReload = true;
+      return updateSW(true);
+    };
   } catch (swErr) {
     console.warn('[PWA] Safe SW bootstrap notice:', swErr);
   }

@@ -522,10 +522,12 @@ function setupAutoUpdater() {
       }
     });
 
-    autoUpdater.checkForUpdates().catch(() => {});
+    setTimeout(() => {
+      autoUpdater.checkForUpdates().catch(() => {});
+    }, 4000);
     setInterval(() => {
       autoUpdater.checkForUpdates().catch(() => {});
-    }, 6 * 60 * 60 * 1000);
+    }, 15 * 60 * 1000);
   } catch {
     pushUpdateState({ status: 'idle', percent: 0 });
   }

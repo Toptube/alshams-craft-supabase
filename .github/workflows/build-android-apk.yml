@@ -166,24 +166,56 @@ jobs:
       - name: Compute Monotonic Version Code & Name
         id: version
         env:
+          GH_TOKEN: ${{ github.token }}
           INPUT_VERSION_NAME: ${{ github.event.inputs.version_name || '' }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
+          RELEASE_JSON=$(gh release view android-latest --json body,name,assets 2>/dev/null || echo "{}")
+          export RELEASE_JSON
           node -e '
             const fs = require("fs");
+            let maxCode = 25;
+
+            // 1. Check local fallback file if present
             const otaPath = "public/android-ota.json";
-            let current = { versionCode: 0, versionName: "1.0.0" };
             if (fs.existsSync(otaPath)) {
-              try { current = JSON.parse(fs.readFileSync(otaPath, "utf8")); } catch {}
+              try {
+                const local = JSON.parse(fs.readFileSync(otaPath, "utf8"));
+                if (Number(local.versionCode) > maxCode) maxCode = Number(local.versionCode);
+              } catch {}
             }
-            const prevCode = Number(current.versionCode || 0);
+
+            // 2. Check live GitHub Release android-latest (always authoritative, zero git commits needed)
+            try {
+              const rel = JSON.parse(process.env.RELEASE_JSON || "{}");
+              if (typeof rel.body === "string") {
+                const metaMatch = rel.body.match(/<!--\s*ALSHAMS_OTA:(\{[\s\S]*?\})\s*-->/);
+                if (metaMatch) {
+                  const meta = JSON.parse(metaMatch[1]);
+                  if (Number(meta.versionCode) > maxCode) maxCode = Number(meta.versionCode);
+                }
+                const buildMatch = rel.body.match(/Build\s+(\d+)/i);
+                if (buildMatch && Number(buildMatch[1]) > maxCode) {
+                  maxCode = Number(buildMatch[1]);
+                }
+              }
+              if (Array.isArray(rel.assets)) {
+                for (const asset of rel.assets) {
+                  const m = String(asset?.name || "").match(/-b(\d+)\.apk$/i);
+                  if (m && Number(m[1]) > maxCode) {
+                    maxCode = Number(m[1]);
+                  }
+                }
+              }
+            } catch {}
+
             const runNum = Number(process.env.RUN_NUMBER || 1);
-            const nextCode = Math.max(prevCode + 1, runNum);
+            const nextCode = Math.max(maxCode + 1, runNum);
             const manualName = (process.env.INPUT_VERSION_NAME || "").trim();
             const nextName = manualName || `1.0.${nextCode}`;
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_code=${nextCode}\n`);
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_name=${nextName}\n`);
-            console.log(`Prepared Android version: ${nextName} (versionCode=${nextCode})`);
+            console.log(`Prepared Android version: ${nextName} (versionCode=${nextCode}, prevMax=${maxCode})`);
           '
 
       - name: Build Web Bundle & Prepare Native Android Project
@@ -231,60 +263,52 @@ jobs:
           path: release-apk/*.apk
           retention-days: 30
 
-      - name: Publish Permanent Direct Download Link on GitHub Release
+      - name: Publish Permanent Direct Download Link & Live OTA Manifest on GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
-        run: |
-          TAG="android-latest"
-          TITLE="تطبيق الشمساوية للأندرويد — أحدث إصدار (v${VERSION_NAME})"
-          NOTES="إصدار أندرويد موقّع وجاهز للتثبيت والتحديث المباشر فوق النسخة السابقة.
-          - رقم الإصدار: v${VERSION_NAME} (Build ${VERSION_CODE})
-          - رابط التحميل الدائم المباشر: https://github.com/${GITHUB_REPOSITORY}/releases/download/android-latest/alshamsawya-latest.apk"
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-            gh release upload "$TAG" \
-              "release-apk/alshamsawya-latest.apk" \
-              "release-apk/alshamsawya-v${VERSION_NAME}-b${VERSION_CODE}.apk" \
-              --clobber
-          else
-            gh release create "$TAG" \
-              "release-apk/alshamsawya-latest.apk" \
-              "release-apk/alshamsawya-v${VERSION_NAME}-b${VERSION_CODE}.apk" \
-              --title "$TITLE" \
-              --notes "$NOTES" \
-              --latest
-          fi
-
-      - name: Update OTA Version Manifest (public/android-ota.json)
-        env:
-          VERSION_CODE: ${{ steps.version.outputs.version_code }}
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
           REPO: ${{ github.repository }}
         run: |
+          UPDATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          export UPDATED_AT
+
           node -e '
             const fs = require("fs");
-            const otaPath = "public/android-ota.json";
             const payload = {
               appId: "com.alshams.craft",
               appName: "الشمساوية",
               versionCode: Number(process.env.VERSION_CODE),
               versionName: process.env.VERSION_NAME,
               downloadUrl: `https://github.com/${process.env.REPO}/releases/download/android-latest/alshamsawya-latest.apk`,
-              releaseNotesAr: `الإصدار v${process.env.VERSION_NAME} — تحديث مباشر لتطبيق الشمساوية مع جوهرة الشمساوية العايمة.`,
-              updatedAt: new Date().toISOString(),
+              releaseNotesAr: `الإصدار v${process.env.VERSION_NAME} — تحديث مباشر لتطبيق الشمساوية بتحسينات الأداء والمزامنة.`,
+              updatedAt: process.env.UPDATED_AT,
             };
-            fs.writeFileSync(otaPath, JSON.stringify(payload, null, 2) + "\n", "utf8");
+            fs.writeFileSync("release-apk/android-ota.json", JSON.stringify(payload, null, 2) + "\n", "utf8");
           '
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/android-ota.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(android): update OTA manifest to v${VERSION_NAME} (b${VERSION_CODE}) [skip ci]"
-            git push
+          TAG="android-latest"
+          TITLE="تطبيق الشمساوية للأندرويد — أحدث إصدار (v${VERSION_NAME})"
+          OTA_META="<!-- ALSHAMS_OTA:{\"versionCode\":${VERSION_CODE},\"versionName\":\"${VERSION_NAME}\",\"updatedAt\":\"${UPDATED_AT}\"} -->"
+          NOTES="إصدار أندرويد موقّع وجاهز للتثبيت والتحديث المباشر فوق النسخة السابقة.
+          - رقم الإصدار: v${VERSION_NAME} (Build ${VERSION_CODE})
+          - رابط التحميل الدائم المباشر: https://github.com/${GITHUB_REPOSITORY}/releases/download/android-latest/alshamsawya-latest.apk
+          ${OTA_META}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+            gh release upload "$TAG" \
+              "release-apk/alshamsawya-latest.apk" \
+              "release-apk/alshamsawya-v${VERSION_NAME}-b${VERSION_CODE}.apk" \
+              "release-apk/android-ota.json" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "release-apk/alshamsawya-latest.apk" \
+              "release-apk/alshamsawya-v${VERSION_NAME}-b${VERSION_CODE}.apk" \
+              "release-apk/android-ota.json" \
+              --title "$TITLE" \
+              --notes "$NOTES"
           fi
 
       - name: Clean Up Temporary Keystore File

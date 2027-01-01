@@ -12,6 +12,7 @@ import {
   ChevronUp,
   Info,
 } from 'lucide-react';
+import { fetchLatestAndroidOtaManifest } from '../../services/appUpdateService';
 
 const ANDROID_APK_URL =
   'https://github.com/Toptube/alshams-craft-supabase/releases/download/android-latest/alshamsawya-latest.apk';
@@ -90,8 +91,7 @@ export const AppDownloadMenuButton: React.FC<AppDownloadMenuButtonProps> = ({
   useEffect(() => {
     if (hidden) return;
     let active = true;
-    fetch('/android-ota.json', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
+    fetchLatestAndroidOtaManifest()
       .then((data) => {
         if (!active || !data) return;
         if (typeof data.versionName === 'string' && data.versionName.trim()) {

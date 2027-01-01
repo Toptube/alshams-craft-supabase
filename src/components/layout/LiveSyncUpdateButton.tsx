@@ -36,6 +36,7 @@ export const LiveSyncUpdateButton: React.FC<LiveSyncUpdateButtonProps> = ({
     prefetchedReady,
     checkNow,
     applyUpdate,
+    refreshCurrentPage,
     dismissBanner,
   } = useAppUpdateStatus();
 
@@ -43,20 +44,34 @@ export const LiveSyncUpdateButton: React.FC<LiveSyncUpdateButtonProps> = ({
   const showUpdateChip = (hasUpdate && !bannerDismissed) || Boolean(noticeText);
 
   const handleClick = async () => {
-    if (hasUpdate && isOnline) {
+    if (!isOnline) {
+      await checkNow(true);
+      return;
+    }
+
+    if (hasUpdate) {
       await applyUpdate();
       return;
     }
-    if (onManualSync && isOnline) {
+
+    if (onManualSync) {
       try {
         onManualSync();
       } catch {}
     }
-    if (platform === 'ios_safari' && isOnline && !hasUpdate) {
-      await checkNow(true);
+
+    const res = await checkNow(true);
+    if (res.hasUpdate) {
+      // On Web / Safari, user explicitly tapped Refresh — pull the fresh deployed bundle immediately!
+      if (platform === 'web_pwa' || platform === 'ios_safari') {
+        await applyUpdate();
+      }
+      // On Android APK / Electron Desktop, the Download badge & ready card appear right away for 1-tap install
       return;
     }
-    await checkNow(true);
+
+    // Already on latest version — still genuinely refresh the page fresh (no stale cache!) and show confirmation
+    await refreshCurrentPage(res.currentVersion);
   };
 
   const resolvedSizeClass = sizeClass || 'w-7 h-7 sm:w-8 sm:h-8';
