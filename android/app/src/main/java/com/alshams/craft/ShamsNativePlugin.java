@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Capacitor Native Bridge for Al-Shamsawya:
- * - Staged runtime permissions (POST_NOTIFICATIONS, SYSTEM_ALERT_WINDOW, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+ * - Unified real Android runtime permissions (POST_NOTIFICATIONS, RECORD_AUDIO, CAMERA,
+ *   ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION, SYSTEM_ALERT_WINDOW, BATTERY_OPTIMIZATIONS)
  * - Exposes Build.MANUFACTURER / BRAND / MODEL for OEM Keep-Alive guide
  * - Controls the single ShamsForegroundService & system-wide floating Jewel
  * - Syncs Jewel visibility preferences (inside/outside app) and categorized notification summary
@@ -35,6 +36,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
                 @Permission(
                         alias = "notifications",
                         strings = { Manifest.permission.POST_NOTIFICATIONS }
+                ),
+                @Permission(
+                        alias = "microphone",
+                        strings = { Manifest.permission.RECORD_AUDIO }
+                ),
+                @Permission(
+                        alias = "camera",
+                        strings = { Manifest.permission.CAMERA }
+                ),
+                @Permission(
+                        alias = "geolocation",
+                        strings = {
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                        }
                 )
         }
 )
@@ -76,14 +92,22 @@ public class ShamsNativePlugin extends Plugin {
         }
     }
 
+    private boolean hasPermissionGranted(Context ctx, String perm) {
+        return ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED;
+    }
+
     @PluginMethod
     public void checkPermissionsStatus(PluginCall call) {
         Context ctx = getContext();
         boolean notifGranted = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notifGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
-                    == PackageManager.PERMISSION_GRANTED;
+            notifGranted = hasPermissionGranted(ctx, Manifest.permission.POST_NOTIFICATIONS);
         }
+
+        boolean micGranted = hasPermissionGranted(ctx, Manifest.permission.RECORD_AUDIO);
+        boolean cameraGranted = hasPermissionGranted(ctx, Manifest.permission.CAMERA);
+        boolean geoGranted = hasPermissionGranted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+                || hasPermissionGranted(ctx, Manifest.permission.ACCESS_COARSE_LOCATION);
 
         boolean overlayGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(ctx);
 
@@ -95,6 +119,9 @@ public class ShamsNativePlugin extends Plugin {
 
         JSObject ret = new JSObject();
         ret.put("notifications", notifGranted);
+        ret.put("microphone", micGranted);
+        ret.put("camera", cameraGranted);
+        ret.put("geolocation", geoGranted);
         ret.put("overlay", overlayGranted);
         ret.put("batteryOptimization", batteryExempt);
         ret.put("serviceRunning", ShamsForegroundService.isRunning());
@@ -116,7 +143,7 @@ public class ShamsNativePlugin extends Plugin {
             call.resolve(ret);
             return;
         }
-        if (getPermissionState("notifications") == PermissionState.GRANTED) {
+        if (hasPermissionGranted(getContext(), Manifest.permission.POST_NOTIFICATIONS)) {
             JSObject ret = new JSObject();
             ret.put("granted", true);
             call.resolve(ret);
@@ -127,7 +154,73 @@ public class ShamsNativePlugin extends Plugin {
 
     @PermissionCallback
     private void notificationsPermsCallback(PluginCall call) {
-        boolean granted = getPermissionState("notifications") == PermissionState.GRANTED;
+        boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || hasPermissionGranted(getContext(), Manifest.permission.POST_NOTIFICATIONS)
+                || getPermissionState("notifications") == PermissionState.GRANTED;
+        JSObject ret = new JSObject();
+        ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestMicrophonePermission(PluginCall call) {
+        if (hasPermissionGranted(getContext(), Manifest.permission.RECORD_AUDIO)) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("microphone", call, "microphonePermsCallback");
+    }
+
+    @PermissionCallback
+    private void microphonePermsCallback(PluginCall call) {
+        boolean granted = hasPermissionGranted(getContext(), Manifest.permission.RECORD_AUDIO)
+                || getPermissionState("microphone") == PermissionState.GRANTED;
+        JSObject ret = new JSObject();
+        ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestCameraPermission(PluginCall call) {
+        if (hasPermissionGranted(getContext(), Manifest.permission.CAMERA)) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("camera", call, "cameraPermsCallback");
+    }
+
+    @PermissionCallback
+    private void cameraPermsCallback(PluginCall call) {
+        boolean granted = hasPermissionGranted(getContext(), Manifest.permission.CAMERA)
+                || getPermissionState("camera") == PermissionState.GRANTED;
+        JSObject ret = new JSObject();
+        ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestGeolocationPermission(PluginCall call) {
+        Context ctx = getContext();
+        if (hasPermissionGranted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+                || hasPermissionGranted(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("geolocation", call, "geolocationPermsCallback");
+    }
+
+    @PermissionCallback
+    private void geolocationPermsCallback(PluginCall call) {
+        Context ctx = getContext();
+        boolean granted = hasPermissionGranted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+                || hasPermissionGranted(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
+                || getPermissionState("geolocation") == PermissionState.GRANTED;
         JSObject ret = new JSObject();
         ret.put("granted", granted);
         call.resolve(ret);
@@ -192,6 +285,29 @@ public class ShamsNativePlugin extends Plugin {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         boolean opened = false;
         try {
+            ctx.startActivity(intent);
+            opened = true;
+        } catch (Exception ignored) {
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", opened);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openExternalAuthUrl(PluginCall call) {
+        String rawUrl = call.getString("url", "");
+        if (rawUrl == null || (!rawUrl.startsWith("https://") && !rawUrl.startsWith("http://"))) {
+            JSObject ret = new JSObject();
+            ret.put("opened", false);
+            call.resolve(ret);
+            return;
+        }
+        Context ctx = getContext();
+        boolean opened = false;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(intent);
             opened = true;
         } catch (Exception ignored) {

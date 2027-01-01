@@ -56,6 +56,7 @@ const REQUIRED_PERMISSIONS = [
   'android.permission.ACCESS_FINE_LOCATION',
   'android.permission.ACCESS_COARSE_LOCATION',
   'android.permission.RECORD_AUDIO',
+  'android.permission.CAMERA',
   'android.permission.MODIFY_AUDIO_SETTINGS',
   'android.permission.USE_BIOMETRIC',
   'android.permission.USE_FINGERPRINT',

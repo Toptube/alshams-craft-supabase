@@ -8,8 +8,6 @@
     "allowNavigation": [
       "*.supabase.co",
       "*.googleapis.com",
-      "accounts.google.com",
-      "*.google.com",
       "*.workers.dev",
       "alshamsawya.egcraft.workers.dev",
       "alshamsawiyah.ai.studio"

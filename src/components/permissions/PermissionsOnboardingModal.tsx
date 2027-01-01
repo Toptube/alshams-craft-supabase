@@ -37,8 +37,12 @@ import {
   isAndroidNativeApp,
   getNativePermissionsStatus,
   requestNativeNotifications,
+  requestNativeMicrophone,
+  requestNativeCamera,
+  requestNativeGeolocation,
   requestNativeOverlay,
   requestNativeBatteryExemption,
+  ensureUnifiedNativeService,
   openNativeAppSettings,
   setNativeJewelVisibilityMode,
   NativePermissionsStatus,
@@ -192,7 +196,7 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     isSuperAdmin: profile ? isUserAdmin(profile) : false,
   };
 
-  // Resolve real status per permission
+  // Resolve real status per permission (uses real Android OS runtime status inside APK!)
   const resolveNotificationStatus = (): PermissionRowStatus => {
     if (isAndroidNative && nativePerms) {
       return nativePerms.notifications ? 'granted' : 'prompt';
@@ -206,6 +210,9 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
   };
 
   const resolveMicStatus = (): PermissionRowStatus => {
+    if (isAndroidNative && nativePerms && typeof nativePerms.microphone === 'boolean') {
+      return nativePerms.microphone ? 'granted' : 'prompt';
+    }
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       return 'unsupported';
     }
@@ -213,6 +220,9 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
   };
 
   const resolveCameraStatus = (): PermissionRowStatus => {
+    if (isAndroidNative && nativePerms && typeof nativePerms.camera === 'boolean') {
+      return nativePerms.camera ? 'granted' : 'prompt';
+    }
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       return 'unsupported';
     }
@@ -220,6 +230,9 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
   };
 
   const resolveGeoStatus = (): PermissionRowStatus => {
+    if (isAndroidNative && nativePerms && typeof nativePerms.geolocation === 'boolean') {
+      return nativePerms.geolocation ? 'granted' : 'prompt';
+    }
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       return 'unsupported';
     }
@@ -229,6 +242,10 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
   };
 
   const resolveStorageStatus = (): PermissionRowStatus => {
+    // Native Android APK app storage is permanently owned by the OS app container
+    if (isAndroidNative) {
+      return 'granted';
+    }
     if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
       return 'unsupported';
     }
@@ -322,7 +339,24 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
       if (key === 'notifications') {
         unlockAudioEngine();
         if (isAndroidNative) {
-          await requestNativeNotifications();
+          const nativeGranted = await requestNativeNotifications();
+          if (nativeGranted) {
+            localStorage.setItem('alshams_notifications_granted', 'true');
+            await ensureUnifiedNativeService().catch(() => false);
+            await subscribeToWebPush(pushIdentity).catch(() => false);
+            if (!silent) {
+              playSuccessSound();
+              showTempNotice('success', 'تم تفعيل إذن الإشعارات بنجاح.');
+            }
+            return true;
+          }
+          if (!silent) {
+            showTempNotice(
+              'warn',
+              'لم يتم السماح بالإشعارات — يمكنك تفعيلها من «افتح إعدادات الجهاز».'
+            );
+          }
+          return false;
         }
         await registerServiceWorker().catch(() => null);
         const granted = await requestNotificationPermission();
@@ -345,7 +379,9 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
       }
 
       if (key === 'microphone') {
-        const granted = await requestMicrophonePermission();
+        const granted = isAndroidNative
+          ? await requestNativeMicrophone()
+          : await requestMicrophonePermission();
         if (granted) {
           if (!silent) {
             playSuccessSound();
@@ -356,14 +392,16 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
         if (!silent) {
           showTempNotice(
             'warn',
-            'تعذر تفعيل الميكروفون — تأكد من السماح به من إعدادات الجهاز أو المتصفح.'
+            'تعذر تفعيل الميكروفون — تأكد من السماح به من إعدادات الجهاز.'
           );
         }
         return false;
       }
 
       if (key === 'camera') {
-        const granted = await requestCameraPermission();
+        const granted = isAndroidNative
+          ? await requestNativeCamera()
+          : await requestCameraPermission();
         if (granted) {
           if (!silent) {
             playSuccessSound();
@@ -374,13 +412,36 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
         if (!silent) {
           showTempNotice(
             'warn',
-            'تعذر تفعيل الكاميرا — تأكد من السماح بها من إعدادات الجهاز أو المتصفح.'
+            'تعذر تفعيل الكاميرا — تأكد من السماح بها من إعدادات الجهاز.'
           );
         }
         return false;
       }
 
       if (key === 'geolocation') {
+        if (isAndroidNative) {
+          const nativeGeo = await requestNativeGeolocation();
+          if (nativeGeo) {
+            // Capture coordinates softly in the background without failing permission if indoors
+            void requestGeolocationPermission()
+              .then((loc) => {
+                if (loc) setLocationDetails(loc);
+              })
+              .catch(() => {});
+            if (!silent) {
+              playSuccessSound();
+              showTempNotice('success', 'تم تفعيل إذن الموقع بنجاح.');
+            }
+            return true;
+          }
+          if (!silent) {
+            showTempNotice(
+              'warn',
+              'لم يتم السماح بقراءة الموقع — تأكد من السماح به من إعدادات الجهاز.'
+            );
+          }
+          return false;
+        }
         const loc = await requestGeolocationPermission();
         if (loc) {
           setLocationDetails(loc);
@@ -400,6 +461,7 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
       }
 
       if (key === 'persistentStorage') {
+        if (isAndroidNative) return true;
         const persisted = await requestPersistentStorage();
         if (persisted) {
           if (!silent) {
@@ -502,36 +564,46 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
       return;
     }
 
-    // Turning ON: request permissions strictly sequentially one by one (never simultaneously)
+    // Turning ON: request permissions strictly sequentially using fresh OS state before each step
     cancelMasterRef.current = false;
     setMasterSwitchRequested(true);
     setMasterRunning(true);
 
-    // Enable sound & vibration softly alongside permissions
     setSoundEnabled(true);
     setSoundOn(true);
     setVibrationEnabled(true);
     setVibrationOn(true);
 
-    const sequence: PermissionKey[] = [
-      'notifications',
-      'microphone',
-      'camera',
-      'geolocation',
-      'persistentStorage',
-      ...(isAndroidNative ? (['overlay', 'batteryOptimization'] as PermissionKey[]) : []),
-    ];
+    const sequence: PermissionKey[] = isAndroidNative
+      ? ['notifications', 'microphone', 'camera', 'geolocation', 'overlay', 'batteryOptimization']
+      : ['notifications', 'microphone', 'camera', 'geolocation', 'persistentStorage'];
 
     let newlyGranted = 0;
 
     for (const key of sequence) {
       if (cancelMasterRef.current) break;
 
-      const currentRow = allRows.find((r) => r.key === key);
-      if (!currentRow || currentRow.status === 'granted' || currentRow.status === 'unsupported') {
-        continue;
-      }
-      if (currentRow.status === 'denied') {
+      const latest = await refreshStatuses();
+      const isAlreadyGranted = (() => {
+        if (isAndroidNative && latest.nativeState) {
+          if (key === 'notifications') return Boolean(latest.nativeState.notifications);
+          if (key === 'microphone') return Boolean(latest.nativeState.microphone);
+          if (key === 'camera') return Boolean(latest.nativeState.camera);
+          if (key === 'geolocation') return Boolean(latest.nativeState.geolocation);
+          if (key === 'overlay') return Boolean(latest.nativeState.overlay);
+          if (key === 'batteryOptimization') return Boolean(latest.nativeState.batteryOptimization);
+          if (key === 'persistentStorage') return true;
+        }
+        const b = latest.browserState;
+        if (key === 'notifications') return b.notifications === 'granted';
+        if (key === 'microphone') return b.microphone === 'granted';
+        if (key === 'camera') return b.camera === 'granted';
+        if (key === 'geolocation') return b.geolocation === 'granted';
+        if (key === 'persistentStorage') return Boolean(b.persistentStorage);
+        return false;
+      })();
+
+      if (isAlreadyGranted) {
         continue;
       }
 
@@ -539,10 +611,16 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
       if (ok) newlyGranted += 1;
 
       if (cancelMasterRef.current) break;
-      await sleep(250);
+
+      // On Android, overlay / battery open external system settings; stop cleanly so user returns to app
+      if (isAndroidNative && (key === 'overlay' || key === 'batteryOptimization')) {
+        break;
+      }
+      await sleep(260);
     }
 
     setMasterRunning(false);
+    setMasterSwitchRequested(false);
     await refreshStatuses();
 
     if (cancelMasterRef.current) {
@@ -553,12 +631,12 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
       playSuccessSound();
       showTempNotice(
         'success',
-        `تم الانتهاء من تفعيل الأذونات بالتتابع بنجاح (تم منح ${newlyGranted} إذن جديد).`
+        `تم تفعيل الأذونات بنجاح (تم منح ${newlyGranted} إذن جديد).`
       );
     } else {
       showTempNotice(
         'info',
-        'تمت مراجعة جميع الأذونات المتاحة على جهازك — يمكنك تعديل أي إذن مرفوض من «افتح إعدادات الجهاز».'
+        'تمت مراجعة جميع الأذونات على جهازك — يمكنك تعديل أي إذن مرفوض من «افتح إعدادات الجهاز».'
       );
     }
   };

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Layers, Menu, Moon, Sun, UserPlus } from 'lucide-react';
+import { Layers, LogIn, Menu, Moon, Sun } from 'lucide-react';
 import { AlShamsAudioPlayer, type AlShamsAudioPlayerHandle } from './AlShamsAudioPlayer';
 import { LandingBrandMark } from './LandingBrandMark';
 import { LandingSystemsDrawer } from './LandingSystemsShowcase';
@@ -259,17 +259,17 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
             </button>
           </nav>
 
-          {/* Zone 3 (End): Compact Icon Controls — Start Free + Audio + Download + Language + Theme */}
+          {/* Zone 3 (End): Compact Icon Controls — Sign In + Audio + Download + Language + Theme */}
           <div className="flex items-center gap-0.5 min-[375px]:gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={onOpenRegister}
-              aria-label={isEn ? 'Start Free — Create Account' : 'ابدأ مجاناً — افتح حسابك'}
-              title={isEn ? 'Start Free' : 'ابدأ مجاناً'}
+              onClick={onOpenLogin}
+              aria-label={isEn ? 'Sign In' : 'تسجيل الدخول'}
+              title={isEn ? 'Sign In' : 'تسجيل الدخول'}
               style={{ backgroundColor: theme.accentBg, color: theme.accentInk }}
               className={`w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9 ${theme.buttonRadius} inline-flex items-center justify-center shrink-0 hover:opacity-90 transition cursor-pointer shadow-xs active:scale-95`}
             >
-              <UserPlus className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
+              <LogIn className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
             </button>
 
             {!isPreview && (

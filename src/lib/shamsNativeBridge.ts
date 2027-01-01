@@ -3,6 +3,9 @@ import { App as CapApp } from '@capacitor/app';
 
 export interface NativePermissionsStatus {
   notifications: boolean;
+  microphone?: boolean;
+  camera?: boolean;
+  geolocation?: boolean;
   overlay: boolean;
   batteryOptimization: boolean;
   serviceRunning: boolean;
@@ -37,9 +40,13 @@ export interface JewelNotificationSummary {
 interface ShamsNativePluginInterface {
   checkPermissionsStatus(): Promise<NativePermissionsStatus>;
   requestNotificationPermission(): Promise<{ granted: boolean }>;
+  requestMicrophonePermission(): Promise<{ granted: boolean }>;
+  requestCameraPermission(): Promise<{ granted: boolean }>;
+  requestGeolocationPermission(): Promise<{ granted: boolean }>;
   requestOverlayPermission(): Promise<{ granted?: boolean; openedSettings?: boolean }>;
   requestBatteryOptimizationExemption(): Promise<{ granted?: boolean; openedSettings?: boolean }>;
   openAppSettings(): Promise<{ opened?: boolean }>;
+  openExternalAuthUrl(options: { url: string }): Promise<{ opened?: boolean }>;
   startUnifiedService(): Promise<{ started: boolean }>;
   setOverlayJewelVisible(options: { visible: boolean }): Promise<{ visible: boolean }>;
   setJewelVisibilityMode(options: {
@@ -59,6 +66,7 @@ interface ShamsNativePluginInterface {
 const ShamsNative = registerPlugin<ShamsNativePluginInterface>('ShamsNative');
 
 export const OPEN_KEEP_ALIVE_GUIDE_EVENT = 'alshams_open_keep_alive_guide';
+export const CLOUDFLARE_LIVE_URL = 'https://alshamsawya.egcraft.workers.dev';
 
 export function openKeepAliveGuideModal(): void {
   if (typeof window === 'undefined') return;
@@ -86,6 +94,36 @@ export async function requestNativeNotifications(): Promise<boolean> {
   if (!isAndroidNativeApp()) return true;
   try {
     const res = await ShamsNative.requestNotificationPermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+
+export async function requestNativeMicrophone(): Promise<boolean> {
+  if (!isAndroidNativeApp()) return true;
+  try {
+    const res = await ShamsNative.requestMicrophonePermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+
+export async function requestNativeCamera(): Promise<boolean> {
+  if (!isAndroidNativeApp()) return true;
+  try {
+    const res = await ShamsNative.requestCameraPermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+
+export async function requestNativeGeolocation(): Promise<boolean> {
+  if (!isAndroidNativeApp()) return true;
+  try {
+    const res = await ShamsNative.requestGeolocationPermission();
     return Boolean(res?.granted);
   } catch {
     return false;
@@ -122,6 +160,24 @@ export async function openNativeAppSettings(): Promise<boolean> {
   }
 }
 
+export async function openNativeExternalUrl(url: string): Promise<boolean> {
+  if (!url) return false;
+  if (isAndroidNativeApp()) {
+    try {
+      const res = await ShamsNative.openExternalAuthUrl({ url });
+      if (res?.opened) return true;
+    } catch {
+      // Fallback for older APK builds
+    }
+  }
+  try {
+    window.open(url, '_system');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureUnifiedNativeService(): Promise<boolean> {
   if (!isAndroidNativeApp()) return false;
   try {
@@ -152,7 +208,6 @@ export async function setNativeJewelVisibilityMode(options: {
       showOutsideApp: Boolean(options.showOutsideApp),
     });
   } catch {
-    // Fallback for older APK builds that only expose setOverlayJewelVisible
     try {
       await ShamsNative.setOverlayJewelVisible({ visible: Boolean(options.showOutsideApp) });
     } catch {
@@ -198,7 +253,6 @@ export async function setNativeJewelSummary(summary: JewelNotificationSummary): 
   try {
     await ShamsNative.setJewelNotificationSummary(normalized);
   } catch {
-    // Fallback for older APK builds
     await setNativeJewelBadge(normalized.total);
   }
 }

@@ -37,6 +37,11 @@ import {
 } from 'lucide-react';
 
 import { navigateCleanPath } from '../../lib/appRoutes';
+import {
+  CLOUDFLARE_LIVE_URL,
+  isAndroidNativeApp,
+  openNativeExternalUrl,
+} from '../../lib/shamsNativeBridge';
 
 interface AuthGatewayProps {
   onAuthenticated: (profile: UserProfile) => void;
@@ -572,10 +577,12 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
         }
       } catch {}
 
-      const { error } = await supabase.auth.signInWithOAuth({
+      const isAndroid = isAndroidNativeApp();
+      const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: isAndroid ? CLOUDFLARE_LIVE_URL : window.location.origin,
+          skipBrowserRedirect: isAndroid,
           queryParams: {
             access_type: 'offline',
             prompt: 'select_account',
@@ -588,6 +595,18 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
           errRes.arabicMessage ||
             'تعذر الاتصال بتسجيل الدخول عبر Google، تأكد من تفعيل مزود Google في إعدادات المنصة.'
         );
+        setGoogleLoading(false);
+      } else if (isAndroid) {
+        if (data?.url) {
+          const opened = await openNativeExternalUrl(data.url);
+          if (!opened) {
+            setErrorMsg(
+              'تعذر فتح المتصفح لإتمام الدخول بحساب Google. يمكنك الدخول مباشرة بالبريد الإلكتروني وكلمة المرور.'
+            );
+          }
+        } else {
+          setErrorMsg('تعذر تجهيز رابط تسجيل الدخول عبر Google.');
+        }
         setGoogleLoading(false);
       }
     } catch (err: any) {
@@ -629,10 +648,12 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
         }
       } catch {}
 
-      const { error } = await supabase.auth.signInWithOAuth({
+      const isAndroid = isAndroidNativeApp();
+      const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'facebook',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: isAndroid ? CLOUDFLARE_LIVE_URL : window.location.origin,
+          skipBrowserRedirect: isAndroid,
           scopes: 'email,public_profile',
         },
       });
@@ -642,6 +663,11 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
           errRes.arabicMessage ||
             'تعذر الاتصال بتسجيل الدخول عبر Facebook، تأكد من تفعيل مزود Facebook في إعدادات Supabase.'
         );
+        setFacebookLoading(false);
+      } else if (isAndroid) {
+        if (data?.url) {
+          await openNativeExternalUrl(data.url);
+        }
         setFacebookLoading(false);
       }
     } catch (err: any) {
@@ -666,8 +692,11 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({
     setForgotLoading(true);
     let shouldCooldown = false;
     try {
+      const recoveryOrigin = isAndroidNativeApp()
+        ? CLOUDFLARE_LIVE_URL
+        : window.location.origin;
       const { error } = await supabase.auth.resetPasswordForEmail(clean, {
-        redirectTo: `${window.location.origin}/?recovery=1`,
+        redirectTo: `${recoveryOrigin}/?recovery=1`,
       });
 
       if (error) {

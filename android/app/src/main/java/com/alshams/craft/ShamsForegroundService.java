@@ -23,7 +23,6 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
-import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -45,9 +44,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Single Unified Foreground Service for Al-Shamsawya (mediaPlayback|specialUse).
  * Carries BOTH:
- *  1) System-wide floating Al-Shamsawya Jewel (new transparent Falcon icon + rotating gear ring,
- *     smooth edge-peek idle tucking, persisted drag position, and floating categorized notification strip
- *     that stays over other apps without forcing the user into the app)
+ *  1) System-wide floating Al-Shamsawya Jewel — IDENTICAL circular 11-action radial hub
+ *     as the in-app Jewel, instant single-tap opening, smooth edge-peek idle tucking,
+ *     new transparent Falcon PNG icon, and live red unread badges per action.
  *  2) Live background notifications & sync keep-alive
  *
  * Guarantees strictly ONE persistent notification in the Android notification shade.
@@ -110,16 +109,11 @@ public class ShamsForegroundService extends Service {
     private TextView badgeView;
     private WindowManager.LayoutParams overlayParams;
     private ObjectAnimator gearAnimator;
+    private ObjectAnimator radialGearAnimator;
     private ValueAnimator edgeAnimator;
 
-    // Floating notification strip (shown over other apps when tapping Jewel — does NOT force entering the app)
-    private LinearLayout floatingBarRoot;
-    private WindowManager.LayoutParams floatingBarParams;
-    private TextView previewTitleView;
-    private TextView previewBodyView;
-    private TextView previewActionBtn;
-    private LinearLayout previewCard;
-    private String selectedCategoryKey = "all";
+    // Fullscreen circular 11-action Radial Hub (exact visual & functional parity with in-app AlShamsJewel)
+    private FrameLayout radialMenuRoot;
 
     private volatile int currentBadgeCount = 0;
     private volatile int privateStoreCount = 0;
@@ -133,13 +127,40 @@ public class ShamsForegroundService extends Service {
 
     private boolean isTuckedToEdge = false;
     private boolean isTuckedLeft = false;
-    private int lastUntuckedX = 0;
     private long lastSoundPlayedAt = 0L;
+
+    private static class RadialItemSpec {
+        final String actionId;
+        final String shortLabel;
+        final String glyph;
+        final String bgHex;
+        final String borderHex;
+        final String textHex;
+        final int badgeCount;
+
+        RadialItemSpec(
+                String actionId,
+                String shortLabel,
+                String glyph,
+                String bgHex,
+                String borderHex,
+                String textHex,
+                int badgeCount
+        ) {
+            this.actionId = actionId;
+            this.shortLabel = shortLabel;
+            this.glyph = glyph;
+            this.bgHex = bgHex;
+            this.borderHex = borderHex;
+            this.textHex = textHex;
+            this.badgeCount = badgeCount;
+        }
+    }
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable dimRunnable = () -> {
-        if (floatingBarRoot != null) {
-            return; // Keep awake while floating notification strip is expanded
+        if (radialMenuRoot != null) {
+            return; // Keep awake while radial menu is open
         }
         if (iconGroup != null) {
             iconGroup.animate().alpha(IDLE_ALPHA).setDuration(360).start();
@@ -344,8 +365,8 @@ public class ShamsForegroundService extends Service {
             }
             mainHandler.post(() -> {
                 updateBadgeView(currentBadgeCount);
-                if (floatingBarRoot != null) {
-                    showFloatingNotificationBar();
+                if (radialMenuRoot != null) {
+                    showRadialMenuOverlay();
                 }
                 if (currentBadgeCount > previousCount && !APP_IN_FOREGROUND) {
                     notifyIncomingBackgroundAlert();
@@ -359,12 +380,6 @@ public class ShamsForegroundService extends Service {
         return START_STICKY;
     }
 
-    /**
-     * Native WindowManager overlay is displayed ONLY when the app is in the background/closed
-     * AND the user enabled "إظهار جوهرة الشمساوية خارج التطبيق (بعد الإغلاق)".
-     * Inside the app, AlShamsJewel.tsx manages in-app visibility via "إظهار داخل التطبيق",
-     * preventing duplicate overlapping jewels.
-     */
     private void refreshOverlayVisibilityForCurrentState() {
         mainHandler.post(() -> {
             if (APP_IN_FOREGROUND) {
@@ -469,6 +484,17 @@ public class ShamsForegroundService extends Service {
         return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
+    private int resolveFalconDrawableRes() {
+        int res = getResources().getIdentifier("jewel_falcon_icon", "drawable", getPackageName());
+        if (res == 0) {
+            res = getResources().getIdentifier("falcon_mascot_transparent", "drawable", getPackageName());
+        }
+        if (res == 0) {
+            res = getResources().getIdentifier("alshams_falcon_emblem", "drawable", getPackageName());
+        }
+        return res;
+    }
+
     private void ensureOverlayAttached() {
         if (overlayRoot != null || windowManager == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
@@ -477,6 +503,7 @@ public class ShamsForegroundService extends Service {
 
         int sizePx = dpToPx(64);
         int innerSizePx = dpToPx(46);
+        int dragThresholdPx = dpToPx(18);
 
         FrameLayout container = new FrameLayout(this);
         container.setClipChildren(false);
@@ -504,15 +531,8 @@ public class ShamsForegroundService extends Service {
         FrameLayout.LayoutParams gearLp = new FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER);
         group.addView(gearRing, gearLp);
 
-        // New user-provided transparent Falcon PNG icon (image asset only)
         ImageView falconView = new ImageView(this);
-        int falconRes = getResources().getIdentifier("jewel_falcon_icon", "drawable", getPackageName());
-        if (falconRes == 0) {
-            falconRes = getResources().getIdentifier("falcon_mascot_transparent", "drawable", getPackageName());
-        }
-        if (falconRes == 0) {
-            falconRes = getResources().getIdentifier("alshams_falcon_emblem", "drawable", getPackageName());
-        }
+        int falconRes = resolveFalconDrawableRes();
         if (falconRes != 0) {
             falconView.setImageResource(falconRes);
         }
@@ -525,7 +545,7 @@ public class ShamsForegroundService extends Service {
         FrameLayout.LayoutParams groupLp = new FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER);
         container.addView(group, groupLp);
 
-        // Red circular notification count badge (always legible & peeking cleanly when tucked)
+        // Red circular notification count badge
         TextView badge = new TextView(this);
         GradientDrawable badgeBg = new GradientDrawable();
         badgeBg.setShape(GradientDrawable.RECTANGLE);
@@ -581,7 +601,6 @@ public class ShamsForegroundService extends Service {
         overlayParams.gravity = Gravity.TOP | Gravity.START;
         overlayParams.x = Math.max(0, Math.min(savedX, Math.max(0, dm.widthPixels - sizePx)));
         overlayParams.y = Math.max(dpToPx(32), Math.min(savedY, Math.max(dpToPx(32), dm.heightPixels - sizePx - dpToPx(48))));
-        lastUntuckedX = overlayParams.x;
         isTuckedToEdge = false;
 
         container.setOnTouchListener(new View.OnTouchListener() {
@@ -613,40 +632,43 @@ public class ShamsForegroundService extends Service {
                         moved = false;
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        int dx = Math.round(event.getRawX() - initialTouchX);
-                        int dy = Math.round(event.getRawY() - initialTouchY);
-                        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+                        float dx = event.getRawX() - initialTouchX;
+                        float dy = event.getRawY() - initialTouchY;
+                        if (!moved && Math.hypot(dx, dy) > dragThresholdPx) {
                             moved = true;
-                            removeFloatingBar();
+                            removeRadialMenuOverlay();
                         }
-                        DisplayMetrics currentDm = getResources().getDisplayMetrics();
-                        overlayParams.x = Math.max(0, Math.min(initialX + dx, Math.max(0, currentDm.widthPixels - sizePx)));
-                        overlayParams.y = Math.max(dpToPx(24), Math.min(initialY + dy, Math.max(dpToPx(24), currentDm.heightPixels - sizePx - dpToPx(32))));
-                        lastUntuckedX = overlayParams.x;
-                        if (windowManager != null && overlayRoot != null) {
-                            windowManager.updateViewLayout(overlayRoot, overlayParams);
+                        if (moved) {
+                            DisplayMetrics currentDm = getResources().getDisplayMetrics();
+                            overlayParams.x = Math.max(0, Math.min(initialX + Math.round(dx), Math.max(0, currentDm.widthPixels - sizePx)));
+                            overlayParams.y = Math.max(dpToPx(24), Math.min(initialY + Math.round(dy), Math.max(dpToPx(24), currentDm.heightPixels - sizePx - dpToPx(32))));
+                            if (windowManager != null && overlayRoot != null) {
+                                windowManager.updateViewLayout(overlayRoot, overlayParams);
+                            }
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
                         if (moved) {
-                            lastUntuckedX = overlayParams.x;
                             prefs.edit()
                                     .putInt(KEY_POS_X, overlayParams.x)
                                     .putInt(KEY_POS_Y, overlayParams.y)
                                     .apply();
                             scheduleDim(IDLE_DELAY_MS);
                         } else {
-                            // Tap toggles floating categorized notification strip right over current app!
-                            if (floatingBarRoot != null) {
-                                removeFloatingBar();
+                            // Single tap immediately opens the exact same 11-action circular radial hub!
+                            if (wasTuckedOnDown) {
+                                untuckFromEdge();
+                            }
+                            if (radialMenuRoot != null) {
+                                removeRadialMenuOverlay();
                                 scheduleDim(IDLE_DELAY_MS);
                             } else {
-                                if (wasTuckedOnDown) {
-                                    untuckFromEdge();
-                                }
-                                showFloatingNotificationBar();
+                                showRadialMenuOverlay();
                             }
                         }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        scheduleDim(IDLE_DELAY_MS);
                         return true;
                     default:
                         return false;
@@ -682,7 +704,7 @@ public class ShamsForegroundService extends Service {
         int startX = overlayParams.x;
         if (startX == targetX) return;
         edgeAnimator = ValueAnimator.ofInt(startX, targetX);
-        edgeAnimator.setDuration(280L);
+        edgeAnimator.setDuration(260L);
         edgeAnimator.setInterpolator(new DecelerateInterpolator());
         edgeAnimator.addUpdateListener(anim -> {
             if (overlayRoot == null || overlayParams == null || windowManager == null) return;
@@ -706,7 +728,6 @@ public class ShamsForegroundService extends Service {
                 ? -Math.round(sizePx * 0.62f)
                 : (dm.widthPixels - Math.round(sizePx * 0.38f));
 
-        // Position unread badge on the visible inner side so it peeks clearly from screen edge
         if (badgeView != null && badgeView.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) badgeView.getLayoutParams();
             lp.gravity = Gravity.TOP | (goLeft ? Gravity.RIGHT : Gravity.LEFT);
@@ -724,400 +745,251 @@ public class ShamsForegroundService extends Service {
                 ? dpToPx(8)
                 : Math.max(dpToPx(8), dm.widthPixels - sizePx - dpToPx(8));
         isTuckedToEdge = false;
-        lastUntuckedX = targetX;
         animateOverlayX(targetX);
     }
 
-    private void showFloatingNotificationBar() {
+    /**
+     * Exact same 11-action Circular Radial Hub as the in-app AlShamsJewel.tsx!
+     * Opens over any app on single tap, displays all 11 circular buttons with live red badges,
+     * and launches directly into the chosen section on tap.
+     */
+    private void showRadialMenuOverlay() {
         if (windowManager == null || overlayParams == null) return;
-        removeFloatingBar();
+        removeRadialMenuOverlay();
         mainHandler.removeCallbacks(dimRunnable);
 
+        if (overlayRoot != null) {
+            overlayRoot.setVisibility(View.INVISIBLE);
+        }
+
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        int barWidth = Math.min(dpToPx(326), Math.max(dpToPx(260), dm.widthPixels - dpToPx(24)));
+        int vpW = dm.widthPixels;
+        int vpH = dm.heightPixels;
+        int radiusPx = dpToPx(vpW < dpToPx(400) ? 120 : 134);
+        int safeMargin = radiusPx + dpToPx(46);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        GradientDrawable rootBg = new GradientDrawable();
-        rootBg.setShape(GradientDrawable.RECTANGLE);
-        rootBg.setCornerRadius(dpToPx(18));
-        rootBg.setColor(Color.parseColor("#F50B2C2D"));
-        rootBg.setStroke(dpToPx(1), Color.parseColor("#CCFBBF24"));
-        root.setBackground(rootBg);
-        int pad = dpToPx(10);
-        root.setPadding(pad, pad, pad, pad);
+        int rawCenterX = overlayParams.x + overlayParams.width / 2;
+        int rawCenterY = overlayParams.y + overlayParams.height / 2;
+        int centerX = Math.min(Math.max(rawCenterX, safeMargin), Math.max(safeMargin, vpW - safeMargin));
+        int centerY = Math.min(Math.max(rawCenterY, safeMargin + dpToPx(16)), Math.max(safeMargin + dpToPx(16), vpH - safeMargin - dpToPx(24)));
 
-        // Header row: Brand title + close button
-        LinearLayout headerRow = new LinearLayout(this);
-        headerRow.setOrientation(LinearLayout.HORIZONTAL);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView titleTv = new TextView(this);
-        titleTv.setText("إشعارات الشمساوية العايمة");
-        titleTv.setTextColor(Color.parseColor("#FBBF24"));
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f
-        );
-        headerRow.addView(titleTv, titleLp);
-
-        TextView closeBtn = new TextView(this);
-        closeBtn.setText("✕");
-        closeBtn.setTextColor(Color.parseColor("#E2E8F0"));
-        closeBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        closeBtn.setGravity(Gravity.CENTER);
-        closeBtn.setPadding(dpToPx(8), dpToPx(2), dpToPx(8), dpToPx(2));
-        closeBtn.setOnClickListener(v -> {
-            removeFloatingBar();
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setBackgroundColor(Color.parseColor("#99061518"));
+        backdrop.setClipChildren(false);
+        backdrop.setClipToPadding(false);
+        backdrop.setOnClickListener(v -> {
+            removeRadialMenuOverlay();
             scheduleDim(IDLE_DELAY_MS);
         });
-        headerRow.addView(closeBtn);
-        root.addView(headerRow);
 
-        // Row of floating category icons with individual live badges
-        LinearLayout iconsRow = new LinearLayout(this);
-        iconsRow.setOrientation(LinearLayout.HORIZONTAL);
-        iconsRow.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        rowLp.topMargin = dpToPx(8);
-        root.addView(iconsRow, rowLp);
+        RadialItemSpec[] items = new RadialItemSpec[] {
+                new RadialItemSpec("notifications", "الإشعارات", "\uD83D\uDD14", "#D97706", "#FDE68A", "#FFFFFF", generalCount + publicMarketCount),
+                new RadialItemSpec("shamousa", "شموسة", "\u2728", "#EA580C", "#FDBA74", "#FFFFFF", 0),
+                new RadialItemSpec("falcon", "صقر AI", "\uD83E\uDD85", "#0369A1", "#7DD3FC", "#FFFFFF", 0),
+                new RadialItemSpec("store_orders", "الطلبات", "\uD83D\uDECD", "#047857", "#6EE7B7", "#FFFFFF", privateStoreCount),
+                new RadialItemSpec("admin_messages", "الأدمن", "\u2709", "#BE123C", "#FDA4AF", "#FFFFFF", adminMessagesCount),
+                new RadialItemSpec("family", "العيلة", "\uD83D\uDC65", "#0F766E", "#5EEAD4", "#FFFFFF", familyMessagesCount),
+                new RadialItemSpec("customers", "عملائي", "\uD83D\uDC64", "#4338CA", "#A5B4FC", "#FFFFFF", 0),
+                new RadialItemSpec("quick_product", "منتج سريع", "\u2795", "#C2410C", "#FCD34D", "#FFFFFF", 0),
+                new RadialItemSpec("add_workshop", "ورشة", "\uD83C\uDFEA", "#0E7490", "#67E8F9", "#FFFFFF", 0),
+                new RadialItemSpec("account_settings", "حسابي", "\u2699", "#334155", "#CBD5E1", "#FFFFFF", 0),
+                new RadialItemSpec("home", "الهوم", "\uD83C\uDFE0", "#0B2C2D", "#FBBF24", "#FBBF24", 0),
+        };
 
-        iconsRow.addView(buildCategoryChip("private_store", "\uD83C\uDFEA", "متجري", privateStoreCount, "#047857", "store_orders"));
-        iconsRow.addView(buildCategoryChip("public_market", "\uD83D\uDECD", "السوق", publicMarketCount, "#D97706", "notifications"));
-        iconsRow.addView(buildCategoryChip("admin_messages", "\u2709", "الأدمن", adminMessagesCount, "#BE123C", "admin_messages"));
-        iconsRow.addView(buildCategoryChip("family_messages", "\uD83D\uDC65", "العيلة", familyMessagesCount, "#0F766E", "family"));
-        iconsRow.addView(buildCategoryChip("general", "\uD83D\uDD14", "عامة", generalCount, "#C2410C", "notifications"));
-        iconsRow.addView(buildOpenAppChip());
+        int itemW = dpToPx(64);
+        int itemH = dpToPx(66);
+        int circlePx = dpToPx(44);
 
-        // Floating inline preview panel (stays floating over other apps — NO forced app entry)
-        previewCard = new LinearLayout(this);
-        previewCard.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setShape(GradientDrawable.RECTANGLE);
-        cardBg.setCornerRadius(dpToPx(12));
-        cardBg.setColor(Color.parseColor("#CC113D3F"));
-        cardBg.setStroke(dpToPx(1), Color.parseColor("#55FBBF24"));
-        previewCard.setBackground(cardBg);
-        previewCard.setPadding(dpToPx(10), dpToPx(8), dpToPx(10), dpToPx(8));
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        cardLp.topMargin = dpToPx(8);
+        for (int i = 0; i < items.length; i++) {
+            final RadialItemSpec item = items[i];
+            double angleDeg = -90.0 + (360.0 / items.length) * i;
+            double angleRad = Math.toRadians(angleDeg);
+            int ix = (int) Math.round(centerX + Math.cos(angleRad) * radiusPx - itemW / 2.0);
+            int iy = (int) Math.round(centerY + Math.sin(angleRad) * radiusPx - itemH / 2.0);
 
-        previewTitleView = new TextView(this);
-        previewTitleView.setTextColor(Color.WHITE);
-        previewTitleView.setTypeface(Typeface.DEFAULT_BOLD);
-        previewTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        previewTitleView.setMaxLines(2);
-        previewTitleView.setEllipsize(TextUtils.TruncateAt.END);
-        previewCard.addView(previewTitleView);
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setClipChildren(false);
+            cell.setClipToPadding(false);
 
-        previewBodyView = new TextView(this);
-        previewBodyView.setTextColor(Color.parseColor("#E2E8F0"));
-        previewBodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        previewBodyView.setMaxLines(3);
-        previewBodyView.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        bodyLp.topMargin = dpToPx(3);
-        previewCard.addView(previewBodyView, bodyLp);
+            FrameLayout circleWrap = new FrameLayout(this);
+            circleWrap.setClipChildren(false);
+            circleWrap.setClipToPadding(false);
 
-        previewActionBtn = new TextView(this);
-        GradientDrawable actBg = new GradientDrawable();
-        actBg.setShape(GradientDrawable.RECTANGLE);
-        actBg.setCornerRadius(dpToPx(8));
-        actBg.setColor(Color.parseColor("#EA580C"));
-        previewActionBtn.setBackground(actBg);
-        previewActionBtn.setTextColor(Color.WHITE);
-        previewActionBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        previewActionBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        previewActionBtn.setPadding(dpToPx(10), dpToPx(5), dpToPx(10), dpToPx(5));
-        previewActionBtn.setText("فتح في الشمساوية");
-        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        actLp.topMargin = dpToPx(7);
-        actLp.gravity = Gravity.END;
-        previewCard.addView(previewActionBtn, actLp);
+            TextView iconCircle = new TextView(this);
+            GradientDrawable cBg = new GradientDrawable();
+            cBg.setShape(GradientDrawable.OVAL);
+            cBg.setColor(Color.parseColor(item.bgHex));
+            cBg.setStroke(dpToPx(1), Color.parseColor(item.borderHex));
+            iconCircle.setBackground(cBg);
+            iconCircle.setText(item.glyph);
+            iconCircle.setTextColor(Color.parseColor(item.textHex));
+            iconCircle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            iconCircle.setGravity(Gravity.CENTER);
+            circleWrap.addView(iconCircle, new FrameLayout.LayoutParams(circlePx, circlePx, Gravity.CENTER));
 
-        root.addView(previewCard, cardLp);
+            if (item.badgeCount > 0) {
+                TextView itemBadge = new TextView(this);
+                GradientDrawable bBg = new GradientDrawable();
+                bBg.setShape(GradientDrawable.RECTANGLE);
+                bBg.setCornerRadius(dpToPx(9));
+                bBg.setColor(Color.parseColor("#E11D48"));
+                bBg.setStroke(dpToPx(1), Color.WHITE);
+                itemBadge.setBackground(bBg);
+                itemBadge.setText(formatBadgeText(item.badgeCount));
+                itemBadge.setTextColor(Color.WHITE);
+                itemBadge.setTypeface(Typeface.DEFAULT_BOLD);
+                itemBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+                itemBadge.setGravity(Gravity.CENTER);
+                itemBadge.setIncludeFontPadding(false);
+                itemBadge.setMinWidth(dpToPx(18));
+                itemBadge.setMinHeight(dpToPx(18));
+                itemBadge.setPadding(dpToPx(3), 0, dpToPx(3), 0);
+                FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        dpToPx(18),
+                        Gravity.TOP | Gravity.END
+                );
+                circleWrap.addView(itemBadge, bLp);
+            }
 
-        // Select initial category preview
-        if ("all".equals(selectedCategoryKey)) {
-            if (privateStoreCount > 0) selectedCategoryKey = "private_store";
-            else if (adminMessagesCount > 0) selectedCategoryKey = "admin_messages";
-            else if (familyMessagesCount > 0) selectedCategoryKey = "family_messages";
-            else if (publicMarketCount > 0) selectedCategoryKey = "public_market";
-            else selectedCategoryKey = "general";
+            cell.addView(circleWrap, new LinearLayout.LayoutParams(circlePx + dpToPx(6), circlePx + dpToPx(2)));
+
+            TextView labelTv = new TextView(this);
+            GradientDrawable lBg = new GradientDrawable();
+            lBg.setShape(GradientDrawable.RECTANGLE);
+            lBg.setCornerRadius(dpToPx(6));
+            lBg.setColor(Color.parseColor("#F00B2C2D"));
+            lBg.setStroke(dpToPx(1), Color.parseColor("#55FBBF24"));
+            labelTv.setBackground(lBg);
+            labelTv.setText(item.shortLabel);
+            labelTv.setTextColor(Color.parseColor("#F7F3EA"));
+            labelTv.setTypeface(Typeface.DEFAULT_BOLD);
+            labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            labelTv.setGravity(Gravity.CENTER);
+            labelTv.setPadding(dpToPx(5), dpToPx(1), dpToPx(5), dpToPx(1));
+            labelTv.setMaxLines(1);
+            LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            lLp.topMargin = dpToPx(2);
+            cell.addView(labelTv, lLp);
+
+            cell.setOnClickListener(v -> {
+                removeRadialMenuOverlay();
+                openAppWithJewelMenu(item.actionId);
+            });
+
+            FrameLayout.LayoutParams cellLp = new FrameLayout.LayoutParams(itemW, itemH);
+            cellLp.gravity = Gravity.TOP | Gravity.LEFT;
+            cellLp.leftMargin = ix;
+            cellLp.topMargin = iy;
+            backdrop.addView(cell, cellLp);
         }
-        updateFloatingPreviewForCategory(selectedCategoryKey);
+
+        // Exact same Center Close Hub (68dp dark-teal circle + gold border + rotating gear + new Falcon icon + X)
+        int hubSizePx = dpToPx(70);
+        FrameLayout centerHub = new FrameLayout(this);
+        centerHub.setClipChildren(false);
+        centerHub.setClipToPadding(false);
+
+        GradientDrawable hubBg = new GradientDrawable();
+        hubBg.setShape(GradientDrawable.OVAL);
+        hubBg.setColor(Color.parseColor("#F20B2C2D"));
+        hubBg.setStroke(dpToPx(2), Color.parseColor("#FBBF24"));
+        centerHub.setBackground(hubBg);
+
+        ImageView hubGear = new ImageView(this);
+        int gearRes = getResources().getIdentifier("ic_alshams_gear_ring", "drawable", getPackageName());
+        if (gearRes != 0) {
+            hubGear.setImageResource(gearRes);
+        }
+        hubGear.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        centerHub.addView(hubGear, new FrameLayout.LayoutParams(hubSizePx, hubSizePx, Gravity.CENTER));
+
+        radialGearAnimator = ObjectAnimator.ofFloat(hubGear, View.ROTATION, 0f, 360f);
+        radialGearAnimator.setDuration(18000L);
+        radialGearAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        radialGearAnimator.setInterpolator(new LinearInterpolator());
+        radialGearAnimator.start();
+
+        ImageView hubFalcon = new ImageView(this);
+        int falconRes = resolveFalconDrawableRes();
+        if (falconRes != 0) {
+            hubFalcon.setImageResource(falconRes);
+        }
+        hubFalcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int hubFalconSize = dpToPx(44);
+        centerHub.addView(hubFalcon, new FrameLayout.LayoutParams(hubFalconSize, hubFalconSize, Gravity.CENTER));
+
+        TextView closeX = new TextView(this);
+        GradientDrawable xBg = new GradientDrawable();
+        xBg.setShape(GradientDrawable.OVAL);
+        xBg.setColor(Color.parseColor("#0B2C2D"));
+        xBg.setStroke(dpToPx(1), Color.parseColor("#FBBF24"));
+        closeX.setBackground(xBg);
+        closeX.setText("✕");
+        closeX.setTextColor(Color.parseColor("#FBBF24"));
+        closeX.setTypeface(Typeface.DEFAULT_BOLD);
+        closeX.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        closeX.setGravity(Gravity.CENTER);
+        int xSize = dpToPx(20);
+        FrameLayout.LayoutParams xLp = new FrameLayout.LayoutParams(xSize, xSize, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        xLp.bottomMargin = -dpToPx(6);
+        centerHub.addView(closeX, xLp);
+
+        centerHub.setOnClickListener(v -> {
+            removeRadialMenuOverlay();
+            scheduleDim(IDLE_DELAY_MS);
+        });
+
+        FrameLayout.LayoutParams hubLp = new FrameLayout.LayoutParams(hubSizePx, hubSizePx);
+        hubLp.gravity = Gravity.TOP | Gravity.LEFT;
+        hubLp.leftMargin = centerX - hubSizePx / 2;
+        hubLp.topMargin = centerY - hubSizePx / 2;
+        backdrop.addView(centerHub, hubLp);
 
         int layoutType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
 
-        floatingBarParams = new WindowManager.LayoutParams(
-                barWidth,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams menuParams = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 layoutType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
         );
-        floatingBarParams.gravity = Gravity.TOP | Gravity.START;
-        floatingBarParams.x = Math.max(dpToPx(12), (dm.widthPixels - barWidth) / 2);
-
-        int jewelY = overlayParams.y;
-        int jewelH = overlayParams.height;
-        int estimatedBarHeight = dpToPx(205);
-        if (jewelY + jewelH + estimatedBarHeight + dpToPx(20) < dm.heightPixels) {
-            floatingBarParams.y = jewelY + jewelH + dpToPx(8);
-        } else {
-            floatingBarParams.y = Math.max(dpToPx(36), jewelY - estimatedBarHeight - dpToPx(8));
-        }
-
-        root.setOnTouchListener((v, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
-                removeFloatingBar();
-                scheduleDim(IDLE_DELAY_MS);
-                return true;
-            }
-            return false;
-        });
+        menuParams.gravity = Gravity.TOP | Gravity.START;
 
         try {
-            windowManager.addView(root, floatingBarParams);
-            floatingBarRoot = root;
+            windowManager.addView(backdrop, menuParams);
+            radialMenuRoot = backdrop;
         } catch (Exception ignored) {
-            floatingBarRoot = null;
-        }
-    }
-
-    private View buildCategoryChip(
-            String categoryKey,
-            String glyph,
-            String label,
-            int count,
-            String accentHex,
-            String appActionId
-    ) {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f
-        );
-        wrap.setLayoutParams(wrapLp);
-
-        FrameLayout iconFrame = new FrameLayout(this);
-        int circlePx = dpToPx(40);
-        FrameLayout.LayoutParams frameLp = new FrameLayout.LayoutParams(circlePx, circlePx);
-        iconFrame.setLayoutParams(frameLp);
-
-        TextView circle = new TextView(this);
-        GradientDrawable cBg = new GradientDrawable();
-        cBg.setShape(GradientDrawable.OVAL);
-        cBg.setColor(Color.parseColor(accentHex));
-        cBg.setStroke(dpToPx(1), Color.parseColor("#99FBBF24"));
-        circle.setBackground(cBg);
-        circle.setText(glyph);
-        circle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        circle.setGravity(Gravity.CENTER);
-        iconFrame.addView(circle, new FrameLayout.LayoutParams(circlePx, circlePx, Gravity.CENTER));
-
-        if (count > 0) {
-            TextView b = new TextView(this);
-            GradientDrawable bBg = new GradientDrawable();
-            bBg.setShape(GradientDrawable.RECTANGLE);
-            bBg.setCornerRadius(dpToPx(8));
-            bBg.setColor(Color.parseColor("#DC2626"));
-            bBg.setStroke(dpToPx(1), Color.WHITE);
-            b.setBackground(bBg);
-            b.setText(formatBadgeText(count));
-            b.setTextColor(Color.WHITE);
-            b.setTypeface(Typeface.DEFAULT_BOLD);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
-            b.setGravity(Gravity.CENTER);
-            b.setIncludeFontPadding(false);
-            b.setMinWidth(dpToPx(16));
-            b.setMinHeight(dpToPx(16));
-            b.setPadding(dpToPx(3), 0, dpToPx(3), 0);
-            FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    dpToPx(16),
-                    Gravity.TOP | Gravity.END
-            );
-            iconFrame.addView(b, bLp);
-        }
-
-        wrap.addView(iconFrame);
-
-        TextView lbl = new TextView(this);
-        lbl.setText(label);
-        lbl.setTextColor(Color.parseColor("#F7F3EA"));
-        lbl.setTypeface(Typeface.DEFAULT_BOLD);
-        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        lbl.setGravity(Gravity.CENTER);
-        lbl.setMaxLines(1);
-        LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        lblLp.topMargin = dpToPx(3);
-        wrap.addView(lbl, lblLp);
-
-        wrap.setOnClickListener(v -> {
-            selectedCategoryKey = categoryKey;
-            updateFloatingPreviewForCategory(categoryKey);
-            if (previewActionBtn != null) {
-                previewActionBtn.setOnClickListener(btn -> {
-                    removeFloatingBar();
-                    openAppWithJewelMenu(appActionId);
-                });
-            }
-        });
-
-        return wrap;
-    }
-
-    private View buildOpenAppChip() {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f
-        );
-        wrap.setLayoutParams(wrapLp);
-
-        int circlePx = dpToPx(40);
-        TextView circle = new TextView(this);
-        GradientDrawable cBg = new GradientDrawable();
-        cBg.setShape(GradientDrawable.OVAL);
-        cBg.setColor(Color.parseColor("#1E3A8A"));
-        cBg.setStroke(dpToPx(1), Color.parseColor("#FBBF24"));
-        circle.setBackground(cBg);
-        circle.setText("\u2197");
-        circle.setTextColor(Color.parseColor("#FBBF24"));
-        circle.setTypeface(Typeface.DEFAULT_BOLD);
-        circle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        circle.setGravity(Gravity.CENTER);
-        wrap.addView(circle, new LinearLayout.LayoutParams(circlePx, circlePx));
-
-        TextView lbl = new TextView(this);
-        lbl.setText("التطبيق");
-        lbl.setTextColor(Color.parseColor("#FBBF24"));
-        lbl.setTypeface(Typeface.DEFAULT_BOLD);
-        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        lbl.setGravity(Gravity.CENTER);
-        lbl.setMaxLines(1);
-        LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        lblLp.topMargin = dpToPx(3);
-        wrap.addView(lbl, lblLp);
-
-        wrap.setOnClickListener(v -> {
-            removeFloatingBar();
-            openAppWithJewelMenu(null);
-        });
-
-        return wrap;
-    }
-
-    private void updateFloatingPreviewForCategory(String categoryKey) {
-        if (previewTitleView == null || previewBodyView == null || previewActionBtn == null) return;
-
-        String title;
-        String body;
-        String actionId;
-
-        if ("private_store".equals(categoryKey)) {
-            actionId = "store_orders";
-            title = "المتجر الخاص والطلبات (" + formatBadgeText(privateStoreCount) + ")";
-            if (privateStoreCount > 0 && "private_store".equals(latestCategory) && !latestTitle.isEmpty()) {
-                body = latestTitle + (latestBody.isEmpty() ? "" : " — " + latestBody);
-            } else if (privateStoreCount > 0) {
-                body = "لديك " + formatBadgeText(privateStoreCount) + " طلب/إشعار جديد في متجرك الخاص.";
-            } else {
-                body = "لا توجد طلبات غير مقروءة في متجرك الخاص حالياً.";
-            }
-        } else if ("public_market".equals(categoryKey)) {
-            actionId = "notifications";
-            title = "السوق العام للشمساوية (" + formatBadgeText(publicMarketCount) + ")";
-            if (publicMarketCount > 0 && "public_market".equals(latestCategory) && !latestTitle.isEmpty()) {
-                body = latestTitle + (latestBody.isEmpty() ? "" : " — " + latestBody);
-            } else if (publicMarketCount > 0) {
-                body = "لديك " + formatBadgeText(publicMarketCount) + " تنبيه جديد من السوق العام.";
-            } else {
-                body = "لا توجد إشعارات جديدة من السوق العام حالياً.";
-            }
-        } else if ("admin_messages".equals(categoryKey)) {
-            actionId = "admin_messages";
-            title = "رسايل السوبر أدمن (" + formatBadgeText(adminMessagesCount) + ")";
-            if (adminMessagesCount > 0 && "admin_messages".equals(latestCategory) && !latestTitle.isEmpty()) {
-                body = latestTitle + (latestBody.isEmpty() ? "" : " — " + latestBody);
-            } else if (adminMessagesCount > 0) {
-                body = "لديك " + formatBadgeText(adminMessagesCount) + " رسالة غير مقروءة من الإدارة.";
-            } else {
-                body = "لا توجد رسائل جديدة من الإدارة حالياً.";
-            }
-        } else if ("family_messages".equals(categoryKey)) {
-            actionId = "family";
-            title = "عيلة الشمساوية (" + formatBadgeText(familyMessagesCount) + ")";
-            if (familyMessagesCount > 0) {
-                body = "لديك " + formatBadgeText(familyMessagesCount) + " رسالة جديدة في شات عيلة الشمساوية.";
-            } else {
-                body = "لا توجد رسائل غير مقروءة في شات العيلة حالياً.";
-            }
-        } else {
-            actionId = "notifications";
-            title = "الإشعارات العامة (" + formatBadgeText(generalCount) + ")";
-            if (currentBadgeCount > 0 && !latestTitle.isEmpty()) {
-                body = latestTitle + (latestBody.isEmpty() ? "" : " — " + latestBody);
-            } else if (generalCount > 0) {
-                body = "لديك " + formatBadgeText(generalCount) + " إشعار غير مقروء في النظام.";
-            } else {
-                body = "كل إشعاراتك مقروءة ومحدّثة.";
+            radialMenuRoot = null;
+            if (overlayRoot != null) {
+                overlayRoot.setVisibility(View.VISIBLE);
             }
         }
-
-        previewTitleView.setText(title);
-        previewBodyView.setText(body);
-        previewActionBtn.setOnClickListener(btn -> {
-            removeFloatingBar();
-            openAppWithJewelMenu(actionId);
-        });
     }
 
-    private void removeFloatingBar() {
-        if (floatingBarRoot != null && windowManager != null) {
+    private void removeRadialMenuOverlay() {
+        if (radialGearAnimator != null) {
+            radialGearAnimator.cancel();
+            radialGearAnimator = null;
+        }
+        if (radialMenuRoot != null && windowManager != null) {
             try {
-                windowManager.removeView(floatingBarRoot);
+                windowManager.removeView(radialMenuRoot);
             } catch (Exception ignored) {
             }
-            floatingBarRoot = null;
-            floatingBarParams = null;
-            previewCard = null;
-            previewTitleView = null;
-            previewBodyView = null;
-            previewActionBtn = null;
+            radialMenuRoot = null;
+        }
+        if (overlayRoot != null) {
+            overlayRoot.setVisibility(View.VISIBLE);
         }
     }
 
@@ -1153,7 +1025,7 @@ public class ShamsForegroundService extends Service {
     private void removeOverlayView() {
         mainHandler.removeCallbacks(dimRunnable);
         cancelEdgeAnimator();
-        removeFloatingBar();
+        removeRadialMenuOverlay();
         if (gearAnimator != null) {
             gearAnimator.cancel();
             gearAnimator = null;
