@@ -7,10 +7,31 @@ export interface NativePermissionsStatus {
   batteryOptimization: boolean;
   serviceRunning: boolean;
   overlayEnabled?: boolean;
+  showInsideApp?: boolean;
+  showOutsideApp?: boolean;
   androidSdk: number;
   manufacturer?: string;
   brand?: string;
   model?: string;
+}
+
+export type JewelNotificationCategory =
+  | 'private_store'
+  | 'public_market'
+  | 'admin_messages'
+  | 'family_messages'
+  | 'general';
+
+export interface JewelNotificationSummary {
+  total: number;
+  privateStore: number;
+  publicMarket: number;
+  adminMessages: number;
+  familyMessages: number;
+  general: number;
+  latestTitle?: string;
+  latestBody?: string;
+  latestCategory?: JewelNotificationCategory;
 }
 
 interface ShamsNativePluginInterface {
@@ -21,11 +42,17 @@ interface ShamsNativePluginInterface {
   openAppSettings(): Promise<{ opened?: boolean }>;
   startUnifiedService(): Promise<{ started: boolean }>;
   setOverlayJewelVisible(options: { visible: boolean }): Promise<{ visible: boolean }>;
+  setJewelVisibilityMode(options: {
+    showInsideApp: boolean;
+    showOutsideApp: boolean;
+  }): Promise<{ showInsideApp: boolean; showOutsideApp: boolean }>;
+  notifyAppForegroundState(options: { inForeground: boolean }): Promise<{ inForeground: boolean }>;
   setJewelBadgeCount(options: { count: number }): Promise<{ count: number }>;
-  consumePendingJewelOpen(): Promise<{ shouldOpenMenu: boolean }>;
+  setJewelNotificationSummary(options: JewelNotificationSummary): Promise<{ total: number }>;
+  consumePendingJewelOpen(): Promise<{ shouldOpenMenu: boolean; targetAction?: string }>;
   addListener(
     eventName: 'jewelOpenMenu',
-    listenerFunc: (data: { open?: boolean }) => void
+    listenerFunc: (data: { open?: boolean; targetAction?: string }) => void
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
@@ -114,6 +141,35 @@ export async function setNativeOverlayVisible(visible: boolean): Promise<void> {
   }
 }
 
+export async function setNativeJewelVisibilityMode(options: {
+  showInsideApp: boolean;
+  showOutsideApp: boolean;
+}): Promise<void> {
+  if (!isAndroidNativeApp()) return;
+  try {
+    await ShamsNative.setJewelVisibilityMode({
+      showInsideApp: Boolean(options.showInsideApp),
+      showOutsideApp: Boolean(options.showOutsideApp),
+    });
+  } catch {
+    // Fallback for older APK builds that only expose setOverlayJewelVisible
+    try {
+      await ShamsNative.setOverlayJewelVisible({ visible: Boolean(options.showOutsideApp) });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function notifyNativeAppForeground(inForeground: boolean): Promise<void> {
+  if (!isAndroidNativeApp()) return;
+  try {
+    await ShamsNative.notifyAppForegroundState({ inForeground: Boolean(inForeground) });
+  } catch {
+    // ignore on older APK builds
+  }
+}
+
 export async function setNativeJewelBadge(count: number): Promise<void> {
   if (!isAndroidNativeApp()) return;
   const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
@@ -124,8 +180,31 @@ export async function setNativeJewelBadge(count: number): Promise<void> {
   }
 }
 
+export async function setNativeJewelSummary(summary: JewelNotificationSummary): Promise<void> {
+  if (!isAndroidNativeApp()) return;
+  const safeInt = (v: number | undefined) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+  const normalized: JewelNotificationSummary = {
+    total: safeInt(summary.total),
+    privateStore: safeInt(summary.privateStore),
+    publicMarket: safeInt(summary.publicMarket),
+    adminMessages: safeInt(summary.adminMessages),
+    familyMessages: safeInt(summary.familyMessages),
+    general: safeInt(summary.general),
+    latestTitle: (summary.latestTitle || '').slice(0, 120),
+    latestBody: (summary.latestBody || '').slice(0, 220),
+    latestCategory: summary.latestCategory || 'general',
+  };
+  try {
+    await ShamsNative.setJewelNotificationSummary(normalized);
+  } catch {
+    // Fallback for older APK builds
+    await setNativeJewelBadge(normalized.total);
+  }
+}
+
 export function subscribeToNativeJewelEvents(
-  onOpenMenu: () => void,
+  onOpenMenu: (targetAction?: string) => void,
   onAppResume?: () => void
 ): () => void {
   if (!isAndroidNativeApp()) return () => {};
@@ -138,7 +217,7 @@ export function subscribeToNativeJewelEvents(
     try {
       const res = await ShamsNative.consumePendingJewelOpen();
       if (active && res?.shouldOpenMenu) {
-        onOpenMenu();
+        onOpenMenu(res.targetAction);
       }
     } catch {
       // ignore
@@ -146,10 +225,11 @@ export function subscribeToNativeJewelEvents(
   };
 
   void checkPending();
+  void notifyNativeAppForeground(true);
 
   ShamsNative.addListener('jewelOpenMenu', (data) => {
     if (active && data?.open !== false) {
-      onOpenMenu();
+      onOpenMenu(data?.targetAction);
     }
   })
     .then((handle) => {
@@ -159,7 +239,9 @@ export function subscribeToNativeJewelEvents(
     .catch(() => {});
 
   CapApp.addListener('appStateChange', ({ isActive }) => {
-    if (active && isActive) {
+    if (!active) return;
+    void notifyNativeAppForeground(isActive);
+    if (isActive) {
       void checkPending();
       onAppResume?.();
     }

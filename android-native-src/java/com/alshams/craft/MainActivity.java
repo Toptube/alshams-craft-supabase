@@ -8,12 +8,14 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
 
     public static final String EXTRA_OPEN_JEWEL_MENU = "alshams_open_jewel_menu";
+    public static final String EXTRA_JEWEL_ACTION = "alshams_jewel_action";
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ShamsNativePlugin.class);
         super.onCreate(savedInstanceState);
         ensureKeepAliveRunning();
+        ShamsForegroundService.onAppForegroundChanged(this, true);
         handleJewelIntent(getIntent());
     }
 
@@ -21,6 +23,13 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         ensureKeepAliveRunning();
+        ShamsForegroundService.onAppForegroundChanged(this, true);
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        ShamsForegroundService.onAppForegroundChanged(this, false);
     }
 
     @Override
@@ -28,6 +37,7 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         ensureKeepAliveRunning();
+        ShamsForegroundService.onAppForegroundChanged(this, true);
         handleJewelIntent(intent);
     }
 
@@ -41,8 +51,10 @@ public class MainActivity extends BridgeActivity {
 
     private void handleJewelIntent(Intent intent) {
         if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_JEWEL_MENU, false)) {
+            String action = intent.getStringExtra(EXTRA_JEWEL_ACTION);
             intent.removeExtra(EXTRA_OPEN_JEWEL_MENU);
-            ShamsNativePlugin.markOpenMenuRequested();
+            intent.removeExtra(EXTRA_JEWEL_ACTION);
+            ShamsNativePlugin.markOpenMenuRequested(action);
         }
     }
 }

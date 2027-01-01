@@ -22,7 +22,6 @@ import {
   X,
 } from 'lucide-react';
 import { AlShamsBrandIcon, AlShamsBrandLogo } from '../brand/BrandAssets';
-import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { AppDownloadMenuButton } from './AppDownloadMenuButton';
 import { useFeatureFlags } from '../../types/featureFlags';
 import { useUiLayoutConfig } from '../../types/uiLayoutConfig';
@@ -527,9 +526,6 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
 
         {rightUtilityOrdered.map((utilItem) => {
-          if (utilItem.id === 'pwa' && (isSuperAdminMode || utilItem.visible !== false)) {
-            return <PWAInstallButton key="pwa" variant="navbar" compact={true} />;
-          }
           if (utilItem.id === 'notifications' && (isSuperAdminMode || utilItem.visible !== false)) {
             return (
               <React.Fragment key="notifications">

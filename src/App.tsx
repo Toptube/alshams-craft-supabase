@@ -172,6 +172,10 @@ const LandingPage = lazy(() =>
 const AlShamsJewel = lazy(() =>
   import('./components/common/AlShamsJewel').then((m) => ({ default: m.AlShamsJewel }))
 );
+import type {
+  JewelNotificationCategory,
+  JewelNotificationSummary,
+} from './lib/shamsNativeBridge';
 const GlobalSearchModal = lazy(() =>
   import('./components/search/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
 );
@@ -1906,6 +1910,101 @@ export const App: React.FC = () => {
     isUserAdmin(profile) && !switchedWorkshopContext
       ? adminInboxUnreadCount
       : announcements.filter((a) => !a.receipt || !a.receipt.read_at).length;
+
+  const jewelNotificationSummary = useMemo<JewelNotificationSummary>(() => {
+    const unreadNotifs = notifications.filter((n) => !n.isRead);
+    let privateStore = 0;
+    let publicMarket = 0;
+    let general = 0;
+    let latestTitle = '';
+    let latestBody = '';
+    let latestCategory: JewelNotificationCategory = 'general';
+
+    const classifyNotification = (n: NotificationItem): JewelNotificationCategory => {
+      const text = `${n.type || ''} ${n.title || ''} ${n.message || ''}`.toLowerCase();
+      if (
+        text.includes('supplier_order') ||
+        text.includes('store_order') ||
+        text.includes('b2b') ||
+        text.includes('طلب متجر') ||
+        text.includes('طلب توريد') ||
+        text.includes('أوردر') ||
+        text.includes('متجرك') ||
+        text.includes('طلب جديد')
+      ) {
+        return 'private_store';
+      }
+      if (
+        text.includes('market') ||
+        text.includes('سوق') ||
+        text.includes('المتجر العام') ||
+        text.includes('منتج معلق')
+      ) {
+        return 'public_market';
+      }
+      return 'general';
+    };
+
+    const sortedUnread = [...unreadNotifs].sort(
+      (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+    );
+
+    sortedUnread.forEach((n, idx) => {
+      const cat = classifyNotification(n);
+      if (cat === 'private_store') privateStore++;
+      else if (cat === 'public_market') publicMarket++;
+      else general++;
+      if (idx === 0) {
+        latestTitle = n.title || '';
+        latestBody = n.message || '';
+        latestCategory = cat;
+      }
+    });
+
+    if (profile && isUserAdmin(profile)) {
+      adminAlerts.forEach((a) => {
+        const cat = String(a?.category || a?.type || '').toLowerCase();
+        if (cat.includes('market') || cat.includes('product')) {
+          publicMarket++;
+        } else if (cat.includes('order') || cat.includes('store')) {
+          privateStore++;
+        } else {
+          general++;
+        }
+      });
+      if (!latestTitle && adminAlerts.length > 0) {
+        const firstAlert: any = adminAlerts[0];
+        latestTitle = String(firstAlert?.title || 'تنبيه إداري جديد');
+        latestBody = String(firstAlert?.message || firstAlert?.description || '');
+        latestCategory = 'general';
+      }
+    }
+
+    if (!latestTitle && unreadMessagesCount > 0) {
+      latestTitle = 'رسائل جديدة من الإدارة';
+      latestBody = `لديك ${unreadMessagesCount} رسالة غير مقروءة.`;
+      latestCategory = 'admin_messages';
+    } else if (!latestTitle && unreadFamilyMessagesCount > 0) {
+      latestTitle = 'رسائل جديدة في عيلة الشمساوية';
+      latestBody = `لديك ${unreadFamilyMessagesCount} رسالة جديدة في شات العيلة.`;
+      latestCategory = 'family_messages';
+    }
+
+    const total =
+      privateStore + publicMarket + unreadMessagesCount + unreadFamilyMessagesCount + general;
+
+    return {
+      total,
+      privateStore,
+      publicMarket,
+      adminMessages: unreadMessagesCount,
+      familyMessages: unreadFamilyMessagesCount,
+      general,
+      latestTitle,
+      latestBody,
+      latestCategory,
+    };
+  }, [notifications, adminAlerts, unreadMessagesCount, unreadFamilyMessagesCount, profile]);
 
   // Register Web Push Service Worker for real-time background workshop alerts & offline sync
   useEffect(() => {
@@ -5405,6 +5504,7 @@ export const App: React.FC = () => {
             }
             unreadAdminMessagesCount={unreadMessagesCount}
             unreadFamilyMessagesCount={unreadFamilyMessagesCount}
+            notificationSummary={jewelNotificationSummary}
             isSupplier={profile.accountRole === 'supplier'}
             isSuperAdmin={isUserAdmin(profile)}
             onAction={(actionId) => {

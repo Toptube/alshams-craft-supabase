@@ -17,7 +17,6 @@ import {
   Volume1,
   VolumeX,
   Vibrate,
-  Smartphone,
   BellRing,
   Settings,
   Info,
@@ -41,8 +40,14 @@ import {
   requestNativeOverlay,
   requestNativeBatteryExemption,
   openNativeAppSettings,
+  setNativeJewelVisibilityMode,
   NativePermissionsStatus,
 } from '../../lib/shamsNativeBridge';
+import {
+  getJewelVisibilityPrefs,
+  setJewelVisibilityPrefs,
+  JewelVisibilityPrefs,
+} from '../../lib/jewelVisibilityPrefs';
 import {
   playSuccessSound,
   isSoundEnabled,
@@ -56,7 +61,6 @@ import {
   NotificationVolumeLevel,
 } from '../../lib/sounds';
 import { UserProfile, isUserAdmin } from '../../types';
-import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { ShamsSwitch } from '../ui/ShamsSwitch';
 
 interface PermissionsOnboardingModalProps {
@@ -128,13 +132,9 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     getNotificationVolumeLevel()
   );
   const [vibrationOn, setVibrationOn] = useState<boolean>(() => isVibrationEnabled());
-
-  const isIos =
-    typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent);
-  const isStandalone =
-    typeof window !== 'undefined' &&
-    (window.matchMedia?.('(display-mode: standalone)')?.matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
+  const [jewelPrefs, setJewelPrefs] = useState<JewelVisibilityPrefs>(() =>
+    getJewelVisibilityPrefs()
+  );
 
   const showTempNotice = useCallback(
     (type: 'success' | 'info' | 'warn', text: string, ms = 5500) => {
@@ -167,6 +167,7 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     setSoundOn(isSoundEnabled());
     setVolumeLevel(getNotificationVolumeLevel());
     setVibrationOn(isVibrationEnabled());
+    setJewelPrefs(getJewelVisibilityPrefs());
 
     // Re-check permissions when user returns from Android App Settings or browser settings
     const handleFocusOrVisible = () => {
@@ -894,29 +895,111 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
             </div>
           </div>
 
-          {/* 4. STANDALONE MOBILE APP INSTALLATION */}
-          {!isAndroidNative && (
-            <div className="rounded-2xl bg-white dark:bg-stone-800/90 border border-stone-200 dark:border-stone-700 p-4 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <div className="p-2 rounded-xl bg-[#0B152B] text-[#FB923C] shrink-0">
-                  <Smartphone className="w-4 h-4" />
+          {/* 4. AL-SHAMS JEWEL FLOATING VISIBILITY CONTROLS */}
+          <div className="rounded-2xl bg-white dark:bg-stone-800/90 border border-stone-200 dark:border-stone-700 p-4 space-y-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#0B2C2D] border border-[#FBBF24]/50 flex items-center justify-center shrink-0 overflow-hidden shadow-sm">
+                  <img
+                    src="/jewel_falcon_icon.png"
+                    alt="جوهرة الشمساوية"
+                    className="w-8 h-8 object-contain"
+                  />
                 </div>
-                <div>
-                  <h3 className="text-sm font-black text-[#0B152B] dark:text-white">
-                    تثبيت «الشمساوية» كتطبيق حقيقي على موبايلك
-                  </h3>
-                  <p className="text-xs text-stone-700 dark:text-stone-300 mt-1 leading-relaxed">
-                    {isStandalone
-                      ? 'التطبيق مثبت فعلياً على جهازك — الإشعارات السحابية تصلك في الخلفية وعلى شاشة القفل بصوت النظام والاهتزاز، والتحديثات بتوصلك تلقائياً.'
-                      : isIos
-                      ? 'على الآيفون (Safari): اضغط زر المشاركة (⬆️) بالأسفل ثم «إضافة إلى الشاشة الرئيسية» ليصبح تطبيقاً مستقلاً تصل له إشعارات الأوردرات في الخلفية.'
-                      : 'على أندرويد (Chrome): التثبيت ينزّل التطبيق فعلياً بأيقونة مستقلة وقناة إشعارات خاصة بصوت واهتزاز في الخلفية وتحديثات أوتوماتيك.'}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-black text-[#0B152B] dark:text-white">
+                      جوهرة الشمساوية العايمة
+                    </h3>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-[#FAF6EE] dark:bg-stone-900 text-[#0B152B] dark:text-amber-300 border border-stone-200 dark:border-stone-700">
+                      {jewelPrefs.showInsideApp && jewelPrefs.showOutsideApp
+                        ? 'تظهر داخل التطبيق وخارجه'
+                        : !jewelPrefs.showInsideApp && jewelPrefs.showOutsideApp
+                        ? 'تظهر خارج التطبيق فقط بعد الإغلاق'
+                        : jewelPrefs.showInsideApp && !jewelPrefs.showOutsideApp
+                        ? 'تظهر داخل التطبيق فقط'
+                        : 'مخفية حالياً'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-600 dark:text-stone-300 mt-1 leading-relaxed">
+                    تحكّم في ظهور الجوهرة على طرف الشاشة وأنت شغال داخل التطبيق أو بعد إغلاقه لمتابعة الإشعارات والرسائل فوراً بدون فتح التطبيق.
                   </p>
                 </div>
               </div>
-              <PWAInstallButton variant="card" showWhenInstalled={true} />
             </div>
-          )}
+
+            <div className="space-y-2.5">
+              {/* Switch 1: Inside App */}
+              <div className="rounded-xl bg-[#FAF6EE] dark:bg-stone-900/80 border border-stone-200/90 dark:border-stone-700 p-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-[#0B152B] dark:text-white">
+                    إظهار جوهرة الشمساوية داخل التطبيق
+                  </div>
+                  <p className="text-[11px] text-stone-600 dark:text-stone-400 mt-0.5 leading-snug">
+                    لو قفلته هتختفي الجوهرة وأنت شغال جوه التطبيق عشان الشاشة تفضل أوسع، وتقدر ترجعها في أي وقت.
+                  </p>
+                </div>
+                <div className="shrink-0">
+                  <ShamsSwitch
+                    size="md"
+                    checked={jewelPrefs.showInsideApp}
+                    onChange={(nextVal) => {
+                      const updated = setJewelVisibilityPrefs({ showInsideApp: nextVal });
+                      setJewelPrefs(updated);
+                      void setNativeJewelVisibilityMode(updated);
+                      showTempNotice(
+                        'info',
+                        nextVal
+                          ? 'تم إظهار جوهرة الشمساوية داخل التطبيق.'
+                          : 'تم إخفاء جوهرة الشمساوية أثناء العمل داخل التطبيق.'
+                      );
+                    }}
+                    ariaLabel="إظهار أو إخفاء جوهرة الشمساوية داخل التطبيق"
+                  />
+                </div>
+              </div>
+
+              {/* Switch 2: Outside App (System Floating Overlay after closing app) */}
+              <div className="rounded-xl bg-[#FAF6EE] dark:bg-stone-900/80 border border-stone-200/90 dark:border-stone-700 p-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-black text-[#0B152B] dark:text-white">
+                      إظهار جوهرة الشمساوية خارج التطبيق (بعد الإغلاق)
+                    </span>
+                    {!isAndroidNative && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300">
+                        لتطبيق الأندرويد
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-stone-600 dark:text-stone-400 mt-0.5 leading-snug">
+                    تفضل الجوهرة مستخبية بنعومة على طرف الشاشة بعد قفل التطبيق، ومع أي إشعار تفتحلك شريط الأيقونات العائم (المتجر الخاص، السوق، الأدمن، العيلة) بدون ما تدخّلك التطبيق.
+                  </p>
+                </div>
+                <div className="shrink-0">
+                  <ShamsSwitch
+                    size="md"
+                    checked={jewelPrefs.showOutsideApp}
+                    onChange={async (nextVal) => {
+                      const updated = setJewelVisibilityPrefs({ showOutsideApp: nextVal });
+                      setJewelPrefs(updated);
+                      if (isAndroidNative && nextVal && !nativePerms?.overlay) {
+                        await requestNativeOverlay();
+                      }
+                      await setNativeJewelVisibilityMode(updated);
+                      showTempNotice(
+                        'info',
+                        nextVal
+                          ? 'تم تفعيل ظهور الجوهرة على طرف الشاشة بعد إغلاق التطبيق.'
+                          : 'تم إيقاف ظهور الجوهرة خارج التطبيق.'
+                      );
+                    }}
+                    ariaLabel="إظهار أو إخفاء جوهرة الشمساوية خارج التطبيق بعد الإغلاق"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Footer */}

@@ -20,14 +20,22 @@ import {
   ensureUnifiedNativeService,
   getNativePermissionsStatus,
   isAndroidNativeApp,
+  JewelNotificationSummary,
   NativePermissionsStatus,
   OPEN_KEEP_ALIVE_GUIDE_EVENT,
   requestNativeBatteryExemption,
   requestNativeNotifications,
   requestNativeOverlay,
   setNativeJewelBadge,
+  setNativeJewelSummary,
+  setNativeJewelVisibilityMode,
   subscribeToNativeJewelEvents,
 } from '../../lib/shamsNativeBridge';
+import {
+  getJewelVisibilityPrefs,
+  JEWEL_VISIBILITY_CHANGED_EVENT,
+  JewelVisibilityPrefs,
+} from '../../lib/jewelVisibilityPrefs';
 import { KeepAliveGuideModal } from './KeepAliveGuideModal';
 
 export type ShamsJewelActionId =
@@ -43,11 +51,26 @@ export type ShamsJewelActionId =
   | 'account_settings'
   | 'home';
 
+const VALID_JEWEL_ACTIONS = new Set<ShamsJewelActionId>([
+  'notifications',
+  'shamousa',
+  'falcon',
+  'store_orders',
+  'admin_messages',
+  'family',
+  'customers',
+  'quick_product',
+  'add_workshop',
+  'account_settings',
+  'home',
+]);
+
 export interface AlShamsJewelProps {
   onAction: (action: ShamsJewelActionId) => void;
   unreadNotificationsCount?: number;
   unreadAdminMessagesCount?: number;
   unreadFamilyMessagesCount?: number;
+  notificationSummary?: JewelNotificationSummary;
   isSupplier?: boolean;
   isSuperAdmin?: boolean;
 }
@@ -90,7 +113,12 @@ function loadSavedPosition(): JewelPosition {
     const raw = localStorage.getItem(STORAGE_POS_KEY);
     if (!raw) return clampPosition(fallback);
     const parsed = JSON.parse(raw) as Partial<JewelPosition>;
-    if (typeof parsed.x === 'number' && typeof parsed.y === 'number' && !Number.isNaN(parsed.x) && !Number.isNaN(parsed.y)) {
+    if (
+      typeof parsed.x === 'number' &&
+      typeof parsed.y === 'number' &&
+      !Number.isNaN(parsed.x) &&
+      !Number.isNaN(parsed.y)
+    ) {
       return clampPosition({ x: parsed.x, y: parsed.y });
     }
   } catch {
@@ -113,6 +141,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   unreadNotificationsCount = 0,
   unreadAdminMessagesCount = 0,
   unreadFamilyMessagesCount = 0,
+  notificationSummary,
   isSupplier = false,
   isSuperAdmin = false,
 }) => {
@@ -120,7 +149,10 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [isIdle, setIsIdle] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [iconSrc, setIconSrc] = useState('/falcon_mascot_transparent.png');
+  const [iconSrc, setIconSrc] = useState('/jewel_falcon_icon.png');
+  const [visibilityPrefs, setVisibilityPrefs] = useState<JewelVisibilityPrefs>(() =>
+    getJewelVisibilityPrefs()
+  );
   const [nativePerms, setNativePerms] = useState<NativePermissionsStatus | null>(null);
   const [permBusy, setPermBusy] = useState(false);
   const [permBannerDismissed, setPermBannerDismissed] = useState(false);
@@ -128,8 +160,11 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
 
   const isNative = useMemo(() => isAndroidNativeApp(), []);
   const hadMissingPermsRef = useRef(false);
-  const lastSentNativeBadgeRef = useRef<number | null>(null);
+  const lastSentNativeSummaryKeyRef = useRef<string>('');
   const idleTimerRef = useRef<number | null>(null);
+  const onActionRef = useRef(onAction);
+  onActionRef.current = onAction;
+
   const dragStateRef = useRef<{
     active: boolean;
     moved: boolean;
@@ -147,6 +182,35 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     startPosX: 0,
     startPosY: 0,
   });
+
+  const handleIconError = useCallback(() => {
+    setIconSrc((prev) => {
+      if (prev === '/jewel_falcon_icon.png') return '/falcon_mascot_transparent.png';
+      return '/alshams_falcon_emblem.png';
+    });
+  }, []);
+
+  // Listen to visibility preference toggles from Permissions modal
+  useEffect(() => {
+    const syncPrefs = (e?: Event) => {
+      const detail = (e as CustomEvent<JewelVisibilityPrefs> | undefined)?.detail;
+      const next = detail || getJewelVisibilityPrefs();
+      setVisibilityPrefs(next);
+      if (!next.showInsideApp) {
+        setIsOpen(false);
+      }
+      if (isNative) {
+        void setNativeJewelVisibilityMode(next);
+      }
+    };
+    window.addEventListener(JEWEL_VISIBILITY_CHANGED_EVENT, syncPrefs);
+    if (isNative) {
+      void setNativeJewelVisibilityMode(getJewelVisibilityPrefs());
+    }
+    return () => {
+      window.removeEventListener(JEWEL_VISIBILITY_CHANGED_EVENT, syncPrefs);
+    };
+  }, [isNative]);
 
   const resetIdleTimer = useCallback(() => {
     setIsIdle(false);
@@ -181,7 +245,6 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     if (!isNative) return;
     let status = await getNativePermissionsStatus();
     if (status && !status.serviceRunning) {
-      // Check on open/resume: revive unified foreground service silently without asking
       await ensureUnifiedNativeService();
       status = (await getNativePermissionsStatus()) || status;
     }
@@ -215,9 +278,16 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     if (!isNative) return;
     void refreshNativeStatus();
     const unsub = subscribeToNativeJewelEvents(
-      () => {
-        setIsIdle(false);
-        setIsOpen(true);
+      (targetAction) => {
+        if (targetAction && VALID_JEWEL_ACTIONS.has(targetAction as ShamsJewelActionId)) {
+          setIsOpen(false);
+          onActionRef.current(targetAction as ShamsJewelActionId);
+          return;
+        }
+        if (getJewelVisibilityPrefs().showInsideApp) {
+          setIsIdle(false);
+          setIsOpen(true);
+        }
       },
       () => {
         void refreshNativeStatus();
@@ -255,6 +325,28 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, resetIdleTimer]);
 
+  const effectiveSummary: JewelNotificationSummary = useMemo(() => {
+    if (notificationSummary) return notificationSummary;
+    const total =
+      unreadNotificationsCount + unreadAdminMessagesCount + unreadFamilyMessagesCount;
+    return {
+      total,
+      privateStore: 0,
+      publicMarket: 0,
+      adminMessages: unreadAdminMessagesCount,
+      familyMessages: unreadFamilyMessagesCount,
+      general: unreadNotificationsCount,
+      latestTitle: '',
+      latestBody: '',
+      latestCategory: 'general',
+    };
+  }, [
+    notificationSummary,
+    unreadNotificationsCount,
+    unreadAdminMessagesCount,
+    unreadFamilyMessagesCount,
+  ]);
+
   const actions: RadialActionSpec[] = useMemo(
     () => [
       {
@@ -263,7 +355,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         shortLabel: 'الإشعارات',
         icon: <Bell className="w-4 h-4" />,
         accentClass: 'bg-amber-600 text-white border-amber-300/70',
-        badgeCount: unreadNotificationsCount,
+        badgeCount: effectiveSummary.general + effectiveSummary.publicMarket,
       },
       {
         id: 'shamousa',
@@ -285,6 +377,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         shortLabel: 'الطلبات',
         icon: <ShoppingBag className="w-4 h-4" />,
         accentClass: 'bg-emerald-700 text-white border-emerald-300/70',
+        badgeCount: effectiveSummary.privateStore,
       },
       {
         id: 'admin_messages',
@@ -292,7 +385,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         shortLabel: 'الأدمن',
         icon: <Mail className="w-4 h-4" />,
         accentClass: 'bg-rose-700 text-white border-rose-300/70',
-        badgeCount: unreadAdminMessagesCount,
+        badgeCount: effectiveSummary.adminMessages,
       },
       {
         id: 'family',
@@ -300,7 +393,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         shortLabel: 'العيلة',
         icon: <Users className="w-4 h-4" />,
         accentClass: 'bg-teal-700 text-white border-teal-300/70',
-        badgeCount: unreadFamilyMessagesCount,
+        badgeCount: effectiveSummary.familyMessages,
       },
       {
         id: 'customers',
@@ -338,7 +431,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         accentClass: 'bg-[#0B2C2D] text-[#FBBF24] border-[#FBBF24]/70',
       },
     ],
-    [isSupplier, isSuperAdmin, unreadNotificationsCount, unreadAdminMessagesCount, unreadFamilyMessagesCount]
+    [isSupplier, isSuperAdmin, effectiveSummary]
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -474,29 +567,67 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const { w: vpW, h: vpH } = getViewportSize();
   const radius = vpW < 420 ? 118 : 134;
   const safeMargin = radius + 44;
-  const radialCenterX = Math.min(Math.max(position.x + JEWEL_SIZE / 2, safeMargin), Math.max(safeMargin, vpW - safeMargin));
+  const radialCenterX = Math.min(
+    Math.max(position.x + JEWEL_SIZE / 2, safeMargin),
+    Math.max(safeMargin, vpW - safeMargin)
+  );
   const radialCenterY = Math.min(
     Math.max(position.y + JEWEL_SIZE / 2, safeMargin + 20),
     Math.max(safeMargin + 20, vpH - safeMargin - (nextStagedPermission ? 86 : 16))
   );
 
-  const totalBadge =
-    unreadNotificationsCount + unreadAdminMessagesCount + unreadFamilyMessagesCount;
+  const totalBadge = effectiveSummary.total;
 
-  // Sync unread badge count to the Android system-wide floating overlay Jewel (strictly when overlay is enabled)
-  const isNativeOverlayVisible = Boolean(
-    isNative && nativePerms?.overlay && nativePerms?.overlayEnabled !== false
+  // Sync full categorized summary + badge count to Android native floating overlay (even when hidden inside app!)
+  const isNativeOverlayAllowed = Boolean(
+    isNative && nativePerms?.overlay && visibilityPrefs.showOutsideApp
   );
 
   useEffect(() => {
-    if (!isNativeOverlayVisible) {
-      lastSentNativeBadgeRef.current = null;
+    if (!isNativeOverlayAllowed) {
+      lastSentNativeSummaryKeyRef.current = '';
       return;
     }
-    if (lastSentNativeBadgeRef.current === totalBadge) return;
-    lastSentNativeBadgeRef.current = totalBadge;
-    void setNativeJewelBadge(totalBadge);
-  }, [isNativeOverlayVisible, totalBadge]);
+    const key = JSON.stringify(effectiveSummary);
+    if (lastSentNativeSummaryKeyRef.current === key) return;
+    lastSentNativeSummaryKeyRef.current = key;
+    void setNativeJewelSummary(effectiveSummary);
+    void setNativeJewelBadge(effectiveSummary.total);
+  }, [isNativeOverlayAllowed, effectiveSummary]);
+
+  // Edge-peek tucking calculation on Web / In-App Jewel when idle
+  const isTuckedToEdge = isIdle && !isDragging && !isOpen;
+  const isNearLeftEdge = position.x + JEWEL_SIZE / 2 < vpW / 2;
+  const displayX = isTuckedToEdge
+    ? isNearLeftEdge
+      ? -Math.round(JEWEL_SIZE * 0.6)
+      : vpW - Math.round(JEWEL_SIZE * 0.4)
+    : position.x;
+
+  // Keep unread badge anchored on the visible inner side when tucked to either screen edge
+  const badgeSideClass = isTuckedToEdge
+    ? isNearLeftEdge
+      ? '-top-0.5 -right-0.5'
+      : '-top-0.5 -left-0.5'
+    : '-top-0.5 -right-0.5';
+
+  // If user turned OFF "إظهار جوهرة الشمساوية داخل التطبيق", keep KeepAliveGuideModal reachable but hide in-app orb
+  if (!visibilityPrefs.showInsideApp) {
+    return isNative ? (
+      <KeepAliveGuideModal
+        isOpen={showKeepAliveGuide}
+        manufacturer={nativePerms?.manufacturer}
+        onClose={() => {
+          try {
+            localStorage.setItem(STORAGE_KEEP_ALIVE_SEEN_KEY, '1');
+          } catch {
+            // ignore
+          }
+          setShowKeepAliveGuide(false);
+        }}
+      />
+    ) : null;
+  }
 
   return (
     <>
@@ -569,11 +700,19 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
                 className="absolute inset-0 w-full h-full animate-[spin_18s_linear_infinite] pointer-events-none"
                 aria-hidden="true"
               >
-                <circle cx="32" cy="32" r="26" fill="none" stroke="#FBBF24" strokeWidth="2.2" strokeDasharray="6 4" />
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="26"
+                  fill="none"
+                  stroke="#FBBF24"
+                  strokeWidth="2.2"
+                  strokeDasharray="6 4"
+                />
               </svg>
               <img
                 src={iconSrc}
-                onError={() => setIconSrc('/alshams_falcon_emblem.png')}
+                onError={handleIconError}
                 alt="جوهرة الشمساوية"
                 className="w-11 h-11 object-contain drop-shadow"
               />
@@ -598,9 +737,13 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
                     <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-[#FBBF24]/20 text-[#FBBF24]">
                       {nextStagedPermission.stepLabel}
                     </span>
-                    <span className="text-xs font-black text-[#FBBF24] truncate">{nextStagedPermission.title}</span>
+                    <span className="text-xs font-black text-[#FBBF24] truncate">
+                      {nextStagedPermission.title}
+                    </span>
                   </div>
-                  <div className="text-[11px] text-[#E2E8F0] leading-snug mt-0.5">{nextStagedPermission.desc}</div>
+                  <div className="text-[11px] text-[#E2E8F0] leading-snug mt-0.5">
+                    {nextStagedPermission.desc}
+                  </div>
                 </div>
               </div>
               <button
@@ -648,9 +791,13 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
                 <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-[#FBBF24]/20 text-[#FBBF24]">
                   {nextStagedPermission.stepLabel}
                 </span>
-                <span className="text-xs font-black text-[#FBBF24]">{nextStagedPermission.title}</span>
+                <span className="text-xs font-black text-[#FBBF24]">
+                  {nextStagedPermission.title}
+                </span>
               </div>
-              <div className="text-[11px] text-[#E2E8F0] leading-snug mt-0.5">{nextStagedPermission.desc}</div>
+              <div className="text-[11px] text-[#E2E8F0] leading-snug mt-0.5">
+                {nextStagedPermission.desc}
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -690,7 +837,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         />
       )}
 
-      {/* Draggable Floating Jewel Orb (Single Unified Component across Web + Android App) */}
+      {/* Draggable Floating Jewel Orb with Edge-Peek Idle Tucking */}
       {!isOpen && (
         <button
           type="button"
@@ -701,20 +848,22 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
           onPointerUp={handlePointerUp}
           onMouseEnter={resetIdleTimer}
           style={{
-            left: `${position.x}px`,
+            left: `${displayX}px`,
             top: `${position.y}px`,
             width: `${JEWEL_SIZE}px`,
             height: `${JEWEL_SIZE}px`,
             touchAction: 'none',
           }}
           className={`fixed z-[125] rounded-full flex items-center justify-center select-none focus:outline-none ${
-            isDragging ? 'cursor-grabbing scale-105' : 'cursor-grab'
+            isDragging
+              ? 'cursor-grabbing scale-105'
+              : 'cursor-grab transition-[left,transform] duration-300 ease-out'
           }`}
         >
-          {/* Icon + Gear Ring dim in idle mode while notification badge remains legible */}
+          {/* Icon + Gear Ring dim & tuck into edge in idle mode while notification badge remains legible */}
           <span
             className={`relative w-full h-full flex items-center justify-center transition-opacity duration-500 ${
-              isIdle && !isDragging ? 'opacity-[0.28]' : 'opacity-100'
+              isTuckedToEdge ? 'opacity-[0.42]' : 'opacity-100'
             }`}
           >
             {/* Slowly Rotating Precision Gear Ring */}
@@ -740,22 +889,22 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
             </svg>
 
             {/* Transparent Falcon Mascot Center */}
-            <span className="relative w-[44px] h-[44px] rounded-full bg-[#0B2C2D]/75 backdrop-blur-sm border border-[#FBBF24]/50 shadow-lg flex items-center justify-center overflow-hidden">
+            <span className="relative w-[46px] h-[46px] rounded-full bg-[#0B2C2D]/80 backdrop-blur-sm border border-[#FBBF24]/55 shadow-lg flex items-center justify-center overflow-hidden">
               <img
                 src={iconSrc}
-                onError={() => setIconSrc('/alshams_falcon_emblem.png')}
+                onError={handleIconError}
                 alt="صقر الشمساوية"
                 draggable={false}
-                className="w-9 h-9 object-contain pointer-events-none select-none"
+                className="w-10 h-10 object-contain pointer-events-none select-none"
               />
             </span>
           </span>
 
-          {/* Unread counter badge (stays legible even during idle mode) */}
+          {/* Unread counter badge (stays legible & peeks cleanly from screen edge during idle mode) */}
           {totalBadge > 0 && (
             <span
-              className={`absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center border border-white shadow pointer-events-none transition-opacity duration-500 ${
-                isIdle && !isDragging ? 'opacity-90' : 'opacity-100'
+              className={`absolute ${badgeSideClass} min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center border border-white shadow pointer-events-none transition-all duration-300 ${
+                isTuckedToEdge ? 'opacity-95' : 'opacity-100'
               }`}
             >
               {totalBadge > 99 ? '٩٩+' : totalBadge}

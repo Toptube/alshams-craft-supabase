@@ -24,7 +24,6 @@ import { AlShamsAudioPlayer, AlShamsAudioPlayerHandle } from './AlShamsAudioPlay
 import { InjectedLandingRenderer } from './InjectedLandingRenderer';
 import { LandingBrandMark } from './LandingBrandMark';
 import { LandingSystemsDrawer, LandingSystemsExplorerSection } from './LandingSystemsShowcase';
-import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { AppDownloadMenuButton } from '../layout/AppDownloadMenuButton';
 import { LanguageSwitcher } from '../layout/LanguageSwitcher';
 import { setStoredLanguage, useTranslation } from '../../lib/i18n';
@@ -1612,7 +1611,6 @@ ${
               </button>
             )}
             <LanguageSwitcher />
-            <PWAInstallButton compact />
             <button
               type="button"
               onClick={onOpenLogin}

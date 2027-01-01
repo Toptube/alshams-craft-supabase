@@ -20,7 +20,6 @@ import {
   Check,
   Share2,
 } from 'lucide-react';
-import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { useFeatureFlags } from '../../types/featureFlags';
 import { getUiIcon, useUiLayoutConfig } from '../../types/uiLayoutConfig';
 import {
@@ -629,11 +628,6 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             </button>
           )}
         </nav>
-
-        {/* بطاقة تثبيت التطبيق السريع (PWA Setup) */}
-        <div className="px-3 pb-2.5 pt-1 bg-[#F2ECE1] dark:bg-[#060B18]">
-          <PWAInstallButton variant="card" />
-        </div>
 
         {/* شريط الأدوات السفلي المدمج */}
         <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-[#D4CCBC] dark:border-[#22355E] bg-[#E9E2D4] dark:bg-[#0D162E] relative z-10">

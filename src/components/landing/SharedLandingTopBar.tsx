@@ -3,7 +3,6 @@ import { Layers, Menu, Moon, Sun, UserPlus } from 'lucide-react';
 import { AlShamsAudioPlayer, type AlShamsAudioPlayerHandle } from './AlShamsAudioPlayer';
 import { LandingBrandMark } from './LandingBrandMark';
 import { LandingSystemsDrawer } from './LandingSystemsShowcase';
-import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { AppDownloadMenuButton } from '../layout/AppDownloadMenuButton';
 import {
   LandingCmsConfig,
@@ -348,20 +347,6 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                   <Moon className="w-3.5 h-3.5 min-[375px]:w-4 min-[375px]:h-4" />
                 )}
               </button>
-            )}
-
-            {!isPreview && (
-              <div className="hidden sm:inline-flex shrink-0">
-                <PWAInstallButton
-                  variant="landing"
-                  buttonRadiusClass={theme.buttonRadius}
-                  buttonStyle={{
-                    backgroundColor: theme.accentBg,
-                    borderColor: theme.accentBg,
-                    color: theme.accentInk,
-                  }}
-                />
-              </div>
             )}
           </div>
         </div>

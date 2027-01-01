@@ -22,6 +22,7 @@ export default defineConfig(({ command }) => {
           'pwa-maskable-512x512.png',
           'sw-push.js',
           'alshams_falcon_emblem.png',
+          'jewel_falcon_icon.png',
           'brand_icon_light.png',
         ],
         manifest: {
