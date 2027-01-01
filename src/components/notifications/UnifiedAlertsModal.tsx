@@ -548,11 +548,11 @@ export const UnifiedAlertsModal: React.FC<UnifiedAlertsModalProps> = ({
               {activeMainTab === 'messages' ? <Mail className="w-5 h-5" /> : <Bell className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-black text-[#FBBF24] truncate">
-                مركز الإشعارات والبريد
+              <h2 className="text-base sm:text-lg font-black text-[#FBBF24] leading-tight">
+                الإشعارات
               </h2>
-              <p className="text-xs text-[#CBD5E1] mt-0.5 truncate">
-                تنبيهات الورشة التشغيلية ورسائل البريد والمراسلات
+              <p className="text-xs text-[#CBD5E1] mt-0.5 leading-snug">
+                التنبيهات والرسائل
               </p>
             </div>
           </div>
@@ -569,25 +569,26 @@ export const UnifiedAlertsModal: React.FC<UnifiedAlertsModalProps> = ({
 
         {/* Tabs Header: 3 tabs for Super Admin, 2 tabs for Workshop */}
         <div
-          className={`p-2.5 bg-[#E9E2D4] dark:bg-[#0D162E] border-b border-[#D4CCBC] dark:border-[#22355E] grid ${
+          className={`p-2 bg-[#E9E2D4] dark:bg-[#0D162E] border-b border-[#D4CCBC] dark:border-[#22355E] grid ${
             isSuperAdmin ? 'grid-cols-3' : 'grid-cols-2'
-          } gap-2 shrink-0`}
+          } gap-1.5 sm:gap-2 shrink-0`}
         >
           {isSuperAdmin && (
             <button
               type="button"
+              role="tab"
               onClick={() => {
                 playTabSwitchSound();
                 setActiveMainTab('admin');
               }}
-              className={`py-2.5 px-2 sm:px-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition cursor-pointer border ${
+              className={`py-2.5 px-2 sm:px-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 transition cursor-pointer border ${
                 activeMainTab === 'admin'
                   ? 'bg-[#F7F3EA] dark:bg-[#132040] text-[#C2410C] dark:text-[#FBBF24] border-[#EA580C]/60 shadow-sm'
                   : 'bg-transparent border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-[#DFD7C6]/60 dark:hover:bg-[#132040]/60'
               }`}
             >
               <ShieldCheck className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24] shrink-0" />
-              <span className="truncate">إشعارات إدارية</span>
+              <span className="whitespace-nowrap">الإدارة</span>
               {adminAlerts.length > 0 && (
                 <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-[#EA580C] text-white text-[11px] font-mono tabular-nums font-black flex items-center justify-center shrink-0">
                   {adminAlerts.length}
@@ -598,18 +599,19 @@ export const UnifiedAlertsModal: React.FC<UnifiedAlertsModalProps> = ({
 
           <button
             type="button"
+            role="tab"
             onClick={() => {
               playTabSwitchSound();
               setActiveMainTab('notifications');
             }}
-            className={`py-2.5 px-2 sm:px-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition cursor-pointer border ${
+            className={`py-2.5 px-2 sm:px-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 transition cursor-pointer border ${
               activeMainTab === 'notifications'
                 ? 'bg-[#F7F3EA] dark:bg-[#132040] text-[#C2410C] dark:text-[#FBBF24] border-[#EA580C]/60 shadow-sm'
                 : 'bg-transparent border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-[#DFD7C6]/60 dark:hover:bg-[#132040]/60'
             }`}
           >
             <Bell className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24] shrink-0" />
-            <span className="truncate">{isSuperAdmin ? 'إشعارات الورشة' : 'الإشعارات'}</span>
+            <span className="whitespace-nowrap">{isSupplierAccount ? 'المتجر' : 'الورشة'}</span>
             {unreadNotifTotal > 0 && (
               <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-[#EA580C] text-white text-[11px] font-mono tabular-nums font-black flex items-center justify-center shrink-0">
                 {unreadNotifTotal}
@@ -619,18 +621,19 @@ export const UnifiedAlertsModal: React.FC<UnifiedAlertsModalProps> = ({
 
           <button
             type="button"
+            role="tab"
             onClick={() => {
               playTabSwitchSound();
               setActiveMainTab('messages');
             }}
-            className={`py-2.5 px-2 sm:px-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition cursor-pointer border ${
+            className={`py-2.5 px-2 sm:px-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 transition cursor-pointer border ${
               activeMainTab === 'messages'
                 ? 'bg-[#F7F3EA] dark:bg-[#132040] text-[#1E3A8A] dark:text-[#EDE3CF] border-[#1E3A8A]/50 dark:border-[#EDE3CF]/50 shadow-sm'
                 : 'bg-transparent border-transparent text-[#334155] dark:text-[#CBD5E1] hover:bg-[#DFD7C6]/60 dark:hover:bg-[#132040]/60'
             }`}
           >
             <Mail className="w-4 h-4 text-[#1E3A8A] dark:text-[#EDE3CF] shrink-0" />
-            <span className="truncate">رسائل (البريد)</span>
+            <span className="whitespace-nowrap">الرسائل</span>
             {computedUnreadMailCount > 0 && (
               <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-[#1E3A8A] text-white dark:bg-[#EDE3CF] dark:text-[#0C1427] text-[11px] font-mono tabular-nums font-black flex items-center justify-center shrink-0">
                 {computedUnreadMailCount}
@@ -652,7 +655,7 @@ export const UnifiedAlertsModal: React.FC<UnifiedAlertsModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-black text-[#C2410C] dark:text-[#FBBF24] flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>تنبيهات وطلبات اعتماد المنتجات والورش ({adminAlerts.length})</span>
+                <span>طلبات الاعتماد ({adminAlerts.length})</span>
               </div>
             </div>
 
@@ -771,20 +774,20 @@ export const UnifiedAlertsModal: React.FC<UnifiedAlertsModalProps> = ({
                   <button
                     type="button"
                     onClick={handleMarkAllRead}
-                    className="px-3 py-1.5 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black text-[#C2410C] dark:text-[#FBBF24] flex items-center gap-1.5 cursor-pointer transition"
+                    className="px-3 py-1.5 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-xs font-black text-[#C2410C] dark:text-[#FBBF24] flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
                   >
-                    <CheckCheck className="w-3.5 h-3.5" />
-                    <span>تحديد الكل كمقروء</span>
+                    <CheckCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>الكل مقروء</span>
                   </button>
                 )}
                 {notifications.length > 0 && (
                   <button
                     type="button"
                     onClick={handleClearAllNotifications}
-                    className="px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 hover:border-rose-500 text-xs font-black text-rose-700 dark:text-rose-300 flex items-center gap-1.5 cursor-pointer transition"
+                    className="px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 hover:border-rose-500 text-xs font-black text-rose-700 dark:text-rose-300 flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>تصفير الكل</span>
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>مسح الكل</span>
                   </button>
                 )}
               </div>

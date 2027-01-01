@@ -1002,12 +1002,12 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA] truncate">
+                <h2 className="text-sm sm:text-base font-black text-[#0C1427] dark:text-[#F7F3EA] leading-tight">
                   الإعدادات والأذونات
                 </h2>
                 <Settings className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24] shrink-0" />
               </div>
-              <p className="text-[11px] font-medium text-[#475569] dark:text-[#94A3B8] truncate">
+              <p className="text-[11px] font-medium text-[#475569] dark:text-[#94A3B8] leading-snug">
                 الحساب · الأذونات · الجوهرة · المظهر
               </p>
             </div>
@@ -1123,7 +1123,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                         {isSupplier ? 'بيانات المورد' : 'بيانات الحساب'}
                       </div>
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                         الاسم، الشعار، كلمة المرور
                       </p>
                     </div>
@@ -1149,7 +1149,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                         <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                           صفحتي الشخصية
                         </div>
-                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                           الظهور ومعرض الأعمال
                         </p>
                       </div>
@@ -1174,7 +1174,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                         النسخ الاحتياطي
                       </div>
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                         تصدير بياناتك بالكامل
                       </p>
                     </div>
@@ -1206,7 +1206,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                         أذونات الجهاز والجوهرة
                       </div>
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                         الإشعارات · البطارية · التخزين · الجوهرة
                       </p>
                     </div>
@@ -1238,7 +1238,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                         اللغة والمظهر
                       </div>
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                         الوضع الليلي، اللغة، العملة
                       </p>
                     </div>
@@ -1263,7 +1263,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                         <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                           تنبيهات الورشة
                         </div>
-                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                           التسليم والمخزون والصيانة
                         </p>
                       </div>
@@ -1284,7 +1284,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                           {dataSaverNetwork.labelAr}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                         صور خفيفة على بيانات الهاتف
                       </p>
                     </div>
@@ -1317,7 +1317,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                         <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                           المزامنة السحابية
                         </div>
-                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                           مزامنة البيانات وتنبيهات واتساب وتيليجرام
                         </p>
                       </div>
@@ -1342,7 +1342,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
                         تقارير الأعطال
                       </div>
-                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                         الخصوصية وإرسال الأعطال
                       </p>
                     </div>
@@ -1367,7 +1367,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                         <div className="text-xs sm:text-sm font-black text-rose-800 dark:text-rose-300">
                           تصفير البيانات
                         </div>
-                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug">
                           إعادة ضبط بيانات الورشة
                         </p>
                       </div>

@@ -180,10 +180,10 @@ export const AdminNotificationPages: React.FC<AdminNotificationPagesProps> = ({
   }, [adminAlerts, searchQuery, alertCategoryFilter]);
 
   const headerMeta = {
-    notif_messages: { title: 'مركز الرسائل والوارد', icon: <Mail className="w-5 h-5 text-sky-600 dark:text-sky-300" /> },
-    notif_workshops: { title: 'إشعارات وتنبيهات الورش', icon: <Building2 className="w-5 h-5 text-emerald-600" /> },
-    notif_store: { title: 'إشعارات متجري وسوق الشمساوية', icon: <Store className="w-5 h-5 text-[#EA580C] dark:text-[#FBBF24]" /> },
-    notif_system: { title: 'تنبيهات وسجلات النظام', icon: <ShieldCheck className="w-5 h-5 text-violet-600 dark:text-violet-300" /> },
+    notif_messages: { title: 'الرسائل', icon: <Mail className="w-5 h-5 text-sky-600 dark:text-sky-300" /> },
+    notif_workshops: { title: 'الورش', icon: <Building2 className="w-5 h-5 text-emerald-600" /> },
+    notif_store: { title: 'المتاجر والسوق', icon: <Store className="w-5 h-5 text-[#EA580C] dark:text-[#FBBF24]" /> },
+    notif_system: { title: 'النظام', icon: <ShieldCheck className="w-5 h-5 text-violet-600 dark:text-violet-300" /> },
   }[mode];
 
   return (

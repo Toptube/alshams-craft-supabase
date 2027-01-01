@@ -176,28 +176,28 @@ export const Navbar: React.FC<NavbarProps> = ({
   }> = [
     {
       id: 'notif_messages',
-      label: 'رسائل البريد (البوسطة)',
+      label: 'الرسائل',
       count: adminBellCounts?.messages || unreadMessagesCount || 0,
       icon: <Mail className="w-4 h-4 text-sky-600 dark:text-sky-300" />,
       iconBg: 'bg-sky-100 dark:bg-sky-950/60',
     },
     {
       id: 'notif_workshops',
-      label: 'طلبات الورش والتراخيص',
+      label: 'الورش',
       count: adminBellCounts?.workshops || 0,
       icon: <Building2 className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />,
       iconBg: 'bg-orange-100 dark:bg-orange-950/60',
     },
     {
       id: 'notif_store',
-      label: 'طلبات المتاجر والأسواق',
+      label: 'المتاجر والسوق',
       count: adminBellCounts?.store || 0,
       icon: <Store className="w-4 h-4 text-emerald-600 dark:text-emerald-300" />,
       iconBg: 'bg-emerald-100 dark:bg-emerald-950/60',
     },
     {
       id: 'notif_system',
-      label: 'تنبيهات المنظومة والأمان',
+      label: 'النظام',
       count: adminBellCounts?.system || 0,
       icon: <ShieldCheck className="w-4 h-4 text-violet-600 dark:text-violet-300" />,
       iconBg: 'bg-violet-100 dark:bg-violet-950/60',
@@ -597,7 +597,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${item.iconBg}`}>
                             {item.icon}
                           </div>
-                          <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] group-hover:text-[#C2410C] dark:group-hover:text-[#FBBF24] truncate">
+                          <span className="text-xs font-black text-[#0C1427] dark:text-[#F7F3EA] group-hover:text-[#C2410C] dark:group-hover:text-[#FBBF24] leading-snug">
                             {item.label}
                           </span>
                         </div>

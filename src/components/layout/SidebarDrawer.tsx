@@ -423,8 +423,8 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                 <Settings className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <span className="text-xs font-black block truncate">الإعدادات والأذونات</span>
-                <span className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8] block truncate">
+                <span className="text-xs font-black block leading-snug">الإعدادات والأذونات</span>
+                <span className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8] block leading-snug">
                   الحساب · الأذونات · الجوهرة
                 </span>
               </div>
@@ -446,9 +446,9 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                   className="w-6 h-6 rounded-full object-contain shrink-0"
                 />
                 <div className="min-w-0">
-                  <span className="text-xs font-black block truncate">إظهار جوهرة الشمساوية</span>
-                  <span className="text-[10px] font-semibold text-[#F7F3EA]/80 block truncate">
-                    إرجاع بضغطة واحدة أو هزّ الهاتف
+                  <span className="text-xs font-black block leading-snug">إظهار الجوهرة</span>
+                  <span className="text-[10px] font-semibold text-[#F7F3EA]/80 block leading-snug">
+                    بضغطة واحدة أو هزّ الهاتف
                   </span>
                 </div>
               </div>
@@ -477,13 +477,13 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                   }`}
                 />
                 <div className="min-w-0">
-                  <span className="text-xs font-black block truncate">اشتراكاتي وباقاتي</span>
+                  <span className="text-xs font-black block leading-snug">اشتراكاتي</span>
                   <span
-                    className={`text-[10px] font-bold block truncate ${
+                    className={`text-[10px] font-bold block leading-snug ${
                       activeView === 'my_subscriptions' ? 'text-white/90' : 'text-emerald-700 dark:text-emerald-400'
                     }`}
                   >
-                    {userSub.activePackageIds.length} باقات مفعلة · شارك واكسب نقاط
+                    {userSub.activePackageIds.length} باقات مفعلة
                   </span>
                 </div>
               </div>
@@ -559,7 +559,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                       >
                         {group.code}
                       </span>
-                      <span className="text-xs sm:text-sm font-black truncate">
+                      <span className="text-xs sm:text-sm font-black leading-snug">
                         {group.titleAr}
                       </span>
                     </div>
@@ -599,7 +599,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                                     : 'text-[#C2410C] dark:text-[#FBBF24]'
                                 }`}
                               />
-                              <span className="text-xs font-bold truncate">
+                              <span className="text-xs font-bold leading-snug">
                                 {item.label}
                               </span>
                             </div>
@@ -646,7 +646,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                   alt="صقر"
                   className="w-6 h-6 rounded-full object-contain shrink-0"
                 />
-                <span className="text-xs font-black truncate">المستشار صقر</span>
+                <span className="text-xs font-black leading-snug">صقر</span>
               </div>
               <ChevronLeft className="w-4 h-4 shrink-0 opacity-75" />
             </button>
@@ -668,7 +668,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <RefreshCw className="w-4 h-4 shrink-0 text-[#FBBF24]" />
-                <span className="text-xs font-black leading-snug">إدارة المنظومة والورش</span>
+                <span className="text-xs font-black leading-snug">إدارة المنظومة</span>
               </div>
               <ChevronLeft className="w-4 h-4 shrink-0 text-[#FBBF24]" />
             </button>
@@ -704,7 +704,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                     activeView === 'family' ? 'text-white' : 'text-[#C2410C] dark:text-[#FBBF24]'
                   }`}
                 />
-                <span className="text-xs font-black truncate">مجتمع عيلة الشمساويه</span>
+                <span className="text-xs font-black leading-snug">عيلة الشمساوية</span>
               </div>
               <ChevronLeft className="w-4 h-4 shrink-0 opacity-75" />
             </button>
