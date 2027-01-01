@@ -8,6 +8,7 @@ import {
   playAddToCartSound,
 } from '../../lib/sounds';
 import { getTreasuryBalancesFromSupabase } from '../../db/supabaseService';
+import { getCurrentWorkshopId, getCachedCurrentWorkshopId, pullProductsFromCloud } from '../../db/productsCloud';
 import { supabase } from '../../lib/supabase';
 import { QRCodeCanvas } from 'qrcode.react';
 import { motion } from 'motion/react';
@@ -138,7 +139,20 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
   onOpenCalculatorForRecord,
   onOpenPersonalProfile,
 }) => {
-  const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+  const [tenantId, setTenantId] = useState<string>(() => getCachedCurrentWorkshopId(profile));
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(profile);
+    if (cached && cached !== tenantId) setTenantId(cached);
+    getCurrentWorkshopId(profile)
+      .then((wid) => {
+        if (active && wid && wid !== tenantId) setTenantId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [profile.id, profile.workshopId, profile.tenantId, (profile as any)?.ownerUid, profile.email]);
   const artisanSlug = getWorkshopCleanSlug(profile);
   const storeUrl = getWorkshopStoreUrl(profile);
   const brandAssets = useLandingBrandAssets();
@@ -214,10 +228,18 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
     const loadData = async () => {
       setLoading(true);
       try {
-        const [prods, ords] = await Promise.all([
-          tenantStorage.getProducts(tenantId),
-          tenantStorage.getOrders(tenantId),
+        const wid = (await getCurrentWorkshopId(profile)) || tenantId;
+        if (wid && wid !== tenantId && isMounted) setTenantId(wid);
+        let [prods, ords] = await Promise.all([
+          tenantStorage.getProducts(wid),
+          tenantStorage.getOrders(wid),
         ]);
+        if (prods.length === 0 && wid) {
+          const pulled = await pullProductsFromCloud(wid).catch(() => 0);
+          if (pulled > 0) {
+            prods = await tenantStorage.getProducts(wid);
+          }
+        }
 
         // Fetch server-persisted online orders for this workshop (if online & signed in)
         let remoteOrders: InvoiceRecord[] = [];
@@ -229,7 +251,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
               const { data } = await supabase.auth.getSession();
               if (data?.session?.access_token) headers['Authorization'] = `Bearer ${data.session.access_token}`;
             } catch {}
-            const res = await fetch(`/api/workshop/orders?workshopId=${encodeURIComponent(tenantId)}`, { headers });
+            const res = await fetch(`/api/workshop/orders?workshopId=${encodeURIComponent(wid)}`, { headers });
             if (res.ok) {
               const json = await res.json();
               if (Array.isArray(json?.orders)) remoteOrders = json.orders;
@@ -239,7 +261,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
 
         // Merge local Dexie orders + central localStorage orders + server orders without duplicates
         const centralLocalOrders = getCentralMarketplaceOrders().filter(
-          (o) => o.workshopId === tenantId || o.tenantId === tenantId
+          (o) => o.workshopId === wid || o.tenantId === wid
         );
         const orderMap = new Map<string, InvoiceRecord>();
         const pushOrder = (o: InvoiceRecord) => {
@@ -262,7 +284,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
 
         // Hydrate store config from server if available, else local cache, and resolve live story from member_profiles
         let workingCfg = seedArtisanSocialDefaults(
-          getStoredArtisanStoreConfig(tenantId),
+          getStoredArtisanStoreConfig(wid),
           profile.phoneNumber
         );
         if (isMounted) setStoreConfig(workingCfg);
@@ -276,14 +298,14 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
             }
           } catch {}
           const [ownerCfgRes, remoteStore, mpRes] = await Promise.all([
-            fetch(`/api/store/config?workshopId=${encodeURIComponent(tenantId)}`, {
+            fetch(`/api/store/config?workshopId=${encodeURIComponent(wid)}`, {
               headers: authCfgHeaders,
               cache: 'no-store',
             })
               .then((r) => (r.ok ? r.json() : null))
               .catch(() => null),
-            fetchPublicStorefrontBySlug(artisanSlug || tenantId).catch(() => null),
-            fetchMemberPersonalProfile(tenantId, 'owner').catch(() => ({ success: false, profile: undefined })),
+            fetchPublicStorefrontBySlug(artisanSlug || wid).catch(() => null),
+            fetchMemberPersonalProfile(wid, 'owner').catch(() => ({ success: false, profile: undefined })),
           ]);
           if (isMounted) {
             const ownerSc = ownerCfgRes?.storeConfig && typeof ownerCfgRes.storeConfig === 'object' ? ownerCfgRes.storeConfig : null;
@@ -924,7 +946,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
         await tenantStorage.recordSafeTransaction({
           id: 'tx_col_' + Date.now(),
           tenantId,
-          workshopId: profile.workshopId || profile.id,
+          workshopId: tenantId,
           type: 'deposit',
           safeType: selectedTreasuryId === 'sub' ? 'sub' : 'main',
           amount: remaining,
@@ -979,7 +1001,7 @@ export const ArtisanStorefrontModal: React.FC<ArtisanStorefrontModalProps> = ({
         await tenantStorage.recordSafeTransaction({
           id: 'tx_ret_' + Date.now(),
           tenantId,
-          workshopId: profile.workshopId || profile.id,
+          workshopId: tenantId,
           type: 'withdrawal',
           safeType: selectedTreasuryId === 'sub' ? 'sub' : 'main',
           amount: amountToDeduct,

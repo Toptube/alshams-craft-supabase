@@ -39,6 +39,7 @@ import {
   Palette,
 } from 'lucide-react';
 import { trackAnalyticsEvent } from '../../services/analyticsTrackingService';
+import { getCachedCurrentWorkshopId, getCurrentWorkshopId } from '../../db/workshopIdResolver';
 import {
   PublicCompareItem,
   clearCompareScope,
@@ -364,7 +365,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
             if (rawProf) {
               const localProf = JSON.parse(rawProf);
               if (matchesWorkshopSlug(localProf, slug)) {
-                const wid = localProf.workshopId || localProf.tenantId || localProf.id;
+                const wid = await getCurrentWorkshopId(localProf);
                 const localSuspended = Boolean(
                   localProf.isFrozen || localProf.status === 'banned' || localProf.status === 'suspended'
                 );
@@ -438,6 +439,70 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
                   });
                 }
               } catch {}
+
+              if (mergedMap.size === 0) {
+                try {
+                  const { data: catRows } = await supabase
+                    .from('products')
+                    .select('*')
+                    .eq('workshop_id', targetWorkshopId)
+                    .eq('is_active', true)
+                    .order('updated_at', { ascending: false })
+                    .limit(250);
+                  if (Array.isArray(catRows)) {
+                    catRows.forEach((p: any) => {
+                      const lr = p.local_record && typeof p.local_record === 'object' ? p.local_record : {};
+                      const legacyId = typeof lr.id === 'string' ? lr.id : '';
+                      const isHidden = p.is_active === false || lr.inStore === false || lr.isPublishedInStore === false;
+                      if (
+                        isHidden ||
+                        rejectedIds.has(p.id) ||
+                        (legacyId && rejectedIds.has(legacyId)) ||
+                        mergedMap.has(p.id) ||
+                        (legacyId && mergedMap.has(legacyId))
+                      ) {
+                        return;
+                      }
+                      mergedMap.set(p.id, {
+                        id: p.id,
+                        workshop_id: p.workshop_id || targetWorkshopId,
+                        brand_name: data!.workshop.brandName,
+                        artist_name: data!.workshop.artistName,
+                        phone_number: data!.workshop.phoneNumber,
+                        logo_url: data!.workshop.logoUrl,
+                        store_slug: data!.workshop.storeSlug,
+                        product_name: p.product_name || lr.productName || 'منتج فني',
+                        category: p.category || lr.category || 'أعمال يدوية',
+                        craft_name: p.craft_name || lr.craftName || p.category || 'أعمال يدوية',
+                        decor_category: lr.decorCategory || 'all',
+                        store_price: Number(lr.storePrice ?? p.retail_price ?? lr.retailPrice ?? 0),
+                        retail_price: Number(p.retail_price ?? lr.retailPrice ?? lr.storePrice ?? 0),
+                        wholesale_price: Number(p.wholesale_price ?? lr.wholesalePrice ?? 0),
+                        cost_price: 0,
+                        current_stock: Number(lr.currentStock ?? p.stock_quantity ?? 1),
+                        image_url: p.image_url || lr.imageUrl || null,
+                        gallery_urls: Array.isArray(lr.galleryImages) ? lr.galleryImages : undefined,
+                        video_url: lr.videoUrl || undefined,
+                        size_variants: Array.isArray(lr.sizeVariants) ? lr.sizeVariants : undefined,
+                        source_currency: lr.sourceCurrency || undefined,
+                        product_discount: lr.productDiscount || undefined,
+                        is_custom_order_available: lr.isCustomOrderAvailable,
+                        store_description:
+                          p.specs?.marketingDescription ||
+                          p.specs?.materialsDescription ||
+                          lr.storeDescription ||
+                          p.product_name ||
+                          '',
+                        available_colors: p.available_colors || lr.availableColors || [],
+                        available_sizes: p.available_sizes || lr.availableSizes || [],
+                        dimensions: p.dimensions || {},
+                        status: lr.marketplaceStatus || 'approved',
+                        created_at: p.created_at || p.updated_at,
+                      });
+                    });
+                  }
+                } catch {}
+              }
             }
 
             // In "كما يراها العميل" (isOwnerPreview), NEVER merge local Dexie or localFallbackProducts!
@@ -446,7 +511,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               try {
                 const rawProf = localStorage.getItem('alshams_profile');
                 const localProf = ownerProfile || (rawProf ? JSON.parse(rawProf) : null);
-                const localWid = localProf?.tenantId || localProf?.workshopId || localProf?.id;
+                const localWid = localProf ? await getCurrentWorkshopId(localProf) : '';
                 if (localWid && localWid === targetWorkshopId) {
                   const localProds =
                     Array.isArray(localFallbackProducts) && localFallbackProducts.length > 0
@@ -555,9 +620,10 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
             });
           } else if (isOwnerPreview) {
             setErrorNotice('تعذر تحميل بيانات متجرك من السحابة حالياً — تأكد من نشر المتجر والمزامنة السحابية.');
+            const fallbackPreviewWid = ownerProfile ? getCachedCurrentWorkshopId(ownerProfile) || slug : slug;
             setStoreData({
               workshop: {
-                id: ownerProfile?.tenantId || ownerProfile?.workshopId || ownerProfile?.id || slug,
+                id: fallbackPreviewWid,
                 brandName: ownerProfile?.brandName || decodeURIComponent(slug).replace(/-/g, ' ') || 'متجر حرفي',
                 artistName: ownerProfile?.artistName || 'فنان الشمساوية',
                 phoneNumber: ownerProfile?.phoneNumber || '',
@@ -573,7 +639,7 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
               products: [],
             });
           } else {
-            const fallbackWid = ownerProfile?.tenantId || ownerProfile?.workshopId || ownerProfile?.id || slug;
+            const fallbackWid = ownerProfile ? getCachedCurrentWorkshopId(ownerProfile) || slug : slug;
             const localLayout = getLocalWorkshopStoreLayout(fallbackWid);
             const resolvedCols = (initialLayoutCols || localLayout.layoutCols || 2) as 1 | 2 | 3;
             const resolvedOrder =
@@ -626,6 +692,11 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       .channel(`storefront_live_prices_${slug}_${rtSuffix}`)
       .on(
         'postgres_changes',
+        { event: '*', schema: 'public', table: 'products' },
+        scheduleSilentRefresh
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'marketplace_products' },
         scheduleSilentRefresh
       )
@@ -645,12 +716,14 @@ export const PublicStorefrontView: React.FC<PublicStorefrontViewProps> = ({
       if (document.visibilityState === 'visible') scheduleSilentRefresh();
     };
     window.addEventListener('focus', scheduleSilentRefresh);
+    window.addEventListener('alshams_products_changed', scheduleSilentRefresh);
     document.addEventListener('visibilitychange', onFocusOrVisible);
 
     return () => {
       isMounted = false;
       if (refreshTimer) window.clearTimeout(refreshTimer);
       window.removeEventListener('focus', scheduleSilentRefresh);
+      window.removeEventListener('alshams_products_changed', scheduleSilentRefresh);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       supabase.removeChannel(rtChannel).catch(() => {});
     };

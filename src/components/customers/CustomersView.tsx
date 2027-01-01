@@ -6,6 +6,8 @@ import {
   createCustomerInSupabase,
   updateCustomerInSupabase,
   deleteCustomerInSupabase,
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
 } from '../../db/supabaseService';
 import { tenantStorage } from '../../db/dexieDB';
 import { supabase } from '../../lib/supabase';
@@ -204,7 +206,20 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   onResetOpenAddModal,
   onOpenHelp,
 }) => {
-  const workshopId = workshop.tenantId || workshop.workshopId || workshop.id || '';
+  const [workshopId, setWorkshopId] = useState<string>(() => getCachedCurrentWorkshopId(workshop));
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(workshop);
+    if (cached && cached !== workshopId) setWorkshopId(cached);
+    getCurrentWorkshopId(workshop)
+      .then((wid) => {
+        if (active && wid && wid !== workshopId) setWorkshopId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [workshop.id, workshop.workshopId, workshop.tenantId, (workshop as any)?.ownerUid, workshop.email]);
 
   const [unifiedCustomers, setUnifiedCustomers] = useState<UnifiedCustomerItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -237,13 +252,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   };
 
   const loadAllCustomers = useCallback(async () => {
-    if (!workshopId) return;
+    const wid = (await getCurrentWorkshopId(workshop)) || workshopId;
+    if (!wid) return;
+    if (wid !== workshopId) setWorkshopId(wid);
     setLoading(true);
     try {
       const [supaRes, dexieCustomers, dexieOrders] = await Promise.all([
-        getCustomersFromSupabase(workshopId),
-        tenantStorage.getCustomers(workshopId).catch(() => [] as CustomerRecord[]),
-        tenantStorage.getOrders(workshopId).catch(() => [] as InvoiceRecord[]),
+        getCustomersFromSupabase(wid),
+        tenantStorage.getCustomers(wid).catch(() => [] as CustomerRecord[]),
+        tenantStorage.getOrders(wid).catch(() => [] as InvoiceRecord[]),
       ]);
 
       let remoteOrders: InvoiceRecord[] = [];
@@ -258,7 +275,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             }
           } catch {}
           const res = await fetch(
-            `/api/workshop/orders?workshopId=${encodeURIComponent(workshopId)}`,
+            `/api/workshop/orders?workshopId=${encodeURIComponent(wid)}`,
             { headers }
           );
           if (res.ok) {

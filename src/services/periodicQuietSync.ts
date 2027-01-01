@@ -11,6 +11,7 @@ import { PRODUCTS_PULLED_EVENT } from '../db/productSyncQueue';
 import { fetchWorkshopMarketplaceProducts } from '../db/marketplaceCloud';
 import { flushOfflineMutations } from '../db/offlineMutationQueue';
 import { getMaterialsFromSupabase, getTreasuryBalancesFromSupabase } from '../db/supabaseService';
+import { getCurrentWorkshopId } from '../db/workshopIdResolver';
 import type { SavedProductRecord, UserProfile } from '../types';
 
 export const QUIET_SYNC_INTERVAL_MS = 30 * 60 * 1000; // 30 دقيقة
@@ -98,9 +99,10 @@ const hydrationInFlight = new Map<string, Promise<{ productsCount: number; mater
  * سحب وحقن بيانات الورشة السحابية داخل Dexie المحلي بشكل متدرج وهادئ (بدون ضغط على قاعدة البيانات)
  */
 export async function hydrateWorkshopIntoDexie(
-  workshopId: string,
+  rawWorkshopId: string,
   options?: { asSuperAdmin?: boolean; userEmail?: string; force?: boolean }
 ): Promise<{ productsCount: number; materialsCount: number; ordersCount: number }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   if (!workshopId || workshopId === 'workshop_demo' || workshopId === '00000000-0000-0000-0000-000000000000') {
     return { productsCount: 0, materialsCount: 0, ordersCount: 0 };
   }
@@ -543,7 +545,7 @@ export async function hydrateWorkshopIntoDexie(
  * تنفيذ دورة مزامنة هادئة واحدة بدون إزعاج أو تنبيهات معطلة
  */
 export async function performQuietSync(profile: UserProfile): Promise<void> {
-  const workshopId = profile.tenantId || profile.workshopId || profile.id;
+  const workshopId = await getCurrentWorkshopId(profile);
   if (
     !workshopId ||
     workshopId === 'workshop_demo' ||

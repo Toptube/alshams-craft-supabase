@@ -11,6 +11,8 @@ import {
   generateUuid,
   SupabaseMaterial,
   SupabaseUnit,
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
 } from '../../db/supabaseService';
 import {
   X,
@@ -53,7 +55,20 @@ export const MaterialsInventoryModal: React.FC<MaterialsInventoryModalProps> = (
   asPage = false,
 }) => {
   const { isCraft } = useExperienceMode('artisan', profile);
-  const workshopId = profile?.tenantId || profile?.workshopId || profile?.id || '';
+  const [workshopId, setWorkshopId] = useState<string>(() => getCachedCurrentWorkshopId(profile));
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(profile);
+    if (cached && cached !== workshopId) setWorkshopId(cached);
+    getCurrentWorkshopId(profile)
+      .then((wid) => {
+        if (active && wid && wid !== workshopId) setWorkshopId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.workshopId, profile?.tenantId, (profile as any)?.ownerUid, profile?.email]);
   const currencySymbol = profile?.currencySymbol || 'ج.م';
 
   const [materials, setMaterials] = useState<any[]>([]);
@@ -85,21 +100,23 @@ export const MaterialsInventoryModal: React.FC<MaterialsInventoryModalProps> = (
   const categories = ['خيوط', 'أخشاب', 'إكسسوارات ومعادن', 'أقمشة وبطانات', 'خرز ومكملات', 'ريزن', 'تغليف', 'أخرى'];
 
   const loadData = async () => {
-    if (!workshopId) return;
+    const wid = (await getCurrentWorkshopId(profile)) || workshopId;
+    if (!wid) return;
+    if (wid !== workshopId) setWorkshopId(wid);
     setLoading(true);
     try {
       // Purge any legacy auto-seeded fake 15kg balances on real workshops with zero real purchases/movements
-      await tenantStorage.purgeAutoSeededFakeMaterialStock(workshopId);
+      await tenantStorage.purgeAutoSeededFakeMaterialStock(wid);
 
       const [sbMats, unts, dexieMats] = await Promise.all([
-        getMaterialsFromSupabase(workshopId),
-        ensureDefaultUnitsInSupabase(workshopId),
-        tenantStorage.getRawMaterials(workshopId),
+        getMaterialsFromSupabase(wid),
+        ensureDefaultUnitsInSupabase(wid),
+        tenantStorage.getRawMaterials(wid),
       ]);
 
       setUnits(unts);
 
-      const localStockMap = readLocalMaterialStockMap(workshopId);
+      const localStockMap = readLocalMaterialStockMap(wid);
       const dexieMap = new Map<string, any>();
       dexieMats.forEach((m) => {
         if (m.id) dexieMap.set(m.id, m);

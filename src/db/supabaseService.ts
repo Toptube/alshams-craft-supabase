@@ -1,6 +1,20 @@
 import { supabase } from '../lib/supabase';
 import { UserProfile, Gender, getDefaultFamilyNickname } from '../types';
 import { enqueueOfflineMutation, getOfflineMutations } from './offlineMutationQueue';
+import {
+  resolveRealWorkshopId,
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
+  recordRealWorkshopMapping,
+  migrateWorkshopKeyCachesOnce,
+} from './workshopIdResolver';
+
+export {
+  resolveRealWorkshopId,
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
+  migrateWorkshopKeyCachesOnce,
+};
 
 export interface SupabaseErrorResult {
   code: string;
@@ -407,7 +421,7 @@ export function mapWorkshopRowToUserProfile(rawRow: any, userEmail?: string): Us
 
   const mappedOwnerUid = row.owner_id || row.owner_uid || row.user_id || row.id || '';
   if (row.id && mappedOwnerUid && row.id !== mappedOwnerUid && isValidUuid(row.id)) {
-    writeRealWorkshopCache(mappedOwnerUid, row.id);
+    recordRealWorkshopMapping(mappedOwnerUid, row.id);
   }
 
   return {
@@ -756,167 +770,7 @@ export async function getCurrentWorkshopFromSupabase(knownUser?: any): Promise<{
   return job;
 }
 
-const REAL_WORKSHOP_ID_CACHE_KEY = 'alshams_real_workshop_id_by_uid_v1';
-const realWorkshopIdMemCache = new Map<string, { id: string; ts: number }>();
-const realWorkshopIdInFlight = new Map<string, Promise<string | null>>();
-
-function readRealWorkshopCache(): Record<string, string> {
-  try {
-    if (typeof window === 'undefined') return {};
-    const raw = localStorage.getItem(REAL_WORKSHOP_ID_CACHE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeRealWorkshopCache(uid: string, workshopId: string): void {
-  if (!uid || !workshopId || uid === workshopId || !isValidUuid(workshopId)) return;
-  realWorkshopIdMemCache.set(uid, { id: workshopId, ts: Date.now() });
-  try {
-    if (typeof window === 'undefined') return;
-    const map = readRealWorkshopCache();
-    if (map[uid] !== workshopId) {
-      map[uid] = workshopId;
-      localStorage.setItem(REAL_WORKSHOP_ID_CACHE_KEY, JSON.stringify(map));
-    }
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-/**
- * Resolves the canonical `workshops.id` for Supabase writes (products / marketplace_products).
- * Guarantees `workshop_id` is ALWAYS the real `workshops.id` and NEVER `profile.id` / `auth.uid()`
- * whenever a workshop row exists for the authenticated user.
- */
-export async function resolveRealWorkshopId(
-  candidateWorkshopId?: string | null,
-  profile?: Partial<UserProfile> | null
-): Promise<string> {
-  const cleanCandidate = String(candidateWorkshopId || '').trim();
-  const profileWorkshopId = String(profile?.workshopId || '').trim();
-  const profileTenantId = String(profile?.tenantId || '').trim();
-  const profileOwnerUid = String(profile?.ownerUid || '').trim();
-
-  let authUser: any = null;
-  try {
-    const { data } = await supabase.auth.getSession();
-    authUser = data?.session?.user || null;
-  } catch {
-    // ignore
-  }
-
-  const authUid = String(authUser?.id || profileOwnerUid || '').trim();
-
-  // Super Admins editing/impersonating another workshop keep the explicit target workshop UUID
-  const isAdminRole = profile?.role === 'superadmin' || profile?.role === 'admin';
-  if (
-    isAdminRole &&
-    cleanCandidate &&
-    isValidUuid(cleanCandidate) &&
-    cleanCandidate !== authUid &&
-    cleanCandidate !== '00000000-0000-0000-0000-000000000000'
-  ) {
-    return cleanCandidate;
-  }
-
-  if (authUid && isValidUuid(authUid)) {
-    const mem = realWorkshopIdMemCache.get(authUid);
-    if (mem && Date.now() - mem.ts < 5 * 60_000 && isValidUuid(mem.id)) {
-      return mem.id;
-    }
-
-    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (!offline && authUser) {
-      let lookup = realWorkshopIdInFlight.get(authUid);
-      if (!lookup) {
-        lookup = (async (): Promise<string | null> => {
-          try {
-            const wsPrimary = await withFastTimeout(
-              Promise.resolve(
-                supabase
-                  .from('workshops')
-                  .select('id')
-                  .or(`owner_id.eq.${authUid},owner_uid.eq.${authUid}`)
-                  .order('created_at', { ascending: true })
-                  .limit(3)
-              ),
-              4500,
-              { data: null, error: null } as any
-            );
-            const best = selectBestMatchingWorkshop(wsPrimary?.data || [], authUser);
-            if (best?.id && isValidUuid(best.id)) {
-              writeRealWorkshopCache(authUid, best.id);
-              return best.id;
-            }
-
-            const email = String(authUser.email || profile?.email || '').trim();
-            if (email) {
-              const wsByEmail = await withFastTimeout(
-                Promise.resolve(
-                  supabase
-                    .from('workshops')
-                    .select('id')
-                    .ilike('email', email)
-                    .order('created_at', { ascending: true })
-                    .limit(2)
-                ),
-                4000,
-                { data: null, error: null } as any
-              );
-              const byEmailBest = selectBestMatchingWorkshop(wsByEmail?.data || [], authUser);
-              if (byEmailBest?.id && isValidUuid(byEmailBest.id)) {
-                writeRealWorkshopCache(authUid, byEmailBest.id);
-                return byEmailBest.id;
-              }
-            }
-
-            const profRes = await withFastTimeout(
-              Promise.resolve(
-                supabase
-                  .from('profiles')
-                  .select('workshop_id')
-                  .eq('id', authUid)
-                  .maybeSingle()
-              ),
-              3500,
-              { data: null, error: null } as any
-            );
-            const profWid = String(profRes?.data?.workshop_id || '').trim();
-            if (profWid && isValidUuid(profWid) && profWid !== authUid) {
-              writeRealWorkshopCache(authUid, profWid);
-              return profWid;
-            }
-          } catch {
-            // ignore transient lookup failures
-          }
-          return null;
-        })().finally(() => {
-          realWorkshopIdInFlight.delete(authUid);
-        });
-        realWorkshopIdInFlight.set(authUid, lookup);
-      }
-
-      const resolved = await lookup;
-      if (resolved && isValidUuid(resolved)) {
-        return resolved;
-      }
-    }
-
-    const stored = readRealWorkshopCache()[authUid];
-    if (stored && isValidUuid(stored) && stored !== authUid) {
-      return stored;
-    }
-  }
-
-  const nonAuthPreferred = [profileWorkshopId, profileTenantId, cleanCandidate].find(
-    (v) => v && isValidUuid(v) && v !== authUid && v !== '00000000-0000-0000-0000-000000000000'
-  );
-  if (nonAuthPreferred) return nonAuthPreferred;
-
-  return profileWorkshopId || profileTenantId || cleanCandidate || String(profile?.id || '').trim();
-}
+// Canonical workshop ID resolution lives in ./workshopIdResolver.ts and is re-exported above.
 
 /**
  * Calls supabase.rpc('create_my_workshop', { p_brand, p_artist, p_gender, p_country, p_currency, p_phone }) directly
@@ -1206,8 +1060,9 @@ function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] 
 }
 
 export async function getUnitsFromSupabase(
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ data: SupabaseUnit[]; error: SupabaseErrorResult | null; isOfflineFallback?: boolean }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const cachedUnits = readLocalCache<SupabaseUnit>(UNITS_CACHE_PREFIX + workshopId);
   const pendingUnitPayloads: SupabaseUnit[] = getOfflineMutations(workshopId)
     .filter((m) => m.type === 'unit_upsert' && m.payload?.id)
@@ -1268,9 +1123,10 @@ export async function getUnitsFromSupabase(
 }
 
 export async function createUnitInSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   payload: { name: string; small_unit: string; factor: number; id?: string }
 ): Promise<{ data: SupabaseUnit | null; error: SupabaseErrorResult | null; isOfflineQueued?: boolean }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const unitId = isValidUuid(payload.id) ? payload.id! : generateUuid();
   const row: SupabaseUnit = {
     id: unitId,
@@ -1327,9 +1183,10 @@ export async function createUnitInSupabase(
 
 export async function updateUnitInSupabase(
   unitId: string,
-  workshopId: string,
+  rawWorkshopId: string,
   payload: { name?: string; small_unit?: string; factor?: number }
 ): Promise<{ data: SupabaseUnit | null; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     const updates: any = {};
     if (payload.name !== undefined) updates.name = payload.name.trim();
@@ -1370,8 +1227,9 @@ export async function updateUnitInSupabase(
 
 export async function deleteUnitFromSupabase(
   unitId: string,
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ success: boolean; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     await ensureValidSupabaseSession();
     const { error } = await supabase
@@ -1396,8 +1254,9 @@ export async function deleteUnitFromSupabase(
  * إنشاء الوحدات الافتراضية للورشة إذا كانت فارغة مع ضمان توفرها محلياً في كل الأحوال
  */
 export async function ensureDefaultUnitsInSupabase(
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<SupabaseUnit[]> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     const existing = await getUnitsFromSupabase(workshopId);
     if (existing.data.length > 0 && !existing.isOfflineFallback) {
@@ -1448,8 +1307,9 @@ export interface SupabaseSupplier {
 }
 
 export async function getSuppliersFromSupabase(
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ data: SupabaseSupplier[]; error: SupabaseErrorResult | null; isOfflineFallback?: boolean }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const cached = readLocalCache<SupabaseSupplier>(SUPPLIERS_CACHE_PREFIX + workshopId);
   const pending = getOfflineMutations(workshopId)
     .filter((m) => m.type === 'supplier_upsert' && m.payload?.id)
@@ -1500,9 +1360,10 @@ export async function getSuppliersFromSupabase(
 }
 
 export async function createSupplierInSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   payload: { name: string; phone?: string; address?: string; notes?: string; id?: string }
 ): Promise<{ data: SupabaseSupplier | null; error: SupabaseErrorResult | null; isOfflineQueued?: boolean }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const supId = isValidUuid(payload.id) ? payload.id! : generateUuid();
   const row: any = {
     id: supId,
@@ -1560,9 +1421,10 @@ export async function createSupplierInSupabase(
 
 export async function updateSupplierInSupabase(
   id: string,
-  workshopId: string,
+  rawWorkshopId: string,
   payload: { name?: string; phone?: string; address?: string; notes?: string }
 ): Promise<{ data: SupabaseSupplier | null; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     const updates: any = {};
     if (payload.name !== undefined) updates.name = payload.name.trim();
@@ -1594,8 +1456,9 @@ export async function updateSupplierInSupabase(
 
 export async function deleteSupplierInSupabase(
   id: string,
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ success: boolean; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     await ensureValidSupabaseSession();
     const { error } = await supabase
@@ -1631,8 +1494,9 @@ export interface SupabaseCustomer {
 }
 
 export async function getCustomersFromSupabase(
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ data: SupabaseCustomer[]; error: SupabaseErrorResult | null; isOfflineFallback?: boolean }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     if (!workshopId || workshopId === 'workshop_demo' || workshopId === '00000000-0000-0000-0000-000000000000') {
       return { data: [], error: null, isOfflineFallback: true };
@@ -1662,9 +1526,10 @@ export async function getCustomersFromSupabase(
 }
 
 export async function createCustomerInSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   payload: { name: string; phone?: string; address?: string; notes?: string; id?: string }
 ): Promise<{ data: SupabaseCustomer | null; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     await ensureValidSupabaseSession();
     const row: any = {
@@ -1694,9 +1559,10 @@ export async function createCustomerInSupabase(
 
 export async function updateCustomerInSupabase(
   id: string,
-  workshopId: string,
+  rawWorkshopId: string,
   payload: { name?: string; phone?: string; address?: string; notes?: string }
 ): Promise<{ data: SupabaseCustomer | null; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     await ensureValidSupabaseSession();
     const updates: any = {};
@@ -1725,8 +1591,9 @@ export async function updateCustomerInSupabase(
 
 export async function deleteCustomerInSupabase(
   id: string,
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ success: boolean; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     await ensureValidSupabaseSession();
     const { error } = await supabase
@@ -1763,8 +1630,9 @@ export interface SupabaseMaterial {
 }
 
 export async function getMaterialsFromSupabase(
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ data: SupabaseMaterial[]; error: SupabaseErrorResult | null; isOfflineFallback?: boolean }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const cached = readLocalCache<SupabaseMaterial>(MATERIALS_CACHE_PREFIX + workshopId);
   const pending = getOfflineMutations(workshopId)
     .filter((m) => m.type === 'material_upsert' && m.payload?.id && m.payload?.unit_id)
@@ -1806,7 +1674,7 @@ export async function getMaterialsFromSupabase(
 }
 
 export async function createMaterialInSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   payload: {
     name: string;
     kind: 'primary' | 'extra';
@@ -1818,6 +1686,7 @@ export async function createMaterialInSupabase(
     id?: string;
   }
 ): Promise<{ data: SupabaseMaterial | null; error: SupabaseErrorResult | null; isOfflineQueued?: boolean }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   // Ensure unit_id is always a valid UUID from cached/default units if needed
   let resolvedUnitId = payload.unit_id;
   if (!isValidUuid(resolvedUnitId)) {
@@ -1896,7 +1765,7 @@ export async function createMaterialInSupabase(
 
 export async function updateMaterialInSupabase(
   materialId: string,
-  workshopId: string,
+  rawWorkshopId: string,
   payload: {
     name?: string;
     kind?: 'primary' | 'extra';
@@ -1909,6 +1778,7 @@ export async function updateMaterialInSupabase(
     min_limit?: number;
   }
 ): Promise<{ data: SupabaseMaterial | null; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     await ensureValidSupabaseSession();
     const coreUpdates: any = {};
@@ -1982,8 +1852,9 @@ export async function updateMaterialInSupabase(
 
 export async function deleteMaterialFromSupabase(
   materialId: string,
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ success: boolean; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     await ensureValidSupabaseSession();
     const { error } = await supabase
@@ -2146,16 +2017,19 @@ const treasuryBalancesInFlight = new Map<
 
 export function invalidateTreasuryBalancesCache(workshopId?: string): void {
   if (workshopId) {
+    const resolved = getCachedCurrentWorkshopId(workshopId);
     treasuryBalancesCache.delete(workshopId);
+    if (resolved) treasuryBalancesCache.delete(resolved);
   } else {
     treasuryBalancesCache.clear();
   }
 }
 
 export async function getTreasuryBalancesFromSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   forceRefresh = false
 ): Promise<{ data: SupabaseTreasuryBalance[]; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   if (!workshopId) return { data: [], error: null };
 
   if (!forceRefresh) {
@@ -2225,8 +2099,9 @@ export async function getTreasuryBalancesFromSupabase(
 }
 
 export async function getTreasuryChannelBalancesFromSupabase(
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ data: SupabaseTreasuryChannelBalance[]; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     const { data, error } = await supabase
       .from('treasury_channel_balances')
@@ -2245,9 +2120,10 @@ export async function getTreasuryChannelBalancesFromSupabase(
 export async function getTreasuryTransactionsFromSupabase(
   treasuryId?: string,
   limit = 200,
-  workshopId?: string
+  rawWorkshopId?: string
 ): Promise<{ data: SupabaseTreasuryTransaction[]; error: SupabaseErrorResult | null }> {
   try {
+    const workshopId = rawWorkshopId ? await getCurrentWorkshopId(rawWorkshopId) : undefined;
     let query = supabase
       .from('treasury_transactions')
       .select('*')
@@ -2274,9 +2150,10 @@ export async function getTreasuryTransactionsFromSupabase(
 
 export async function updateTreasuryDetailsInSupabase(
   id: string,
-  workshopId: string,
+  rawWorkshopId: string,
   updates: { name?: string; holder_name?: string; notes?: string; min_balance?: number }
 ): Promise<{ error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     const { error } = await supabase
       .from('treasuries')
@@ -2294,10 +2171,11 @@ export async function updateTreasuryDetailsInSupabase(
 }
 
 export async function updateTreasuryMinBalanceInSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   treasuryId: string,
   minBalance: number
 ): Promise<{ error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     const { error } = await supabase
       .from('treasuries')
@@ -2315,8 +2193,9 @@ export async function updateTreasuryMinBalanceInSupabase(
 }
 
 export async function getTreasuryCategoriesFromSupabase(
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ data: SupabaseTreasuryCategory[]; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     const { data, error } = await supabase
       .from('treasury_categories')
@@ -2334,11 +2213,12 @@ export async function getTreasuryCategoriesFromSupabase(
 }
 
 export async function createTreasuryCategoryInSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   categoryName: string,
   type: 'in' | 'out',
   notes?: string
 ): Promise<{ data: SupabaseTreasuryCategory | null; error: SupabaseErrorResult | null }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   try {
     const payload = {
       workshop_id: workshopId,
@@ -2383,11 +2263,12 @@ export async function deleteTreasuryCategoryInSupabase(
 
 // RPC 1: create_treasury({ p_workshop, p_name, p_parent })
 export async function rpcCreateTreasury(
-  workshopId: string,
+  rawWorkshopId: string,
   name: string,
   parentId?: string | null
 ): Promise<{ data?: any; error: SupabaseErrorResult | null }> {
   try {
+    const workshopId = await getCurrentWorkshopId(rawWorkshopId);
     const { data, error } = await supabase.rpc('create_treasury', {
       p_workshop: workshopId,
       p_name: name.trim(),
@@ -2402,7 +2283,7 @@ export async function rpcCreateTreasury(
 
 // RPC 2: treasury_deposit({ p_workshop, p_treasury, p_channel, p_amount, p_category, p_note })
 export async function rpcTreasuryDeposit(
-  workshopId: string,
+  rawWorkshopId: string,
   treasuryId: string,
   channel: PaymentChannel,
   amount: number,
@@ -2410,6 +2291,7 @@ export async function rpcTreasuryDeposit(
   note?: string
 ): Promise<{ data?: any; error: SupabaseErrorResult | null }> {
   try {
+    const workshopId = await getCurrentWorkshopId(rawWorkshopId);
     const { data, error } = await supabase.rpc('treasury_deposit', {
       p_workshop: workshopId,
       p_treasury: treasuryId,
@@ -2428,7 +2310,7 @@ export async function rpcTreasuryDeposit(
 // RPC 3: treasury_transfer({ p_workshop, p_from, p_from_channel, p_to, p_to_channel, p_amount, p_category, p_note })
 // where p_category is one of: 'تحويل بين الخزن' | 'عهدة' | 'رد عهدة'
 export async function rpcTreasuryTransfer(
-  workshopId: string,
+  rawWorkshopId: string,
   fromId: string,
   fromChannel: PaymentChannel,
   toId: string,
@@ -2438,6 +2320,7 @@ export async function rpcTreasuryTransfer(
   note?: string
 ): Promise<{ data?: any; error: SupabaseErrorResult | null }> {
   try {
+    const workshopId = await getCurrentWorkshopId(rawWorkshopId);
     const { data, error } = await supabase.rpc('treasury_transfer', {
       p_workshop: workshopId,
       p_from: fromId,
@@ -2457,7 +2340,7 @@ export async function rpcTreasuryTransfer(
 
 // RPC 4: issue_custody({ p_workshop, p_source, p_channel, p_holder, p_name, p_amount, p_note }) -> returns custody ID
 export async function rpcIssueCustody(
-  workshopId: string,
+  rawWorkshopId: string,
   sourceId: string,
   channel: PaymentChannel,
   holder: string,
@@ -2466,6 +2349,7 @@ export async function rpcIssueCustody(
   note?: string
 ): Promise<{ data?: string; error: SupabaseErrorResult | null }> {
   try {
+    const workshopId = await getCurrentWorkshopId(rawWorkshopId);
     const { data, error } = await supabase.rpc('issue_custody', {
       p_workshop: workshopId,
       p_source: sourceId,
@@ -2484,12 +2368,13 @@ export async function rpcIssueCustody(
 
 // RPC 5: custody_settle({ p_workshop, p_custody, p_return_to, p_note })
 export async function rpcCustodySettle(
-  workshopId: string,
+  rawWorkshopId: string,
   custodyId: string,
   returnToId: string,
   note?: string
 ): Promise<{ data?: any; error: SupabaseErrorResult | null }> {
   try {
+    const workshopId = await getCurrentWorkshopId(rawWorkshopId);
     const { data, error } = await supabase.rpc('custody_settle', {
       p_workshop: workshopId,
       p_custody: custodyId,
@@ -2505,10 +2390,11 @@ export async function rpcCustodySettle(
 
 // RPC 6: delete_treasury({ p_workshop, p_id })
 export async function rpcDeleteTreasury(
-  workshopId: string,
+  rawWorkshopId: string,
   treasuryId: string
 ): Promise<{ data?: any; error: SupabaseErrorResult | null }> {
   try {
+    const workshopId = await getCurrentWorkshopId(rawWorkshopId);
     const { data, error } = await supabase.rpc('delete_treasury', {
       p_workshop: workshopId,
       p_id: treasuryId,

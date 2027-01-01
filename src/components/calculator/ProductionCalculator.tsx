@@ -23,7 +23,7 @@ import {
   FOUNDATIONAL_UNITS,
 } from '../../utils/macrameMath';
 import { tenantStorage } from '../../db/dexieDB';
-import { flushProductSync } from '../../db/productsCloud';
+import { flushProductSync, getCurrentWorkshopId } from '../../db/productsCloud';
 import { markProductDirty, isPending } from '../../db/productSyncQueue';
 import { publishProductToMarketplace } from '../../db/marketplaceCloud';
 import { isProductCosted } from '../../lib/catalogStatus';
@@ -706,7 +706,7 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
     let isMounted = true;
     const restoreDraft = async () => {
       try {
-        const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+        const tenantId = await getCurrentWorkshopId(profile);
         if (!tenantId) return;
 
         const draft = await tenantStorage.getOperationDraft(tenantId, 'calculator', `draft_calc_${tenantId}`);
@@ -848,7 +848,7 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
 
     draftSaveTimeoutRef.current = setTimeout(async () => {
       try {
-        const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+        const tenantId = await getCurrentWorkshopId(profile);
         if (!tenantId) return;
 
         const draftId = `draft_calc_${tenantId}`;
@@ -965,7 +965,7 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
   // Load database raw materials & employees for dynamic feeding
   const loadDatabaseMaterialsAndStaff = async () => {
     try {
-      const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+      const tenantId = await getCurrentWorkshopId(profile);
       if (!tenantId) return;
 
       const [supMatsRes, untsRes, allLocalMats, emps, assets] = await Promise.all([
@@ -1108,7 +1108,7 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
     loadDatabaseMaterialsAndStaff();
 
     const handleAssetsChanged = async () => {
-      const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+      const tenantId = await getCurrentWorkshopId(profile);
       if (!tenantId) return;
       try {
         const assets = await tenantStorage.ensureDefaultFixedAssets(tenantId);
@@ -1752,7 +1752,7 @@ export const ProductionCalculator: React.FC<ProductionCalculatorProps> = ({
         existingRecordId ||
         pendingNewIdRef.current ||
         (pendingNewIdRef.current = `prod_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
-      const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+      const tenantId = await getCurrentWorkshopId(profile);
 
       // رقم منتج متسلسل تلقائي من قاعدة البيانات المحلية
       let serialNum = initialRecord?.productSerialNumber;

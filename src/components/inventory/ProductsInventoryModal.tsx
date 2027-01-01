@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { db } from '../../db/dexieDB';
-import { toProductUuid, fromProductUuid, resolveRealWorkshopId } from '../../db/productsCloud';
+import { toProductUuid, fromProductUuid, getCurrentWorkshopId, getCachedCurrentWorkshopId } from '../../db/productsCloud';
 
 interface ProductsInventoryModalProps {
   isOpen: boolean;
@@ -66,7 +66,20 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
   const [deletingProduct, setDeletingProduct] = useState<ProductItem | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const workshopId = profile?.workshopId || profile?.tenantId || profile?.workshop_id || profile?.id || '';
+  const [workshopId, setWorkshopId] = useState<string>(() => getCachedCurrentWorkshopId(profile));
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(profile);
+    if (cached && cached !== workshopId) setWorkshopId(cached);
+    getCurrentWorkshopId(profile)
+      .then((wid) => {
+        if (active && wid && wid !== workshopId) setWorkshopId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.workshopId, profile?.tenantId, profile?.ownerUid, profile?.email]);
   const currencySymbol = profile?.currencySymbol || 'ج.م';
 
   const loadProducts = async () => {
@@ -74,9 +87,10 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
     setFeedback(null);
     try {
       let list: ProductItem[] = [];
+      const cloudWorkshopId = (await getCurrentWorkshopId(profile)) || workshopId;
+      if (cloudWorkshopId && cloudWorkshopId !== workshopId) setWorkshopId(cloudWorkshopId);
 
-      if (workshopId) {
-        const cloudWorkshopId = await resolveRealWorkshopId(workshopId, profile);
+      if (cloudWorkshopId) {
         const { data, error } = await supabase
           .from('products')
           .select('*')
@@ -103,14 +117,14 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
         }
       }
 
-      if (list.length === 0 && workshopId) {
-        const local = await db.products.where('tenantId').equals(workshopId).toArray();
+      if (list.length === 0 && cloudWorkshopId) {
+        const local = await db.products.where('tenantId').equals(cloudWorkshopId).toArray();
         if (local && local.length > 0) {
           list = local
             .filter((d: any) => d.isActive !== false && d.is_active !== false)
             .map((d: any) => ({
               id: d.id,
-              workshop_id: d.tenantId || d.workshopId || d.workshop_id || workshopId,
+              workshop_id: d.tenantId || d.workshopId || d.workshop_id || cloudWorkshopId,
               product_name: d.productName || d.product_name || d.name || 'منتج محلي',
               category: d.category || d.craftType || 'عام',
               cost_price: Number(d.costPrice ?? d.cost_price ?? 0),
@@ -203,12 +217,13 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
       const wholesaleVal = Math.max(0, Number(formData.wholesale_price) || 0);
       const retailVal = Math.max(0, Number(formData.retail_price) || 0);
 
+      const cloudWorkshopId = (await getCurrentWorkshopId(profile)) || workshopId;
       const existingDexie = await db.products.get(editingId);
       const localRecord: any = {
         ...(existingDexie || {}),
         id: editingId,
-        tenantId: workshopId,
-        workshopId,
+        tenantId: cloudWorkshopId,
+        workshopId: cloudWorkshopId,
         productName: cleanName,
         category: cleanCategory,
         craftType: cleanCategory,
@@ -224,7 +239,6 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
 
       await db.products.put(localRecord);
 
-      const cloudWorkshopId = await resolveRealWorkshopId(workshopId, profile);
       const cloudId = toProductUuid(editingId);
       const cloudPayload: any = {
         id: cloudId,
@@ -274,7 +288,7 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
     const id = deletingProduct.id;
     setDeletingProduct(null);
     try {
-      const cloudWorkshopId = await resolveRealWorkshopId(workshopId, profile);
+      const cloudWorkshopId = (await getCurrentWorkshopId(profile)) || workshopId;
       await supabase.from('products').delete().eq('id', toProductUuid(id)).eq('workshop_id', cloudWorkshopId);
       await db.products.delete(id).catch(() => {});
       setProducts((prev) => prev.filter((p) => p.id !== id));
@@ -291,6 +305,7 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
     const now = Date.now();
 
     try {
+      const cloudWorkshopId = (await getCurrentWorkshopId(profile)) || workshopId;
       const existingDexie = await db.products.get(id);
       if (existingDexie) {
         await db.products.update(id, { currentStock: newQty, updatedAt: now });
@@ -304,13 +319,15 @@ export const ProductsInventoryModal: React.FC<ProductsInventoryModalProps> = ({
           specs: { stockQuantity: newQty },
           updated_at: new Date(now).toISOString(),
         })
-        .eq('id', cloudId);
+        .eq('id', cloudId)
+        .eq('workshop_id', cloudWorkshopId);
 
       if (error) {
         await supabase
           .from('products')
           .update({ updated_at: new Date(now).toISOString(), data: { stockQuantity: newQty } })
-          .eq('id', cloudId);
+          .eq('id', cloudId)
+          .eq('workshop_id', cloudWorkshopId);
       }
 
       setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, stock_quantity: newQty } : p)));

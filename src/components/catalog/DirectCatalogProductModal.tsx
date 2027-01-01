@@ -29,7 +29,11 @@ import {
 } from '../../registry/craftsRegistry';
 import { tenantStorage } from '../../db/dexieDB';
 import { markProductDirty, isPending, getLastSyncError } from '../../db/productSyncQueue';
-import { flushProductSync } from '../../db/productsCloud';
+import {
+  flushProductSync,
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
+} from '../../db/productsCloud';
 import { publishProductToMarketplace } from '../../db/marketplaceCloud';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { ProductMediaCarousel } from '../common/ProductMediaCarousel';
@@ -97,7 +101,7 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
   onSaved,
   onOpenManageCrafts,
 }) => {
-  const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+  const tenantId = getCachedCurrentWorkshopId(profile);
   const currencyCode = profile.currency || 'EGP';
   const currencySymbol = profile.currencySymbol || 'ج.م';
 
@@ -726,7 +730,8 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
     setErrorMsg(null);
     setIsSaving(true);
     try {
-      const serialNum = await tenantStorage.getNextProductSerialNumber(tenantId);
+      const canonicalTid = (await getCurrentWorkshopId(profile)) || tenantId;
+      const serialNum = await tenantStorage.getNextProductSerialNumber(canonicalTid);
       const productCode = `PRD-${String(serialNum).padStart(4, '0')}`;
       const recordId = `prod_dir_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -749,8 +754,8 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
 
       const record: SavedProductRecord = {
         id: recordId,
-        tenantId,
-        workshopId: tenantId,
+        tenantId: canonicalTid,
+        workshopId: canonicalTid,
         productName: cleanName,
         productSerialNumber: serialNum,
         productCode,
@@ -902,12 +907,12 @@ export const DirectCatalogProductPage: React.FC<DirectCatalogProductPageProps> =
 
       let catalogSynced = true;
       let syncError: string | undefined;
-      if (tenantId) {
-        markProductDirty(tenantId, record.id);
-        await flushProductSync(tenantId).catch(() => {});
-        catalogSynced = !isPending(tenantId, record.id);
+      if (canonicalTid) {
+        markProductDirty(canonicalTid, record.id);
+        await flushProductSync(canonicalTid).catch(() => {});
+        catalogSynced = !isPending(canonicalTid, record.id);
         if (!catalogSynced) {
-          syncError = getLastSyncError(tenantId)?.message;
+          syncError = getLastSyncError(canonicalTid)?.message;
         }
       }
 

@@ -4,6 +4,7 @@ import { PRODUCTS_PULLED_EVENT } from '../../db/productSyncQueue';
 import { SavedProductRecord, UserProfile } from '../../types';
 import { CRAFT_CATEGORIES } from '../../utils/macrameMath';
 import { tenantStorage } from '../../db/dexieDB';
+import { getCurrentWorkshopId, getCachedCurrentWorkshopId, pullProductsFromCloud } from '../../db/productsCloud';
 import { SUB_CRAFTS_REGISTRY } from '../../registry/craftsRegistry';
 import {
   FolderArchive,
@@ -45,7 +46,21 @@ export const ProductArchive: React.FC<ProductArchiveProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+  const [tenantId, setTenantId] = useState<string>(() => getCachedCurrentWorkshopId(profile));
+
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(profile);
+    if (cached && cached !== tenantId) setTenantId(cached);
+    getCurrentWorkshopId(profile)
+      .then((wid) => {
+        if (active && wid && wid !== tenantId) setTenantId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [profile.id, profile.workshopId, profile.tenantId, (profile as any)?.ownerUid, profile.email]);
 
   const flashNotice = (msg: string) => {
     setStatusNotice(msg);
@@ -74,11 +89,24 @@ export const ProductArchive: React.FC<ProductArchiveProps> = ({
   const loadRecords = async () => {
     setLoading(true);
     try {
-      const items = await tenantStorage.getProducts(
-        tenantId,
+      const wid = await getCurrentWorkshopId(profile);
+      if (wid && wid !== tenantId) setTenantId(wid);
+      const effectiveWid = wid || tenantId;
+      let items = await tenantStorage.getProducts(
+        effectiveWid,
         selectedCategoryFilter,
         searchQuery
       );
+      if ((!items || items.length === 0) && effectiveWid && !searchQuery) {
+        const pulled = await pullProductsFromCloud(effectiveWid).catch(() => 0);
+        if (pulled > 0) {
+          items = await tenantStorage.getProducts(
+            effectiveWid,
+            selectedCategoryFilter,
+            searchQuery
+          );
+        }
+      }
       setRecords(Array.isArray(items) ? items : []);
     } catch (err) {
       console.error(err);
@@ -90,10 +118,18 @@ export const ProductArchive: React.FC<ProductArchiveProps> = ({
 
   useEffect(() => {
     const onPulled = (e: Event) => {
-      if ((e as CustomEvent).detail?.workshopId === tenantId) loadRecords();
+      const eventWid = (e as CustomEvent).detail?.workshopId;
+      if (!eventWid || eventWid === tenantId) loadRecords();
     };
+    const onChanged = () => loadRecords();
     window.addEventListener(PRODUCTS_PULLED_EVENT, onPulled);
-    return () => window.removeEventListener(PRODUCTS_PULLED_EVENT, onPulled);
+    window.addEventListener('alshams_products_changed', onChanged);
+    window.addEventListener('alshams_workshop_key_migrated', onChanged);
+    return () => {
+      window.removeEventListener(PRODUCTS_PULLED_EVENT, onPulled);
+      window.removeEventListener('alshams_products_changed', onChanged);
+      window.removeEventListener('alshams_workshop_key_migrated', onChanged);
+    };
   }, [tenantId, selectedCategoryFilter, searchQuery]);
 
   useEffect(() => {

@@ -2,6 +2,11 @@ import Dexie, { type Table } from 'dexie';
 import { markProductDirty } from './productSyncQueue';
 import { enqueueOfflineMutation, flushOfflineMutations } from './offlineMutationQueue';
 import {
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
+  registerDexieWorkshopKeyMigrator,
+} from './workshopIdResolver';
+import {
   UserProfile,
   SavedProductRecord,
   RawMaterialItem,
@@ -114,10 +119,48 @@ export class AlShamsDatabase extends Dexie {
 
 export const db = new AlShamsDatabase();
 
+// Re-key any legacy Dexie rows saved under `profiles.id` (`oldId`) to canonical `workshops.id` (`newId`) once.
+registerDexieWorkshopKeyMigrator(async (oldId: string, newId: string) => {
+  if (!oldId || !newId || oldId === newId) return;
+  const tablesWithTenant: Array<Table<any, string>> = [
+    db.products,
+    db.rawMaterials,
+    db.inventoryTransactions,
+    db.suppliers,
+    db.supplierInvoices,
+    db.customers,
+    db.orders,
+    db.employees,
+    db.employeePayouts,
+    db.safeTransactions,
+    db.adminExpenses,
+    db.workOrders,
+    db.notifications,
+    db.operationDrafts,
+    db.profiles,
+  ];
+  for (const tbl of tablesWithTenant) {
+    try {
+      const legacyRows = await tbl.where('tenantId').equals(oldId).toArray();
+      if (legacyRows.length === 0) continue;
+      for (const row of legacyRows) {
+        const updated: any = { ...row, tenantId: newId };
+        if ('workshopId' in row || tbl === db.products || tbl === db.rawMaterials || tbl === db.workOrders) {
+          updated.workshopId = newId;
+        }
+        await tbl.put(updated);
+      }
+    } catch {
+      // ignore table-level migration errors
+    }
+  }
+});
+
 // Multi-Tenant Isolation Data Access Layer
 export const tenantStorage = {
   // Profiles
-  async getProfile(tenantId: string): Promise<UserProfile | undefined> {
+  async getProfile(rawTenantId: string): Promise<UserProfile | undefined> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     return db.profiles.where('tenantId').equals(tenantId).first();
   },
 
@@ -134,7 +177,8 @@ export const tenantStorage = {
   },
 
   // Products Archive (Mutate / Overwrite when existing ID is given)
-  async getProducts(tenantId: string, categoryFilter?: string, searchQuery?: string): Promise<SavedProductRecord[]> {
+  async getProducts(rawTenantId: string, categoryFilter?: string, searchQuery?: string): Promise<SavedProductRecord[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     let collection = db.products.where('tenantId').equals(tenantId);
     let items = await collection.reverse().sortBy('createdAt');
 
@@ -152,15 +196,22 @@ export const tenantStorage = {
     return items;
   },
 
-  async getProductById(tenantId: string, id: string): Promise<SavedProductRecord | undefined> {
+  async getProductById(rawTenantId: string, id: string): Promise<SavedProductRecord | undefined> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     const item = await db.products.get(id);
-    if (item && item.tenantId === tenantId) {
+    if (item && (item.tenantId === tenantId || item.workshopId === tenantId)) {
       return item;
     }
     return undefined;
   },
 
   async mutateProduct(record: SavedProductRecord): Promise<void> {
+    const rawTid = record.tenantId || record.workshopId || '';
+    const canonicalTid = rawTid ? await getCurrentWorkshopId(rawTid) : '';
+    if (canonicalTid) {
+      record.tenantId = canonicalTid;
+      record.workshopId = canonicalTid;
+    }
     record.updatedAt = Date.now();
     record.isActive = record.isActive !== false;
     await db.products.put(record);
@@ -169,19 +220,29 @@ export const tenantStorage = {
 
   /** منتج وارد من المزامنة السحابية — يحفظ محلياً دون إعادته لطابور الرفع */
   async applyRemoteProduct(record: SavedProductRecord): Promise<void> {
+    const rawTid = record.tenantId || record.workshopId || '';
+    const canonicalTid = rawTid ? await getCurrentWorkshopId(rawTid) : '';
+    if (canonicalTid) {
+      record.tenantId = canonicalTid;
+      record.workshopId = canonicalTid;
+    }
     await db.products.put(record);
   },
 
-  async getNextProductSerialNumber(tenantId: string): Promise<number> {
+  async getNextProductSerialNumber(rawTenantId: string): Promise<number> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     const allProds = await db.products.toArray();
     const tenantProds = allProds.filter((p) => p.tenantId === tenantId);
     const maxSerial = tenantProds.reduce((max, p) => Math.max(max, p.productSerialNumber || 0), 0);
     return maxSerial + 1;
   },
 
-  async deactivateProduct(tenantId: string, id: string, reason: string, userEmail: string): Promise<void> {
+  async deactivateProduct(rawTenantId: string, id: string, reason: string, userEmail: string): Promise<void> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     const item = await db.products.get(id);
-    if (item && item.tenantId === tenantId) {
+    if (item && (item.tenantId === tenantId || item.workshopId === tenantId)) {
+      item.tenantId = tenantId;
+      item.workshopId = tenantId;
       item.isActive = false;
       item.updatedAt = Date.now();
       await db.products.put(item);
@@ -203,19 +264,21 @@ export const tenantStorage = {
     }
   },
 
-  async deleteProduct(tenantId: string, id: string): Promise<void> {
+  async deleteProduct(rawTenantId: string, id: string): Promise<void> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     await this.deactivateProduct(tenantId, id, 'إلغاء أرشفة المنتج', 'artisan@alshams.craft');
   },
 
-  async hardDeleteProduct(tenantId: string, id: string): Promise<void> {
+  async hardDeleteProduct(rawTenantId: string, id: string): Promise<void> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     const item = await db.products.get(id);
-    if (!item || item.tenantId === tenantId || !item.tenantId) {
+    if (!item || item.tenantId === tenantId || item.workshopId === tenantId || !item.tenantId) {
       await db.products.delete(id);
     }
   },
 
-  async getInventory(tenantId: string): Promise<RawMaterialItem[]> {
-    return this.getRawMaterials(tenantId);
+  async getInventory(rawTenantId: string): Promise<RawMaterialItem[]> {
+    return this.getRawMaterials(rawTenantId);
   },
 
   async addInventoryItem(item: RawMaterialItem): Promise<void> {
@@ -344,11 +407,13 @@ export const tenantStorage = {
     await this.generateProactiveNotifications(tenantId);
   },
 
-  async getInventoryTransactions(tenantId: string): Promise<InventoryTransaction[]> {
+  async getInventoryTransactions(rawTenantId: string): Promise<InventoryTransaction[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     return db.inventoryTransactions.where('tenantId').equals(tenantId).reverse().sortBy('date');
   },
 
-  async deleteAdminCost(tenantId: string, id: string): Promise<void> {
+  async deleteAdminCost(rawTenantId: string, id: string): Promise<void> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     const item = await db.adminExpenses.get(id);
     if (item && item.tenantId === tenantId) {
       await db.adminExpenses.delete(id);
@@ -360,7 +425,8 @@ export const tenantStorage = {
   },
 
   // RAW MATERIALS & STOCK CARDS (كروت الصنف والأصول)
-  async getRawMaterials(tenantId: string, includeInactive = false): Promise<RawMaterialItem[]> {
+  async getRawMaterials(rawTenantId: string, includeInactive = false): Promise<RawMaterialItem[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     let items = await db.rawMaterials.where('tenantId').equals(tenantId).toArray();
     if (!includeInactive) {
       items = items.filter((i) => i.isActive !== false);
@@ -378,14 +444,15 @@ export const tenantStorage = {
         ? Math.max(0, Number(rawThreshold))
         : 0;
     const safeName = String(material.materialName || 'خامة').trim() || 'خامة';
-    const tenantId = material.tenantId || material.workshopId || 'default';
+    const rawTid = material.tenantId || material.workshopId || 'default';
+    const tenantId = rawTid === 'default' ? 'default' : await getCurrentWorkshopId(rawTid);
     const trackedFlag =
       (material as any).warehouseTracked === true || safeStock > 0;
 
     const cleanMaterial: RawMaterialItem = {
       ...material,
       tenantId,
-      workshopId: material.workshopId || tenantId,
+      workshopId: tenantId,
       materialName: safeName,
       unit: material.unit || 'كيلو',
       currentStock: Number.isFinite(safeStock) ? safeStock : 0,
@@ -449,14 +516,17 @@ export const tenantStorage = {
   },
 
   // SUPPLIERS & INVOICES
-  async getSuppliers(tenantId: string): Promise<SupplierProfile[]> {
+  async getSuppliers(rawTenantId: string): Promise<SupplierProfile[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     return db.suppliers.where('tenantId').equals(tenantId).toArray();
   },
 
   async saveSupplier(supplier: SupplierProfile, options?: { skipCloudQueue?: boolean }): Promise<void> {
-    await db.suppliers.put(supplier);
+    const rawWid = supplier.workshopId || supplier.tenantId || '';
+    const wid = rawWid ? await getCurrentWorkshopId(rawWid) : '';
+    const normalizedSupplier = wid ? { ...supplier, tenantId: wid, workshopId: wid } : supplier;
+    await db.suppliers.put(normalizedSupplier);
     if (!options?.skipCloudQueue) {
-      const wid = supplier.workshopId || supplier.tenantId || '';
       if (wid && wid !== 'default' && wid !== 'workshop_demo') {
         enqueueOfflineMutation({
           workshopId: wid,
@@ -571,7 +641,8 @@ export const tenantStorage = {
     }
   },
 
-  async getSupplierInvoices(tenantId: string, supplierId?: string): Promise<SupplierPurchaseInvoice[]> {
+  async getSupplierInvoices(rawTenantId: string, supplierId?: string): Promise<SupplierPurchaseInvoice[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     let collection = db.supplierInvoices.where('tenantId').equals(tenantId);
     let items = await collection.reverse().sortBy('date');
     if (supplierId) {
@@ -581,14 +652,17 @@ export const tenantStorage = {
   },
 
   // CUSTOMERS & SALES ORDERS
-  async getCustomers(tenantId: string): Promise<CustomerProfile[]> {
+  async getCustomers(rawTenantId: string): Promise<CustomerProfile[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     return db.customers.where('tenantId').equals(tenantId).toArray();
   },
 
   async saveCustomer(customer: CustomerProfile, options?: { skipCloudQueue?: boolean }): Promise<void> {
-    await db.customers.put(customer);
+    const rawWid = customer.workshopId || customer.tenantId || '';
+    const wid = rawWid ? await getCurrentWorkshopId(rawWid) : '';
+    const normalizedCustomer = wid ? { ...customer, tenantId: wid, workshopId: wid } : customer;
+    await db.customers.put(normalizedCustomer);
     if (!options?.skipCloudQueue) {
-      const wid = customer.workshopId || customer.tenantId || '';
       if (wid && wid !== 'default' && wid !== 'workshop_demo') {
         enqueueOfflineMutation({
           workshopId: wid,
@@ -614,14 +688,17 @@ export const tenantStorage = {
     }
   },
 
-  async getOrders(tenantId: string): Promise<CustomerOrder[]> {
+  async getOrders(rawTenantId: string): Promise<CustomerOrder[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     return db.orders.where('tenantId').equals(tenantId).reverse().sortBy('date');
   },
 
   async recordSalesOrder(order: CustomerOrder, options?: { skipCloudQueue?: boolean }): Promise<void> {
-    await db.orders.put(order);
+    const rawWid = order.workshopId || order.tenantId || '';
+    const wid = rawWid ? await getCurrentWorkshopId(rawWid) : '';
+    const normalizedOrder = wid ? { ...order, tenantId: wid, workshopId: wid } : order;
+    await db.orders.put(normalizedOrder);
 
-    const wid = order.workshopId || order.tenantId || '';
     if (!options?.skipCloudQueue && wid && wid !== 'default' && wid !== 'workshop_demo' && wid !== 'central') {
       enqueueOfflineMutation({
         workshopId: wid,
@@ -724,7 +801,8 @@ export const tenantStorage = {
   },
 
   // HR WORKFORCE & PAYROLL
-  async getEmployees(tenantId: string): Promise<EmployeeProfile[]> {
+  async getEmployees(rawTenantId: string): Promise<EmployeeProfile[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     return db.employees.where('tenantId').equals(tenantId).toArray();
   },
 
@@ -734,9 +812,11 @@ export const tenantStorage = {
 
   async saveEmployee(employee: EmployeeProfile, options?: { skipCloudQueue?: boolean }): Promise<void> {
     employee.isActive = employee.isActive !== false;
-    await db.employees.put(employee);
+    const rawWid = employee.workshopId || employee.tenantId || '';
+    const wid = rawWid ? await getCurrentWorkshopId(rawWid) : '';
+    const normalizedEmp = wid ? { ...employee, tenantId: wid, workshopId: wid } : employee;
+    await db.employees.put(normalizedEmp);
     if (!options?.skipCloudQueue) {
-      const wid = employee.workshopId || employee.tenantId || '';
       if (wid && wid !== 'default' && wid !== 'workshop_demo') {
         enqueueOfflineMutation({
           workshopId: wid,
@@ -857,7 +937,8 @@ export const tenantStorage = {
     }
   },
 
-  async getEmployeePayouts(tenantId: string, employeeId?: string): Promise<EmployeePayoutRecord[]> {
+  async getEmployeePayouts(rawTenantId: string, employeeId?: string): Promise<EmployeePayoutRecord[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     let items = await db.employeePayouts.where('tenantId').equals(tenantId).reverse().sortBy('date');
     if (employeeId) {
       items = items.filter((p) => p.employeeId === employeeId);
@@ -866,7 +947,8 @@ export const tenantStorage = {
   },
 
   // SAFES & CASH BALANCES
-  async getSafeBalances(tenantId: string): Promise<{ mainSafe: number; subSafe: number }> {
+  async getSafeBalances(rawTenantId: string): Promise<{ mainSafe: number; subSafe: number }> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     const txs = await db.safeTransactions.where('tenantId').equals(tenantId).toArray();
     let mainSafe = 0;
     let subSafe = 0;
@@ -882,7 +964,10 @@ export const tenantStorage = {
   },
 
   async recordSafeTransaction(tx: SafeTransaction, options?: { skipCloudQueue?: boolean }): Promise<void> {
-    const tenantId = tx.tenantId || tx.workshopId || 'default';
+    const rawTid = tx.tenantId || tx.workshopId || 'default';
+    const tenantId = rawTid === 'default' ? 'default' : await getCurrentWorkshopId(rawTid);
+    tx.tenantId = tenantId;
+    tx.workshopId = tenantId;
     const balances = await this.getSafeBalances(tenantId);
     const current = tx.safeType === 'main' ? balances.mainSafe : balances.subSafe;
     tx.balanceAfter = current + tx.amount;
@@ -914,7 +999,8 @@ export const tenantStorage = {
     }
   },
 
-  async getSafeTransactions(tenantId: string, safeType?: SafeType): Promise<SafeTransaction[]> {
+  async getSafeTransactions(rawTenantId: string, safeType?: SafeType): Promise<SafeTransaction[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     let txs = await db.safeTransactions.where('tenantId').equals(tenantId).reverse().sortBy('createdAt');
     if (safeType) {
       txs = txs.filter((t) => t.safeType === safeType);
@@ -923,7 +1009,8 @@ export const tenantStorage = {
   },
 
   // CONSOLIDATED ADMIN COSTS
-  async getAdminCosts(tenantId: string, monthFilter?: string): Promise<AdminCostRecord[]> {
+  async getAdminCosts(rawTenantId: string, monthFilter?: string): Promise<AdminCostRecord[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     let items = await db.adminExpenses.where('tenantId').equals(tenantId).toArray();
     if (monthFilter) {
       items = items.filter((x) => x.month === monthFilter);
@@ -932,9 +1019,11 @@ export const tenantStorage = {
   },
 
   async addAdminCost(cost: AdminCostRecord, options?: { skipCloudQueue?: boolean }): Promise<void> {
-    await db.adminExpenses.put(cost);
+    const rawWid = cost.workshopId || cost.tenantId || '';
+    const wid = rawWid ? await getCurrentWorkshopId(rawWid) : '';
+    const normalizedCost = wid ? { ...cost, tenantId: wid, workshopId: wid } : cost;
+    await db.adminExpenses.put(normalizedCost);
 
-    const wid = cost.workshopId || cost.tenantId || '';
     if (!options?.skipCloudQueue && wid && wid !== 'default' && wid !== 'workshop_demo') {
       enqueueOfflineMutation({
         workshopId: wid,
@@ -1379,7 +1468,8 @@ export const tenantStorage = {
   },
 
   // NOTIFICATIONS ENGINE
-  async getNotifications(tenantId: string): Promise<NotificationItem[]> {
+  async getNotifications(rawTenantId: string): Promise<NotificationItem[]> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     return db.notifications.where('tenantId').equals(tenantId).reverse().sortBy('createdAt');
   },
 
@@ -1392,7 +1482,8 @@ export const tenantStorage = {
     }
   },
 
-  async markAllNotificationsAsRead(tenantId: string): Promise<void> {
+  async markAllNotificationsAsRead(rawTenantId: string): Promise<void> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     const items = await db.notifications.where('tenantId').equals(tenantId).toArray();
     for (const item of items) {
       item.isRead = true;
@@ -1401,7 +1492,8 @@ export const tenantStorage = {
     this.broadcastNotificationsUpdated();
   },
 
-  getDismissedNotificationSignatures(tenantId: string): Record<string, string> {
+  getDismissedNotificationSignatures(rawTenantId: string): Record<string, string> {
+    const tenantId = getCachedCurrentWorkshopId(rawTenantId) || rawTenantId;
     try {
       if (typeof localStorage === 'undefined') return {};
       const raw = localStorage.getItem(`alshams_dismissed_notifs_${tenantId}`);
@@ -1411,7 +1503,8 @@ export const tenantStorage = {
     }
   },
 
-  setDismissedNotificationSignature(tenantId: string, notifId: string, signature: string) {
+  setDismissedNotificationSignature(rawTenantId: string, notifId: string, signature: string) {
+    const tenantId = getCachedCurrentWorkshopId(rawTenantId) || rawTenantId;
     try {
       if (typeof localStorage === 'undefined') return;
       const map = this.getDismissedNotificationSignatures(tenantId);
@@ -1435,13 +1528,15 @@ export const tenantStorage = {
     this.broadcastNotificationsUpdated();
   },
 
-  async clearAllNotifications(tenantId: string): Promise<void> {
+  async clearAllNotifications(rawTenantId: string): Promise<void> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     if (!tenantId) return;
     await db.notifications.where('tenantId').equals(tenantId).delete();
     this.broadcastNotificationsUpdated();
   },
 
-  async updateOrderStatus(tenantId: string, orderId: string, newStatus: any): Promise<void> {
+  async updateOrderStatus(rawTenantId: string, orderId: string, newStatus: any): Promise<void> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     const order = await db.orders.get(orderId);
     if (order && order.tenantId === tenantId) {
       order.status = newStatus;
@@ -1464,8 +1559,9 @@ export const tenantStorage = {
     }
   },
 
-  async generateProactiveNotifications(tenantId: string, profile?: UserProfile): Promise<void> {
+  async generateProactiveNotifications(rawTenantId: string, profile?: UserProfile): Promise<void> {
     try {
+      const tenantId = await getCurrentWorkshopId(profile || rawTenantId);
       const now = Date.now();
       const currentProf = profile || (await this.getProfile(tenantId));
       const isAdmin = isUserAdmin(currentProf);
@@ -1916,7 +2012,8 @@ export const tenantStorage = {
   },
 
   // AUTO-CLEANUP: Zero out legacy auto-seeded fake stock (e.g. mat_yarn_* 15kg) when workshop has zero real warehouse transactions
-  async purgeAutoSeededFakeMaterialStock(tenantId: string): Promise<number> {
+  async purgeAutoSeededFakeMaterialStock(rawTenantId: string): Promise<number> {
+    const tenantId = await getCurrentWorkshopId(rawTenantId);
     if (!tenantId || tenantId === 'workshop_demo') return 0;
     const sessionKey = `alshams_purged_fake_stock_v1_${tenantId}`;
     try {
@@ -2471,8 +2568,9 @@ export const tenantStorage = {
   },
 
   // Work Orders (أوامر التشغيل وتتبع الهالك محلياً وسحابياً)
-  async getWorkOrders(tenantId: string): Promise<WorkOrderRecord[]> {
+  async getWorkOrders(rawTenantId: string): Promise<WorkOrderRecord[]> {
     try {
+      const tenantId = await getCurrentWorkshopId(rawTenantId);
       const items = await db.workOrders
         .where('tenantId')
         .equals(tenantId)
@@ -2485,7 +2583,8 @@ export const tenantStorage = {
   },
 
   async saveWorkOrder(order: WorkOrderRecord, options?: { skipCloudQueue?: boolean }): Promise<void> {
-    const tenantId = (order as any).tenantId || order.workshopId;
+    const rawTid = (order as any).tenantId || order.workshopId;
+    const tenantId = rawTid ? await getCurrentWorkshopId(rawTid) : '';
     await db.workOrders.put({
       ...order,
       tenantId,
@@ -2532,8 +2631,9 @@ export const tenantStorage = {
     await db.workOrders.delete(id);
   },
 
-  async getNextWorkOrderNumber(tenantId: string): Promise<string> {
+  async getNextWorkOrderNumber(rawTenantId: string): Promise<string> {
     try {
+      const tenantId = await getCurrentWorkshopId(rawTenantId);
       const count = await db.workOrders.where('tenantId').equals(tenantId).count();
       return `WO-${String(count + 1).padStart(4, '0')}`;
     } catch {

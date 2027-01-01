@@ -16,6 +16,8 @@ import {
   getSuppliersFromSupabase,
   createSupplierInSupabase,
   generateUuid,
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
 } from '../../db/supabaseService';
 import { NumberInput } from '../ui/NumberInput';
 import JsBarcode from 'jsbarcode';
@@ -141,7 +143,20 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({
   onOpenHelp,
   onNavigateToPurchases,
 }) => {
-  const workshopId = workshop.workshopId || workshop.tenantId || workshop.id;
+  const [workshopId, setWorkshopId] = useState<string>(() => getCachedCurrentWorkshopId(workshop));
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(workshop);
+    if (cached && cached !== workshopId) setWorkshopId(cached);
+    getCurrentWorkshopId(workshop)
+      .then((wid) => {
+        if (active && wid && wid !== workshopId) setWorkshopId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [workshop.id, workshop.workshopId, workshop.tenantId, (workshop as any)?.ownerUid, workshop.email]);
 
   const [materials, setMaterials] = useState<SupabaseMaterial[]>([]);
   const [units, setUnits] = useState<SupabaseUnit[]>([]);
@@ -243,14 +258,16 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({
 
   // Load Data directly from Supabase & Dexie Stock
   const loadData = async () => {
-    if (!workshopId) return;
+    const wid = (await getCurrentWorkshopId(workshop)) || workshopId;
+    if (!wid) return;
+    if (wid !== workshopId) setWorkshopId(wid);
     setLoading(true);
     try {
       const [unts, supsRes, dexieSups, matsRes, unifiedSnap] = await Promise.all([
-        ensureDefaultUnitsInSupabase(workshopId),
-        getSuppliersFromSupabase(workshopId),
-        tenantStorage.getSuppliers(workshopId).catch(() => []),
-        getMaterialsFromSupabase(workshopId),
+        ensureDefaultUnitsInSupabase(wid),
+        getSuppliersFromSupabase(wid),
+        tenantStorage.getSuppliers(wid).catch(() => []),
+        getMaterialsFromSupabase(wid),
         fetchUnifiedMaterialsSnapshot().catch(() => null),
       ]);
       const resolvedMasters =

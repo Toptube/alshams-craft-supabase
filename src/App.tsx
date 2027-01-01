@@ -16,7 +16,7 @@ import {
   getArabicSupabaseError,
   updateWorkshopProfileInSupabase,
 } from './db/supabaseService';
-import { flushProductSync, startProductSync } from './db/productsCloud';
+import { flushProductSync, startProductSync, getCurrentWorkshopId, getCachedCurrentWorkshopId } from './db/productsCloud';
 import {
   fetchMemberPersonalProfile,
   getCachedMemberPersonalProfile,
@@ -1100,7 +1100,7 @@ export const App: React.FC = () => {
   // Load search cache & notifications from local Dexie storage
   const loadSearchCacheAndNotifications = useCallback(async () => {
     if (!profile) return;
-    const tid = profile.tenantId || profile.workshopId || profile.id;
+    const tid = await getCurrentWorkshopId(profile);
     try {
       const [custs, sups, prods, mats, emps, notifs] = await Promise.all([
         tenantStorage.getCustomers(tid),
@@ -1132,7 +1132,7 @@ export const App: React.FC = () => {
   // تشغيل الفحص الوقائي الدوري للتنبيهات الحقيقية (كل 60 ثانية + عند العودة للتطبيق وعودة الإنترنت)
   useEffect(() => {
     if (!profile) return;
-    const tid = profile.tenantId || profile.workshopId || profile.id;
+    const tid = getCachedCurrentWorkshopId(profile);
 
     const runPeriodicRealNotificationCycle = () => {
       tenantStorage
@@ -1193,32 +1193,73 @@ export const App: React.FC = () => {
     loadSearchCacheAndNotifications,
   ]);
 
+  // توحيد معرّف الورشة الفعلي (workshops.id) مرة واحدة في الـprofile عند التحميل لتجنب استخدام profiles.id في أي شاشة
+  useEffect(() => {
+    if (!profile || profile.accountRole === 'supplier' || switchedWorkshopContext) return;
+    let active = true;
+    getCurrentWorkshopId(profile)
+      .then((resolvedWid) => {
+        if (!active || !resolvedWid) return;
+        const curWid = profile.workshopId || profile.tenantId || profile.id;
+        if (resolvedWid !== curWid || profile.tenantId !== resolvedWid || profile.workshopId !== resolvedWid) {
+          setProfile((prev) => {
+            if (!prev || prev.accountRole === 'supplier') return prev;
+            const prevOwnerUid = (prev as any).ownerUid || (prev.id !== resolvedWid ? prev.id : undefined);
+            const normalized: any = {
+              ...prev,
+              id: resolvedWid,
+              workshopId: resolvedWid,
+              tenantId: resolvedWid,
+              ...(prevOwnerUid ? { ownerUid: prevOwnerUid } : {}),
+            };
+            try {
+              localStorage.setItem('alshams_profile', JSON.stringify(normalized));
+            } catch {}
+            return normalized;
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.workshopId, profile?.tenantId, profile?.accountRole, switchedWorkshopContext]);
+
   // آلية المزامنة الدورية الهادئة في الخلفية ومزامنة الكتالوج والمتجر (مؤجلة لتجنب الضغط اللحظي عند الدخول)
   useEffect(() => {
     if (!profile) return;
-    const tid = profile.tenantId || profile.workshopId || profile.id;
+    let cancelled = false;
     let hydrateTimer: ReturnType<typeof setTimeout> | null = null;
     let productSyncTimer: ReturnType<typeof setTimeout> | null = null;
     let cleanupProducts: () => void = () => {};
 
     let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
 
-    if (
-      tid &&
-      tid !== 'workshop_demo' &&
-      tid !== '00000000-0000-0000-0000-000000000000' &&
-      profile.accountRole !== 'supplier'
-    ) {
-      hydrateTimer = setTimeout(() => {
-        hydrateWorkshopIntoDexie(tid, {
-          asSuperAdmin: isUserAdmin(profile) && !switchedWorkshopContext,
-          userEmail: profile.email,
-        }).catch(() => {});
-      }, 9000);
+    if (profile.accountRole !== 'supplier') {
+      getCurrentWorkshopId(profile)
+        .then((tid) => {
+          if (
+            cancelled ||
+            !tid ||
+            tid === 'workshop_demo' ||
+            tid === '00000000-0000-0000-0000-000000000000'
+          ) {
+            return;
+          }
+          hydrateTimer = setTimeout(() => {
+            if (cancelled) return;
+            hydrateWorkshopIntoDexie(tid, {
+              asSuperAdmin: isUserAdmin(profile) && !switchedWorkshopContext,
+              userEmail: profile.email,
+            }).catch(() => {});
+          }, 9000);
 
-      productSyncTimer = setTimeout(() => {
-        cleanupProducts = startProductSync(tid);
-      }, 6000);
+          productSyncTimer = setTimeout(() => {
+            if (cancelled) return;
+            cleanupProducts = startProductSync(tid);
+          }, 6000);
+        })
+        .catch(() => {});
     }
 
     // تسخين صامت لأكثر صفحتين استخداماً وقت خمول المتصفح لفتح فوري عند التنقل
@@ -1243,6 +1284,7 @@ export const App: React.FC = () => {
 
     const cleanupQuiet = startQuietBackgroundSync(profile);
     return () => {
+      cancelled = true;
       if (hydrateTimer) clearTimeout(hydrateTimer);
       if (productSyncTimer) clearTimeout(productSyncTimer);
       if (prefetchTimer) clearTimeout(prefetchTimer);
@@ -2253,11 +2295,11 @@ export const App: React.FC = () => {
 
   // Isolated & deferred Supabase Realtime + Reliable 15s Active-Tab Cloud Poll for incoming store orders
   useEffect(() => {
-    const activeWorkshopId = profile?.workshopId || profile?.id || '';
+    const activeWorkshopId = profile ? getCachedCurrentWorkshopId(profile) : '';
     const isAdminListening = Boolean(profile && isUserAdmin(profile) && !switchedWorkshopContext);
     if (!activeWorkshopId && !isAdminListening) return;
 
-    const activeTid = profile?.tenantId || profile?.workshopId || profile?.id || activeWorkshopId || 'central';
+    const activeTid = activeWorkshopId || 'central';
     const alertedStorageKey = `alshams_alerted_order_ids_${activeTid}`;
     let cancelled = false;
     const seenOrders = new Set<string>();
@@ -2318,9 +2360,10 @@ export const App: React.FC = () => {
         if (sessData?.session?.access_token) {
           headers['Authorization'] = `Bearer ${sessData.session.access_token}`;
         }
+        const resolvedOrderWid = profile ? await getCurrentWorkshopId(profile) : activeWorkshopId;
         const queryUrl = isAdminListening
           ? '/api/workshop/orders'
-          : `/api/workshop/orders?workshopId=${encodeURIComponent(activeWorkshopId)}`;
+          : `/api/workshop/orders?workshopId=${encodeURIComponent(resolvedOrderWid || activeWorkshopId)}`;
         const res = await fetch(queryUrl, { headers });
         if (!res.ok) return;
         const json: any = await res.json().catch(() => null);
@@ -4599,7 +4642,7 @@ export const App: React.FC = () => {
                 localStorage.setItem('alshams_profile', JSON.stringify(updated));
               } catch {}
               tenantStorage.saveProfile(updated).catch(() => {});
-              const workshopId = profile.id || profile.workshopId || profile.tenantId || '';
+              const workshopId = getCachedCurrentWorkshopId(profile);
               if (workshopId) {
                 updateWorkshopProfileInSupabase(workshopId, {
                   selectedCrafts: nextCrafts,
@@ -4607,7 +4650,9 @@ export const App: React.FC = () => {
               }
             }}
             onSavedSuccess={() => {
-              flushProductSync(profile.workshopId || profile.id).catch(() => {});
+              getCurrentWorkshopId(profile)
+                .then((wid) => flushProductSync(wid))
+                .catch(() => {});
             }}
             externalNotesToTransfer={calculatorExternalNotes}
             onNotesTransferredHandled={() => setCalculatorExternalNotes(null)}
@@ -5479,10 +5524,12 @@ export const App: React.FC = () => {
         <CloudMigrationModal
           isOpen={isCloudMigrationOpen}
           onClose={() => setIsCloudMigrationOpen(false)}
-          workshopId={profile.workshopId || profile.id}
+          workshopId={getCachedCurrentWorkshopId(profile)}
           userEmail={profile.email}
           onMigrationComplete={() => {
-            flushProductSync(profile.workshopId || profile.id).catch(() => {});
+            getCurrentWorkshopId(profile)
+              .then((wid) => flushProductSync(wid))
+              .catch(() => {});
           }}
         />
       )}
@@ -5493,7 +5540,7 @@ export const App: React.FC = () => {
           <AdminSyncCenterModal
             isOpen={isSyncCenterOpen}
             onClose={() => setIsSyncCenterOpen(false)}
-            workshopId={profile.workshopId || profile.id}
+            workshopId={getCachedCurrentWorkshopId(profile)}
             userEmail={profile.email}
             isSuperAdmin={isUserAdmin(profile)}
             onOpenDetailedWorkshopBackup={() => setIsCloudMigrationOpen(true)}

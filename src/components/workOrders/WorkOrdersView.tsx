@@ -7,6 +7,7 @@ import {
   WorkOrderStatus,
 } from '../../types';
 import { tenantStorage } from '../../db/dexieDB';
+import { getCurrentWorkshopId, getCachedCurrentWorkshopId } from '../../db/workshopIdResolver';
 import { supabase } from '../../lib/supabase';
 import {
   Hammer,
@@ -44,7 +45,20 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   onOpenHelp,
   initialStage,
 }) => {
-  const workshopId = workshop.tenantId || workshop.workshopId || workshop.id || '';
+  const [workshopId, setWorkshopId] = useState<string>(() => getCachedCurrentWorkshopId(workshop));
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(workshop);
+    if (cached && cached !== workshopId) setWorkshopId(cached);
+    getCurrentWorkshopId(workshop)
+      .then((wid) => {
+        if (active && wid && wid !== workshopId) setWorkshopId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [workshop.id, workshop.workshopId, workshop.tenantId, (workshop as any)?.ownerUid, workshop.email]);
   const {
     mode: expMode,
     setMode: setExpMode,
@@ -93,11 +107,13 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   const loadData = async () => {
     setLoading(true);
     try {
+      const wid = (await getCurrentWorkshopId(workshop)) || workshopId;
+      if (wid && wid !== workshopId) setWorkshopId(wid);
       const [localWo, matList, empList, prods] = await Promise.all([
-        tenantStorage.getWorkOrders(workshopId).catch(() => []),
-        tenantStorage.getRawMaterials(workshopId).catch(() => []),
-        tenantStorage.getEmployees(workshopId).catch(() => []),
-        tenantStorage.getProducts(workshopId).catch(() => []),
+        tenantStorage.getWorkOrders(wid).catch(() => []),
+        tenantStorage.getRawMaterials(wid).catch(() => []),
+        tenantStorage.getEmployees(wid).catch(() => []),
+        tenantStorage.getProducts(wid).catch(() => []),
       ]);
 
       let finalWo = localWo;
@@ -107,7 +123,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
         const { data: supaWo } = await supabase
           .from('work_orders')
           .select('*')
-          .eq('workshop_id', workshopId);
+          .eq('workshop_id', wid);
         if (Array.isArray(supaWo) && supaWo.length > 0) {
           const map = new Map<string, WorkOrderRecord>();
           localWo.forEach((w) => map.set(w.id, w));

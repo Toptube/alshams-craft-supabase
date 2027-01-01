@@ -13,6 +13,8 @@ import {
   createMaterialInSupabase,
   ensureDefaultUnitsInSupabase,
   generateUuid,
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
 } from '../../db/supabaseService';
 import {
   X,
@@ -83,22 +85,37 @@ export const InventoryLedgerModal: React.FC<InventoryLedgerModalProps> = ({
 
   const [actionNotice, setActionNotice] = useState<{ text: string; isError?: boolean } | null>(null);
 
-  const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+  const [tenantId, setTenantId] = useState<string>(() => getCachedCurrentWorkshopId(profile));
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(profile);
+    if (cached && cached !== tenantId) setTenantId(cached);
+    getCurrentWorkshopId(profile)
+      .then((wid) => {
+        if (active && wid && wid !== tenantId) setTenantId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [profile.id, profile.workshopId, profile.tenantId, (profile as any)?.ownerUid, profile.email]);
 
   const loadData = async () => {
-    if (!tenantId) return;
+    const wid = (await getCurrentWorkshopId(profile)) || tenantId;
+    if (!wid) return;
+    if (wid !== tenantId) setTenantId(wid);
     try {
       // Purge any legacy auto-seeded fake 15kg balances on real workshops with zero real purchases/movements
-      await tenantStorage.purgeAutoSeededFakeMaterialStock(tenantId);
+      await tenantStorage.purgeAutoSeededFakeMaterialStock(wid);
 
       const [sbMats, unts, dexieStock, txs] = await Promise.all([
-        getMaterialsFromSupabase(tenantId).catch(() => ({ data: [], error: null })),
-        ensureDefaultUnitsInSupabase(tenantId).catch(() => []),
-        tenantStorage.getInventory(tenantId),
-        tenantStorage.getInventoryTransactions(tenantId),
+        getMaterialsFromSupabase(wid).catch(() => ({ data: [], error: null })),
+        ensureDefaultUnitsInSupabase(wid).catch(() => []),
+        tenantStorage.getInventory(wid),
+        tenantStorage.getInventoryTransactions(wid),
       ]);
 
-      const localMap = readLocalMaterialStockMap(tenantId);
+      const localMap = readLocalMaterialStockMap(wid);
       const dexieLookup = new Map<string, any>();
       dexieStock.forEach((m) => {
         if (m.id) dexieLookup.set(m.id, m);

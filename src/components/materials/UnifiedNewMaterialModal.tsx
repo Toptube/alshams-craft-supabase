@@ -32,6 +32,7 @@ import {
   SupabaseUnit,
 } from '../../db/supabaseService';
 import { tenantStorage } from '../../db/dexieDB';
+import { getCachedCurrentWorkshopId } from '../../db/workshopIdResolver';
 import { normalizeMaterialKey } from '../../utils/materialsDeduplication';
 
 const DEFAULT_KIND_FOR_PREFIX: Record<UnifiedCategoryPrefix, 'primary' | 'extra'> = {
@@ -342,14 +343,15 @@ export const UnifiedNewMaterialModal: React.FC<UnifiedNewMaterialModalProps> = (
 
       // 4. Persist Unified Serial Code mapping & Category group (WITHOUT forcing warehouse low-stock alarm!)
       if (savedMaterialId) {
-        saveLocalMaterialCodeMapping('artisan', workshopId, savedMaterialId, {
+        const canonicalWid = getCachedCurrentWorkshopId(workshopId) || workshopId;
+        saveLocalMaterialCodeMapping('artisan', canonicalWid, savedMaterialId, {
           masterCode: master.code,
           specCode: apiRes.spec?.specCode,
           unitChain: master.unitChain,
         });
 
         try {
-          const catMapKey = 'alshams_mat_cat_map_' + workshopId;
+          const catMapKey = 'alshams_mat_cat_map_' + canonicalWid;
           const catMap = JSON.parse(localStorage.getItem(catMapKey) || '{}');
           catMap[savedMaterialId] =
             PREFIX_TO_GROUP_CAT[master.prefix] || (kind === 'extra' ? 'cat_woods' : 'cat_threads');
@@ -359,7 +361,7 @@ export const UnifiedNewMaterialModal: React.FC<UnifiedNewMaterialModalProps> = (
         // Save brand metadata locally for quick display in "خاماتي"
         if (finalBrands.length > 0) {
           try {
-            const brandsKey = 'alshams_mat_brands_' + workshopId;
+            const brandsKey = 'alshams_mat_brands_' + canonicalWid;
             const bMap = JSON.parse(localStorage.getItem(brandsKey) || '{}');
             bMap[savedMaterialId] = finalBrands;
             localStorage.setItem(brandsKey, JSON.stringify(bMap));
@@ -368,7 +370,7 @@ export const UnifiedNewMaterialModal: React.FC<UnifiedNewMaterialModalProps> = (
 
         // Ensure stock defaults to untracked (so it does NOT spam "الحق دي صفر!")
         try {
-          const stockKey = 'alshams_mat_stock_' + workshopId;
+          const stockKey = 'alshams_mat_stock_' + canonicalWid;
           const stocks = JSON.parse(localStorage.getItem(stockKey) || '{}');
           if (!stocks[savedMaterialId]) {
             stocks[savedMaterialId] = {

@@ -1,3 +1,5 @@
+import { getCachedCurrentWorkshopId } from '../db/workshopIdResolver';
+
 /**
  * Canonical Material Stock & Deduplication Helpers
  * -----------------------------------------------------------------
@@ -30,9 +32,10 @@ export function normalizeMaterialNameKey(name?: string | null): string {
 export function readLocalMaterialStockMap(
   tenantId?: string
 ): Record<string, LocalMaterialStockEntry> {
-  if (!tenantId || typeof window === 'undefined') return {};
+  const canonicalId = getCachedCurrentWorkshopId(tenantId);
+  if (!canonicalId || typeof window === 'undefined') return {};
   try {
-    const raw = localStorage.getItem('alshams_mat_stock_' + tenantId);
+    const raw = localStorage.getItem('alshams_mat_stock_' + canonicalId);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};

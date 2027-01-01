@@ -32,6 +32,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { SavedProductRecord, UserProfile } from '../../types';
+import { getCurrentWorkshopId, getCachedCurrentWorkshopId, pullProductsFromCloud } from '../../db/productsCloud';
 import { ShamsSwitch } from '../ui/ShamsSwitch';
 import {
   ArtisanStoreConfig,
@@ -155,7 +156,21 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
   onNavigateToSuppliersMarket,
 }) => {
   const isSupplier = (profile as any)?.accountRole === 'supplier';
-  const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+  const [tenantId, setTenantId] = useState<string>(() => getCachedCurrentWorkshopId(profile));
+  useEffect(() => {
+    if (isSupplier) return;
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(profile);
+    if (cached && cached !== tenantId) setTenantId(cached);
+    getCurrentWorkshopId(profile)
+      .then((wid) => {
+        if (active && wid && wid !== tenantId) setTenantId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isSupplier, profile.id, profile.workshopId, profile.tenantId, (profile as any)?.ownerUid, profile.email]);
   const storeSlug = useMemo(() => {
     return getWorkshopCleanSlug(profile as any);
   }, [profile]);
@@ -250,9 +265,17 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
           setProductOrder(catalog.map((i) => i.id));
         }
       } else {
-        const cfg = getStoredArtisanStoreConfig(tenantId);
-        const layout = getLocalWorkshopStoreLayout(tenantId);
-        const products = await tenantStorage.getProducts(tenantId);
+        const wid = (await getCurrentWorkshopId(profile)) || tenantId;
+        if (wid && wid !== tenantId) setTenantId(wid);
+        const cfg = getStoredArtisanStoreConfig(wid);
+        const layout = getLocalWorkshopStoreLayout(wid);
+        let products = await tenantStorage.getProducts(wid);
+        if (products.length === 0 && wid) {
+          const pulled = await pullProductsFromCloud(wid).catch(() => 0);
+          if (pulled > 0) {
+            products = await tenantStorage.getProducts(wid);
+          }
+        }
         setArtisanConfig(cfg);
         setLayoutCols(layout.layoutCols);
         setArtisanProducts(products);
@@ -267,7 +290,7 @@ export const LiveStorefrontStudioPage: React.FC<LiveStorefrontStudioPageProps> =
     } finally {
       setLoading(false);
     }
-  }, [isSupplier, tenantId]);
+  }, [isSupplier, tenantId, profile]);
 
   useEffect(() => {
     loadData();

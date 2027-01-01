@@ -19,6 +19,7 @@
  */
 
 import { db } from '../db/dexieDB';
+import { getCachedCurrentWorkshopId } from '../db/workshopIdResolver';
 import { supabase } from '../lib/supabase';
 import {
   deduplicateMaterialsByName,
@@ -158,7 +159,7 @@ function safeJsonParse<T>(raw: string | null, fallback: T): T {
 }
 
 export function resolveTenantId(profile?: UserProfile | null): string {
-  return profile?.tenantId || profile?.workshopId || profile?.id || 'guest';
+  return (profile ? getCachedCurrentWorkshopId(profile) : '') || 'guest';
 }
 
 // ============================================================================

@@ -39,6 +39,7 @@ import { authedFetch } from '../../lib/apiClient';
 import type { UserProfile } from '../../types';
 import { DraggableShamosa } from './DraggableShamosa';
 import { db, tenantStorage } from '../../db/dexieDB';
+import { getCurrentWorkshopId, getCachedCurrentWorkshopId } from '../../db/workshopIdResolver';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { fetchMemberPersonalProfile, getCachedMemberPersonalProfile } from '../../db/memberProfileService';
 import { getWorkOrdersFromSupabase } from '../../db/workshopInvoicesCloud';
@@ -691,7 +692,20 @@ export const ShamousaChatWidget: React.FC<ShamousaChatWidgetProps> = ({
 }) => {
   const uiLayout = useUiLayoutConfig();
   const aiCfg = uiLayout.aiAssistantsConfig || DEFAULT_AI_ASSISTANTS_UI_CONFIG;
-  const workshopId = profile.tenantId || profile.workshopId || profile.id || '';
+  const [workshopId, setWorkshopId] = useState<string>(() => getCachedCurrentWorkshopId(profile));
+  useEffect(() => {
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(profile);
+    if (cached && cached !== workshopId) setWorkshopId(cached);
+    getCurrentWorkshopId(profile)
+      .then((wid) => {
+        if (active && wid && wid !== workshopId) setWorkshopId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.workshopId, profile?.tenantId, (profile as any)?.ownerUid, profile?.email]);
   const storageKey = `shamousa_chat_${workshopId}`;
   const agendaStorageKey = `alshams_agenda_${workshopId || 'default'}`;
   const todayDateStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -1441,7 +1455,7 @@ export const ShamousaChatWidget: React.FC<ShamousaChatWidgetProps> = ({
 
     const checkStoreOrdersDelivery = async () => {
       try {
-        const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+        const tenantId = await getCurrentWorkshopId(profile);
         if (!tenantId) return;
 
         const allOrders = (await tenantStorage.getOrders(tenantId)) as any[];
@@ -1488,7 +1502,7 @@ export const ShamousaChatWidget: React.FC<ShamousaChatWidgetProps> = ({
     // فحص استباقي لنواقص الخامات في المخزن
     const checkLowMaterialsStock = async () => {
       try {
-        const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
+        const tenantId = await getCurrentWorkshopId(profile);
         if (!tenantId) return;
 
         const rawMaterials = (await tenantStorage.getRawMaterials(tenantId).catch(() => [])) as any[];

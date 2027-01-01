@@ -7,6 +7,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { getCachedCurrentWorkshopId, getCurrentWorkshopId } from './workshopIdResolver';
 
 export interface OfflineMutation {
   id: string;
@@ -100,8 +101,22 @@ export function enqueueOfflineMutation(
 ): OfflineMutation {
   const scope = mutation.ownerUserId || resolveActiveUserScope();
   const queue = readQueue(scope);
+  const normalizedWid =
+    mutation.type === 'order_create'
+      ? mutation.workshopId
+      : getCachedCurrentWorkshopId(mutation.workshopId) || mutation.workshopId;
+  const normalizedPayload =
+    mutation.type !== 'order_create' && mutation.payload && typeof mutation.payload === 'object'
+      ? {
+          ...mutation.payload,
+          ...(mutation.payload.workshop_id ? { workshop_id: normalizedWid } : {}),
+          ...(mutation.payload.workshopId ? { workshopId: normalizedWid } : {}),
+        }
+      : mutation.payload;
   const newMutation: OfflineMutation = {
     ...mutation,
+    workshopId: normalizedWid,
+    payload: normalizedPayload,
     ownerUserId: scope !== 'anon' ? scope : mutation.ownerUserId,
     id: `mut_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     queuedAt: Date.now(),
@@ -145,7 +160,8 @@ export function enqueueOfflineMutation(
 export function getOfflineMutations(workshopId?: string): OfflineMutation[] {
   const all = readQueue();
   if (!workshopId) return all;
-  return all.filter((m) => m.workshopId === workshopId);
+  const canonical = getCachedCurrentWorkshopId(workshopId) || workshopId;
+  return all.filter((m) => m.workshopId === canonical || m.workshopId === workshopId);
 }
 
 /**
@@ -246,7 +262,15 @@ export async function flushOfflineMutations(): Promise<{ synced: number; remaini
 
     for (const item of pending) {
       let success = false;
-      const wid = item.workshopId || item.payload?.workshop_id || item.payload?.workshopId;
+      const rawWid = item.workshopId || item.payload?.workshop_id || item.payload?.workshopId;
+      const wid =
+        item.type === 'order_create'
+          ? rawWid
+          : (await getCurrentWorkshopId(rawWid)) || rawWid;
+      if (item.type !== 'order_create' && wid && item.payload && typeof item.payload === 'object') {
+        if (item.payload.workshop_id) item.payload.workshop_id = wid;
+        if (item.payload.workshopId) item.payload.workshopId = wid;
+      }
 
       // Skip synthetic local-only demo workspaces gracefully
       if (!isValidCloudWorkshopId(wid) && item.type !== 'order_create') {

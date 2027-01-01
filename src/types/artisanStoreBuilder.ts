@@ -8,6 +8,7 @@ import { convertBetweenCurrencies, getCurrencyInfo, toEgpAmount } from '../lib/c
 import { PublicLocaleCode } from '../lib/publicLocale';
 import { supabase } from '../lib/supabase';
 import { enqueueOfflineMutation } from '../db/offlineMutationQueue';
+import { getCachedCurrentWorkshopId, getCurrentWorkshopId } from '../db/workshopIdResolver';
 import {
   HeroCustomButton,
   HeroHorizontalAlign,
@@ -400,7 +401,8 @@ export function seedArtisanSocialDefaults(
   };
 }
 
-export function getStoredArtisanStoreConfig(workshopId?: string): ArtisanStoreConfig {
+export function getStoredArtisanStoreConfig(rawWorkshopId?: string): ArtisanStoreConfig {
+  const workshopId = getCachedCurrentWorkshopId(rawWorkshopId) || rawWorkshopId;
   if (!workshopId || typeof window === 'undefined') {
     return normalizeArtisanStoreConfig(null);
   }
@@ -456,9 +458,10 @@ export function getLocalWorkshopBundlesMap(): Record<string, ArtisanBundleDealCo
 }
 
 export function saveStoredArtisanStoreConfig(
-  workshopId: string,
+  rawWorkshopId: string,
   cfg: ArtisanStoreConfig
 ): ArtisanStoreConfig {
+  const workshopId = getCachedCurrentWorkshopId(rawWorkshopId) || rawWorkshopId;
   const normalized = normalizeArtisanStoreConfig({
     ...cfg,
     updatedAt: new Date().toISOString(),
@@ -478,7 +481,7 @@ export function saveStoredArtisanStoreConfig(
 }
 
 export async function saveArtisanStoreConfigCloud(
-  workshopId: string,
+  rawWorkshopId: string,
   cfg: ArtisanStoreConfig,
   userEmail?: string
 ): Promise<{
@@ -488,6 +491,7 @@ export async function saveArtisanStoreConfigCloud(
   error?: string;
   config: ArtisanStoreConfig;
 }> {
+  const workshopId = (await getCurrentWorkshopId(rawWorkshopId)) || rawWorkshopId;
   const saved = saveStoredArtisanStoreConfig(workshopId, cfg);
   let lastError: string | undefined;
 

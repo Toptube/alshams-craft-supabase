@@ -9234,28 +9234,36 @@ app.patch('/api/admin/marketplace/orders/:id', requireAuth, async (req: Authenti
 app.get('/api/workshop/orders', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const requestedWid = typeof req.query?.workshopId === 'string' ? req.query.workshopId.trim() : '';
-    const targetWid =
-      req.isSuperAdmin && requestedWid
-        ? requestedWid
-        : req.workshopId && req.workshopId !== 'ALL_WORKSHOPS'
+    const authResolvedWid =
+      req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' && req.workshopId !== req.user?.id
         ? req.workshopId
-        : requestedWid || req.user?.id || '';
+        : (await resolveRealWorkshopIdForAuthUser(req.user)) || (req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' ? req.workshopId : '');
+    let targetWid =
+      req.isSuperAdmin && requestedWid && requestedWid !== req.user?.id
+        ? requestedWid
+        : authResolvedWid || requestedWid || req.user?.id || '';
+
+    if (targetWid && targetWid === req.user?.id && authResolvedWid && authResolvedWid !== targetWid) {
+      targetWid = authResolvedWid;
+    }
 
     if (!targetWid) {
       return res.json({ success: true, orders: [] });
     }
 
     const candidateIdsSet = new Set<string>([targetWid]);
-    if (req.user?.id) candidateIdsSet.add(String(req.user.id).trim());
     try {
       const { data: wsRec } = await supabaseAdminClient
         .from('workshops')
-        .select('id, owner_uid, store_slug')
-        .or(`id.eq.${targetWid},owner_uid.eq.${req.user?.id || targetWid}`)
+        .select('id, owner_id, owner_uid, store_slug')
+        .or(`id.eq.${targetWid},owner_id.eq.${targetWid},owner_uid.eq.${targetWid}`)
         .limit(1)
         .maybeSingle();
-      if (wsRec?.id) candidateIdsSet.add(String(wsRec.id).trim());
-      if (wsRec?.owner_uid) candidateIdsSet.add(String(wsRec.owner_uid).trim());
+      if (wsRec?.id) {
+        targetWid = String(wsRec.id).trim();
+        candidateIdsSet.clear();
+        candidateIdsSet.add(targetWid);
+      }
       if (wsRec?.store_slug) candidateIdsSet.add(String(wsRec.store_slug).trim());
     } catch {}
     const candidateIds = Array.from(candidateIdsSet).filter(Boolean);
@@ -9372,7 +9380,14 @@ app.post('/api/store/layout', requireAuth, async (req: AuthenticatedRequest, res
   try {
     const body = req.body || {};
     const requestedWid = typeof body.workshopId === 'string' ? body.workshopId.trim() : '';
-    const targetWid = requestedWid || (req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' ? req.workshopId : '');
+    const authResolvedWid =
+      req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' && req.workshopId !== req.user?.id
+        ? req.workshopId
+        : (await resolveRealWorkshopIdForAuthUser(req.user)) || (req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' ? req.workshopId : '');
+    let targetWid = requestedWid || authResolvedWid;
+    if (targetWid && targetWid === req.user?.id && authResolvedWid && authResolvedWid !== targetWid) {
+      targetWid = authResolvedWid;
+    }
     if (!targetWid) {
       return res.status(400).json({ error: 'تعذر تحديد الورشة المطلوبة' });
     }
@@ -9495,7 +9510,17 @@ app.get('/api/store/config', requireAuth, async (req: AuthenticatedRequest, res:
   try {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const requestedWid = typeof req.query.workshopId === 'string' ? req.query.workshopId.trim() : '';
-    const targetWid = requestedWid || (req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' ? req.workshopId : req.user?.id || '');
+    const authResolvedWid =
+      req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' && req.workshopId !== req.user?.id
+        ? req.workshopId
+        : (await resolveRealWorkshopIdForAuthUser(req.user)) || (req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' ? req.workshopId : '');
+    let targetWid =
+      req.isSuperAdmin && requestedWid && requestedWid !== req.user?.id
+        ? requestedWid
+        : authResolvedWid || requestedWid || req.user?.id || '';
+    if (targetWid && targetWid === req.user?.id && authResolvedWid && authResolvedWid !== targetWid) {
+      targetWid = authResolvedWid;
+    }
     if (!targetWid) return res.status(400).json({ error: 'تعذر تحديد الورشة المطلوبة' });
 
     const fullConfig = (await loadLiveWorkshopStoreConfigFromCloud(targetWid)) || {};
@@ -9523,7 +9548,17 @@ app.post('/api/store/config', requireAuth, async (req: AuthenticatedRequest, res
   try {
     const body = req.body || {};
     const requestedWid = typeof body.workshopId === 'string' ? body.workshopId.trim() : '';
-    const targetWid = requestedWid || (req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' ? req.workshopId : '');
+    const authResolvedWid =
+      req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' && req.workshopId !== req.user?.id
+        ? req.workshopId
+        : (await resolveRealWorkshopIdForAuthUser(req.user)) || (req.workshopId && req.workshopId !== 'ALL_WORKSHOPS' ? req.workshopId : '');
+    let targetWid =
+      req.isSuperAdmin && requestedWid && requestedWid !== req.user?.id
+        ? requestedWid
+        : authResolvedWid || requestedWid || '';
+    if (targetWid && targetWid === req.user?.id && authResolvedWid && authResolvedWid !== targetWid) {
+      targetWid = authResolvedWid;
+    }
     if (!targetWid) {
       return res.status(400).json({ error: 'تعذر تحديد الورشة المطلوبة' });
     }
@@ -9859,6 +9894,28 @@ app.get('/api/store/:slug', async (req: Request, res: Response) => {
     } catch {}
 
     if (!ws) {
+      try {
+        if (SERVER_UUID_RE.test(slug)) {
+          const { data: directWs } = await client
+            .from('workshops')
+            .select('*')
+            .or(`id.eq.${slug},owner_id.eq.${slug},owner_uid.eq.${slug}`)
+            .limit(1)
+            .maybeSingle();
+          if (directWs?.id) ws = directWs;
+        } else {
+          const { data: slugWs } = await client
+            .from('workshops')
+            .select('*')
+            .ilike('store_slug', slug)
+            .limit(1)
+            .maybeSingle();
+          if (slugWs?.id) ws = slugWs;
+        }
+      } catch {}
+    }
+
+    if (!ws) {
       const workshops = loadPersistentWorkshops();
       ws = workshops.find((w: any) => {
         const sSlug = (w.store_slug || w.storeSlug || '').toLowerCase().trim();
@@ -9936,7 +9993,17 @@ app.get('/api/store/:slug', async (req: Request, res: Response) => {
           .eq('workshop_id', wid);
         mktData = fb.data || [];
       }
-      const catData: any[] = [];
+      let catData: any[] = [];
+      try {
+        const { data: prodRows } = await client
+          .from('products')
+          .select('*')
+          .eq('workshop_id', wid)
+          .eq('is_active', true)
+          .order('updated_at', { ascending: false })
+          .limit(250);
+        if (Array.isArray(prodRows)) catData = prodRows;
+      } catch {}
 
       if (Array.isArray(mktData)) {
         mktData.forEach((p: any) => {
@@ -9958,33 +10025,67 @@ app.get('/api/store/:slug', async (req: Request, res: Response) => {
 
       if (Array.isArray(catData)) {
         catData.forEach((p: any) => {
-          const lr = p.local_record || {};
+          const lr = p.local_record && typeof p.local_record === 'object' ? p.local_record : {};
+          const legacyId = typeof lr.id === 'string' ? lr.id : '';
           const isHidden = p.is_active === false || lr.inStore === false || lr.isPublishedInStore === false;
-          if (isHidden || rejectedIds.has(p.id) || prodsMap.has(p.id)) return;
+          if (
+            isHidden ||
+            rejectedIds.has(p.id) ||
+            (legacyId && rejectedIds.has(legacyId)) ||
+            prodsMap.has(p.id) ||
+            (legacyId && prodsMap.has(legacyId))
+          ) {
+            return;
+          }
+          const existingDims = p.dimensions && typeof p.dimensions === 'object' ? p.dimensions : {};
+          const existingExt =
+            existingDims.__artisanExt && typeof existingDims.__artisanExt === 'object'
+              ? existingDims.__artisanExt
+              : {};
+          const mergedDims = {
+            ...existingDims,
+            __artisanExt: {
+              ...existingExt,
+              ...(Array.isArray(lr.galleryImages) ? { gallery_urls: lr.galleryImages } : {}),
+              ...(lr.videoUrl ? { video_url: lr.videoUrl } : {}),
+              ...(Array.isArray(lr.sizeVariants) ? { size_variants: lr.sizeVariants } : {}),
+              ...(lr.sourceCurrency ? { source_currency: lr.sourceCurrency } : {}),
+              ...(lr.productDiscount ? { product_discount: lr.productDiscount } : {}),
+              ...(typeof lr.isCustomOrderAvailable === 'boolean'
+                ? { is_custom_order_available: lr.isCustomOrderAvailable }
+                : {}),
+            },
+          };
           prodsMap.set(p.id, {
             id: p.id,
-            workshop_id: p.workshop_id,
+            workshop_id: p.workshop_id || wid,
             brand_name: brandName,
             artist_name: artistName,
             phone_number: phone,
             logo_url: logoUrl,
             store_slug: storeSlug,
-            product_name: p.product_name,
+            product_name: p.product_name || lr.productName || 'منتج فني',
             category: p.category || lr.category || 'أعمال يدوية',
             craft_name: p.craft_name || lr.craftName || p.category || 'أعمال يدوية',
             decor_category: lr.decorCategory || 'all',
-            store_price: Number(lr.storePrice ?? p.retail_price ?? 0),
-            retail_price: Number(p.retail_price ?? 0),
-            wholesale_price: Number(p.wholesale_price ?? 0),
-            cost_price: Number(p.cost_price ?? 0),
-            current_stock: Number(lr.currentStock ?? 1),
+            store_price: Number(lr.storePrice ?? p.retail_price ?? lr.retailPrice ?? 0),
+            retail_price: Number(p.retail_price ?? lr.retailPrice ?? lr.storePrice ?? 0),
+            wholesale_price: Number(p.wholesale_price ?? lr.wholesalePrice ?? 0),
+            cost_price: 0,
+            current_stock: Number(lr.currentStock ?? p.stock_quantity ?? 1),
             image_url: p.image_url || lr.imageUrl || null,
-            store_description: p.specs?.marketingDescription || p.specs?.materialsDescription || lr.storeDescription || p.product_name,
-            available_colors: p.available_colors || [],
-            available_sizes: p.available_sizes || [],
-            dimensions: p.dimensions || {},
-            status: lr.marketplaceStatus || 'pending_approval',
-            created_at: p.created_at,
+            store_description:
+              p.specs?.marketingDescription ||
+              p.specs?.materialsDescription ||
+              lr.storeDescription ||
+              p.product_name ||
+              lr.productName ||
+              '',
+            available_colors: p.available_colors || lr.availableColors || [],
+            available_sizes: p.available_sizes || lr.availableSizes || [],
+            dimensions: mergedDims,
+            status: lr.marketplaceStatus || 'approved',
+            created_at: p.created_at || p.updated_at,
           });
         });
       }

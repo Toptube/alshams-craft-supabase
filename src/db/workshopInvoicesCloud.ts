@@ -6,6 +6,7 @@ import {
   isValidUuid,
   type PaymentChannel,
 } from './supabaseService';
+import { getCurrentWorkshopId } from './workshopIdResolver';
 import { flushProductSync } from './productsCloud';
 import { flushOfflineMutations } from './offlineMutationQueue';
 import { determineInvoiceStatus, calculateCustomerBalance } from '../lib/accounting';
@@ -126,7 +127,8 @@ function isMissingColumnError(err: any): boolean {
 /**
  * قراءة أوامر التشغيل الخاصة بالورشة مباشرة من جدول work_orders في Supabase
  */
-export async function getWorkOrdersFromSupabase(workshopId: string): Promise<WorkOrderRecord[]> {
+export async function getWorkOrdersFromSupabase(rawWorkshopId: string): Promise<WorkOrderRecord[]> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   if (!workshopId || workshopId === 'workshop_demo' || workshopId === '00000000-0000-0000-0000-000000000000') {
     return [];
   }
@@ -173,7 +175,8 @@ export async function getWorkOrdersFromSupabase(workshopId: string): Promise<Wor
 /**
  * قراءة فواتير المبيعات من Supabase مع الدمج السلس مع الكاش المحلي
  */
-export async function getInvoicesFromSupabase(workshopId: string): Promise<InvoiceRecord[]> {
+export async function getInvoicesFromSupabase(rawWorkshopId: string): Promise<InvoiceRecord[]> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const localCache = readLocalInvoicesCache(workshopId);
   const localMap = new Map<string, InvoiceRecord>();
   localCache.forEach((i) => localMap.set(i.id, i));
@@ -271,7 +274,8 @@ async function upsertInvoiceRowResilient(workshopId: string, invoice: InvoiceRec
   }
 }
 
-export async function saveInvoiceToSupabase(workshopId: string, invoice: InvoiceRecord): Promise<void> {
+export async function saveInvoiceToSupabase(rawWorkshopId: string, invoice: InvoiceRecord): Promise<void> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const cachedList = readLocalInvoicesCache(workshopId);
   const prevInvoice = cachedList.find((i) => i.id === invoice.id);
   if (prevInvoice?.isLocked) {
@@ -321,11 +325,12 @@ export async function saveInvoiceToSupabase(workshopId: string, invoice: Invoice
 }
 
 export async function recordInvoicePaymentInSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   invoiceId: string,
   payment: InvoicePaymentRecord,
   userEmail: string
 ): Promise<void> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const allInvoices = await getInvoicesFromSupabase(workshopId);
   const invData = allInvoices.find((i) => i.id === invoiceId);
   if (!invData) throw new Error('الفاتورة غير موجودة');
@@ -421,11 +426,12 @@ export async function recordInvoicePaymentInSupabase(
 }
 
 export async function recordInvoiceReturnInSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   invoiceId: string,
   returnRecord: InvoiceReturnRecord,
   userEmail: string
 ): Promise<void> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const allInvoices = await getInvoicesFromSupabase(workshopId);
   const invData = allInvoices.find((i) => i.id === invoiceId);
   if (!invData) throw new Error('الفاتورة غير موجودة');
@@ -545,7 +551,8 @@ export async function recordInvoiceReturnInSupabase(
   }
 }
 
-export async function getWorkshopCustomersMerged(workshopId: string): Promise<CustomerRecord[]> {
+export async function getWorkshopCustomersMerged(rawWorkshopId: string): Promise<CustomerRecord[]> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const local = await tenantStorage.getCustomers(workshopId).catch(() => []);
   const map = new Map<string, CustomerRecord>();
   local.forEach((c: any) =>
@@ -590,9 +597,10 @@ export async function getWorkshopCustomersMerged(workshopId: string): Promise<Cu
 }
 
 export async function saveWorkshopCustomerToSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   customer: CustomerRecord
 ): Promise<void> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   await tenantStorage.saveCustomer({
     ...(customer as any),
     tenantId: workshopId,
@@ -605,8 +613,9 @@ export async function saveWorkshopCustomerToSupabase(
 }
 
 export async function getWorkshopFinishedProductsMerged(
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<FinishedProductItem[]> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const localProds = await tenantStorage.getProducts(workshopId).catch(() => []);
   return localProds.map((p: any) => ({
     id: p.id,
@@ -626,7 +635,8 @@ export async function getWorkshopFinishedProductsMerged(
   }));
 }
 
-export async function getWorkshopTreasuriesMerged(workshopId: string): Promise<TreasuryItem[]> {
+export async function getWorkshopTreasuriesMerged(rawWorkshopId: string): Promise<TreasuryItem[]> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const res = await getTreasuryBalancesFromSupabase(workshopId).catch(() => ({ data: [] }));
   const rows = res.data || [];
   if (rows.length > 0) {
@@ -674,10 +684,11 @@ export async function getWorkshopTreasuriesMerged(workshopId: string): Promise<T
  * ترحيل كافة البيانات المحلية (Dexie) الخاصة بالورشة إلى سحابة Supabase بأمان
  */
 export async function migrateDexieToSupabase(
-  workshopId: string,
+  rawWorkshopId: string,
   _userEmail: string,
   onProgress?: (percent: number, stepName: string) => void
 ): Promise<{ migratedCount: number }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   let migratedCount = 0;
   onProgress?.(10, 'استرجاع البيانات المسجلة محلياً على هذا المتصفح...');
 

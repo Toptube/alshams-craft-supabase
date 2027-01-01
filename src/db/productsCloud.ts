@@ -3,7 +3,11 @@ import { tenantStorage } from './dexieDB';
 import type { SavedProductRecord, UserProfile } from '../types';
 import { publishProductToMarketplace, fetchWorkshopMarketplaceProducts } from './marketplaceCloud';
 import { flushOfflineMutations, getPendingOfflineMutationsCount } from './offlineMutationQueue';
-import { resolveRealWorkshopId } from './supabaseService';
+import {
+  resolveRealWorkshopId,
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
+} from './workshopIdResolver';
 import {
   maybeUploadDataUrlToStorage,
   maybeUploadGalleryToStorage,
@@ -23,7 +27,7 @@ import {
   type PendingEntry,
 } from './productSyncQueue';
 
-export { resolveRealWorkshopId };
+export { resolveRealWorkshopId, getCurrentWorkshopId, getCachedCurrentWorkshopId };
 
 /**
  * خريطة تحويل ثنائية الاتجاه بين معرّف المنتج المحلي (مثل prod_dir_...) و UUID صالح لجدول products في Supabase
@@ -223,10 +227,10 @@ export function productToCloudRow(record: SavedProductRecord, workshopId: string
 
 export async function upsertProductToCloud(
   record: SavedProductRecord,
-  workshopId: string,
+  rawWorkshopId: string,
   primaryMaterialName?: string
 ): Promise<boolean> {
-  const cloudWorkshopId = await resolveRealWorkshopId(workshopId);
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   let enrichedRecord = record;
   try {
     const needsMainUpload = typeof record.imageUrl === 'string' && record.imageUrl.startsWith('data:image/');
@@ -252,7 +256,7 @@ export async function upsertProductToCloud(
 
   const { error } = await supabase
     .from('products')
-    .upsert(productToCloudRow(enrichedRecord, cloudWorkshopId, primaryMaterialName), { onConflict: 'id' });
+    .upsert(productToCloudRow(enrichedRecord, workshopId, primaryMaterialName), { onConflict: 'id' });
   if (error) {
     recordSyncError(workshopId, error);
     return false;
@@ -263,10 +267,10 @@ export async function upsertProductToCloud(
   return true;
 }
 
-export async function deleteProductFromCloud(productId: string, workshopId: string): Promise<boolean> {
-  const cloudWorkshopId = await resolveRealWorkshopId(workshopId);
+export async function deleteProductFromCloud(productId: string, rawWorkshopId: string): Promise<boolean> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const cloudId = toProductUuid(productId);
-  const { error } = await supabase.from('products').delete().eq('id', cloudId).eq('workshop_id', cloudWorkshopId);
+  const { error } = await supabase.from('products').delete().eq('id', cloudId).eq('workshop_id', workshopId);
   if (error) {
     recordSyncError(workshopId, error);
     return false;
@@ -282,8 +286,9 @@ export async function deleteProductFromCloud(productId: string, workshopId: stri
  */
 export async function permanentlyDeleteProduct(
   record: SavedProductRecord,
-  workshopId: string
+  rawWorkshopId: string
 ): Promise<{ ok: boolean; deletedImages: number }> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const raw = record as any;
   const mediaUrls: Array<string | null | undefined> = [
     record.imageUrl,
@@ -325,7 +330,8 @@ export async function permanentlyDeleteProduct(
   return { ok: cloudOk || true, deletedImages };
 }
 
-async function enqueueExistingOnce(workshopId: string): Promise<void> {
+async function enqueueExistingOnce(rawWorkshopId: string): Promise<void> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const flag = `alshams_products_backfilled_v2_${workshopId}`;
   try {
     if (localStorage.getItem(flag)) return;
@@ -343,16 +349,18 @@ async function enqueueExistingOnce(workshopId: string): Promise<void> {
 
 const flushing = new Map<string, Promise<number>>();
 
-export function flushProductSync(workshopId: string): Promise<number> {
-  if (!workshopId) return Promise.resolve(0);
-  const running = flushing.get(workshopId);
+export function flushProductSync(rawWorkshopId: string): Promise<number> {
+  if (!rawWorkshopId) return Promise.resolve(0);
+  const key = getCachedCurrentWorkshopId(rawWorkshopId) || rawWorkshopId;
+  const running = flushing.get(key);
   if (running) return running;
-  const job = doFlush(workshopId).finally(() => flushing.delete(workshopId));
-  flushing.set(workshopId, job);
+  const job = doFlush(rawWorkshopId).finally(() => flushing.delete(key));
+  flushing.set(key, job);
   return job;
 }
 
-async function doFlush(workshopId: string): Promise<number> {
+async function doFlush(rawWorkshopId: string): Promise<number> {
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
   const snapshot = getPending(workshopId);
   const ids = Object.keys(snapshot);
   if (ids.length === 0) {
@@ -372,7 +380,7 @@ async function doFlush(workshopId: string): Promise<number> {
     return ids.length;
   }
 
-  const cloudWorkshopId = await resolveRealWorkshopId(workshopId);
+  const cloudWorkshopId = workshopId;
 
   emitSyncStatus(workshopId, 'syncing', ids.length);
   let hadError = false;
@@ -509,21 +517,23 @@ async function applyRemoteRow(row: any, workshopId: string): Promise<boolean> {
   return true;
 }
 
-export function pullProductsFromCloud(workshopId: string): Promise<number> {
-  if (!workshopId) return Promise.resolve(0);
-  const running = pulling.get(workshopId);
+export function pullProductsFromCloud(rawWorkshopId: string): Promise<number> {
+  if (!rawWorkshopId) return Promise.resolve(0);
+  const key = getCachedCurrentWorkshopId(rawWorkshopId) || rawWorkshopId;
+  const running = pulling.get(key);
   if (running) return running;
-  const job = doPull(workshopId).finally(() => pulling.delete(workshopId));
-  pulling.set(workshopId, job);
+  const job = doPull(rawWorkshopId).finally(() => pulling.delete(key));
+  pulling.set(key, job);
   return job;
 }
 
-async function doPull(workshopId: string): Promise<number> {
+async function doPull(rawWorkshopId: string): Promise<number> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
   const { data } = await supabase.auth.getSession();
   if (!data.session) return 0;
 
-  const cloudWorkshopId = await resolveRealWorkshopId(workshopId);
+  const workshopId = await getCurrentWorkshopId(rawWorkshopId);
+  const cloudWorkshopId = workshopId;
 
   let cursor: string | null = null;
   try {
@@ -628,13 +638,12 @@ export async function syncAllWorkshopProductsAndStore(profile: UserProfile): Pro
   pulled: number;
   pendingRemaining: number;
 }> {
-  const localWorkshopId = profile.tenantId || profile.workshopId || profile.id || '';
-  if (!localWorkshopId || localWorkshopId === 'workshop_demo' || localWorkshopId === '00000000-0000-0000-0000-000000000000') {
+  const workshopId = await getCurrentWorkshopId(profile);
+  if (!workshopId || workshopId === 'workshop_demo' || workshopId === '00000000-0000-0000-0000-000000000000') {
     return { pushedCatalog: 0, pushedStore: 0, pulled: 0, pendingRemaining: 0 };
   }
 
-  const cloudWorkshopId = await resolveRealWorkshopId(localWorkshopId, profile);
-  const workshopId = localWorkshopId;
+  const cloudWorkshopId = workshopId;
 
   let pushedCatalog = 0;
   let pushedStore = 0;
@@ -790,29 +799,30 @@ export async function syncAllWorkshopProductsAndStore(profile: UserProfile): Pro
   return { pushedCatalog, pushedStore, pulled, pendingRemaining };
 }
 
-export function startProductSync(workshopId: string): () => void {
-  if (!workshopId || typeof window === 'undefined') return () => {};
+export function startProductSync(rawWorkshopId: string): () => void {
+  if (!rawWorkshopId || typeof window === 'undefined') return () => {};
+  let activeWorkshopId = getCachedCurrentWorkshopId(rawWorkshopId) || rawWorkshopId;
   let pushTimer: ReturnType<typeof setTimeout> | undefined;
   let fullTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
   const pushSoon = (ms = 2000) => {
     clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => flushProductSync(workshopId).catch(() => {}), ms);
+    pushTimer = setTimeout(() => flushProductSync(activeWorkshopId).catch(() => {}), ms);
   };
 
   const syncSoon = (ms = 500) => {
     clearTimeout(fullTimer);
-    fullTimer = setTimeout(() => syncProductsNow(workshopId).catch(() => {}), ms);
+    fullTimer = setTimeout(() => syncProductsNow(activeWorkshopId).catch(() => {}), ms);
   };
 
   const onDirty = (e: Event) => {
     const d = (e as CustomEvent).detail;
-    if (!d?.workshopId || d.workshopId === workshopId) pushSoon();
+    if (!d?.workshopId || d.workshopId === activeWorkshopId || d.workshopId === rawWorkshopId) pushSoon();
   };
 
   const onOnline = () => syncSoon(500);
-  const onOffline = () => emitSyncStatus(workshopId, 'offline', pendingCount(workshopId));
+  const onOffline = () => emitSyncStatus(activeWorkshopId, 'offline', pendingCount(activeWorkshopId));
   const onVisible = () => {
     if (document.visibilityState === 'visible') syncSoon(500);
   };
@@ -825,8 +835,8 @@ export function startProductSync(workshopId: string): () => void {
   let tick = 0;
   const interval = setInterval(() => {
     tick++;
-    if (pendingCount(workshopId) > 0) flushProductSync(workshopId).catch(() => {});
-    if (tick % 2 === 0 && document.visibilityState === 'visible') pullProductsFromCloud(workshopId).catch(() => {});
+    if (pendingCount(activeWorkshopId) > 0) flushProductSync(activeWorkshopId).catch(() => {});
+    if (tick % 2 === 0 && document.visibilityState === 'visible') pullProductsFromCloud(activeWorkshopId).catch(() => {});
   }, 30_000);
 
   const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
@@ -835,19 +845,20 @@ export function startProductSync(workshopId: string): () => void {
   });
 
   let channel: any = null;
-  resolveRealWorkshopId(workshopId)
-    .then((cloudWorkshopId) => {
-      if (disposed || !cloudWorkshopId) return;
+  getCurrentWorkshopId(rawWorkshopId)
+    .then((canonicalWorkshopId) => {
+      if (disposed || !canonicalWorkshopId) return;
+      activeWorkshopId = canonicalWorkshopId;
       try {
         const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         channel = supabase
-          .channel(`products-sync-${cloudWorkshopId}-${uniqueSuffix}`)
+          .channel(`products-sync-${canonicalWorkshopId}-${uniqueSuffix}`)
           .on(
             'postgres_changes' as any,
-            { event: '*', schema: 'public', table: 'products', filter: `workshop_id=eq.${cloudWorkshopId}` },
+            { event: '*', schema: 'public', table: 'products', filter: `workshop_id=eq.${canonicalWorkshopId}` },
             () => {
               clearTimeout(fullTimer);
-              fullTimer = setTimeout(() => pullProductsFromCloud(workshopId).catch(() => {}), 1000);
+              fullTimer = setTimeout(() => pullProductsFromCloud(activeWorkshopId).catch(() => {}), 1000);
             }
           )
           .subscribe();
@@ -858,9 +869,13 @@ export function startProductSync(workshopId: string): () => void {
     .catch(() => {});
 
   const initTimer = setTimeout(() => {
-    pullProductsFromCloud(workshopId)
+    getCurrentWorkshopId(rawWorkshopId)
+      .then((wid) => {
+        if (wid) activeWorkshopId = wid;
+        return pullProductsFromCloud(activeWorkshopId);
+      })
       .catch(() => 0)
-      .then(() => enqueueExistingOnce(workshopId))
+      .then(() => enqueueExistingOnce(activeWorkshopId))
       .catch(() => {})
       .finally(() => pushSoon(300));
   }, 3000);

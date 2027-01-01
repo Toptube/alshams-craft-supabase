@@ -75,8 +75,11 @@ import {
 } from '../../services/quotationPdfGenerator';
 import {
   flushProductSync,
+  pullProductsFromCloud,
   syncAllWorkshopProductsAndStore,
   permanentlyDeleteProduct,
+  getCurrentWorkshopId,
+  getCachedCurrentWorkshopId,
 } from '../../db/productsCloud';
 import { ProductDeleteConfirmModal } from '../common/ProductDeleteConfirmModal';
 import { flushOfflineMutations, getPendingOfflineMutationsCount } from '../../db/offlineMutationQueue';
@@ -142,8 +145,24 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
     }
   }, [initialOpenDirectAdd, onConsumeInitialDirectAdd]);
 
+  const [tenantId, setTenantId] = useState<string>(() => getCachedCurrentWorkshopId(profile));
+
   useEffect(() => {
-    const wid = profile.tenantId || profile.workshopId || profile.id || '';
+    let active = true;
+    const cached = getCachedCurrentWorkshopId(profile);
+    if (cached && cached !== tenantId) setTenantId(cached);
+    getCurrentWorkshopId(profile)
+      .then((wid) => {
+        if (active && wid && wid !== tenantId) setTenantId(wid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [profile.id, profile.workshopId, profile.tenantId, (profile as any)?.ownerUid, profile.email]);
+
+  useEffect(() => {
+    const wid = tenantId;
     const updateCount = () => {
       setPendingSyncCount(pendingCount(wid) + getPendingOfflineMutationsCount(wid));
     };
@@ -160,6 +179,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
     window.addEventListener('alshams:offline-queue-changed', updateCount);
     window.addEventListener(PRODUCTS_PULLED_EVENT, handleRemoteRefresh);
     window.addEventListener('alshams_products_changed', handleRemoteRefresh);
+    window.addEventListener('alshams_workshop_key_migrated', handleRemoteRefresh);
     window.addEventListener('alshams_open_quick_direct_product', handleOpenQuickDirect);
     return () => {
       window.removeEventListener('alshams:products-dirty', updateCount);
@@ -167,9 +187,10 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
       window.removeEventListener('alshams:offline-queue-changed', updateCount);
       window.removeEventListener(PRODUCTS_PULLED_EVENT, handleRemoteRefresh);
       window.removeEventListener('alshams_products_changed', handleRemoteRefresh);
+      window.removeEventListener('alshams_workshop_key_migrated', handleRemoteRefresh);
       window.removeEventListener('alshams_open_quick_direct_product', handleOpenQuickDirect);
     };
-  }, [profile.id, profile.workshopId, profile.tenantId]);
+  }, [tenantId]);
 
   // Store tab state
   const [storeSearchQuery, setStoreSearchQuery] = useState<string>('');
@@ -242,7 +263,6 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
     tags: '',
   });
 
-  const tenantId = profile.tenantId || profile.workshopId || profile.id || '';
   const printTemplateRef = useRef<HTMLDivElement>(null);
 
   // Load saved Drag & Drop priorities & store grid layout from localStorage
@@ -279,14 +299,33 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
     return () => window.removeEventListener('alshams_store_layout_updated', handleLayoutEvt);
   }, [tenantId]);
 
-  // Load all products ONCE from database + live marketplace approval status
+  // Load all products ONCE from database + cloud pull under canonical workshops.id + live marketplace approval status
   const loadCatalogData = async () => {
     setLoading(true);
     try {
-      const items = await tenantStorage.getProducts(tenantId);
+      const wid = await getCurrentWorkshopId(profile);
+      if (wid && wid !== tenantId) setTenantId(wid);
+      const effectiveWid = wid || tenantId;
+      let items = await tenantStorage.getProducts(effectiveWid);
       setAllProducts(items);
-      if (tenantId) {
-        fetchWorkshopMarketplaceProducts(tenantId)
+      if (effectiveWid) {
+        if (items.length === 0) {
+          const pulled = await pullProductsFromCloud(effectiveWid).catch(() => 0);
+          if (pulled > 0) {
+            items = await tenantStorage.getProducts(effectiveWid);
+            setAllProducts(items);
+          }
+        } else {
+          pullProductsFromCloud(effectiveWid)
+            .then(async (pulled) => {
+              if (pulled > 0) {
+                const refreshed = await tenantStorage.getProducts(effectiveWid);
+                setAllProducts(refreshed);
+              }
+            })
+            .catch(() => {});
+        }
+        fetchWorkshopMarketplaceProducts(effectiveWid)
           .then((cloudItems) => {
             const nextMap: Record<string, 'pending_approval' | 'approved' | 'rejected'> = {};
             cloudItems.forEach((cm) => {
@@ -1518,7 +1557,7 @@ export const WorkshopCatalog: React.FC<WorkshopCatalogProps> = ({
             onClick={async () => {
               setIsSyncing(true);
               try {
-                const wid = profile.tenantId || profile.workshopId || profile.id || '';
+                const wid = await getCurrentWorkshopId(profile);
                 await flushProductSync(wid).catch(() => 0);
                 await flushOfflineMutations().catch(() => {});
                 const summary = await syncAllWorkshopProductsAndStore(profile);

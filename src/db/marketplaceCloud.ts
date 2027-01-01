@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { SavedProductRecord, UserProfile } from '../types';
 import { enqueueOfflineMutation } from './offlineMutationQueue';
-import { resolveRealWorkshopId } from './supabaseService';
+import { getCurrentWorkshopId, getCachedCurrentWorkshopId } from './workshopIdResolver';
 import { matchesWorkshopSlug } from '../utils/slugify';
 import { maybeUploadDataUrlToStorage, maybeUploadGalleryToStorage } from '../services/mediaStorageService';
 
@@ -266,8 +266,7 @@ export async function publishProductToMarketplace(
   status: 'pending_approval' | 'approved' | 'rejected';
   error?: string;
 }> {
-  const rawWorkshopId = profile.workshopId || profile.tenantId || profile.id || '';
-  const workshopId = await resolveRealWorkshopId(rawWorkshopId, profile);
+  const workshopId = await getCurrentWorkshopId(profile);
   const initialStatus: 'pending_approval' | 'approved' | 'rejected' =
     options?.reSubmitForApproval
       ? 'pending_approval'
@@ -475,8 +474,7 @@ export async function publishProductToMarketplace(
  */
 export async function fetchWorkshopMarketplaceProducts(workshopId: string): Promise<CloudMarketplaceProduct[]> {
   if (!workshopId) return [];
-  const realWorkshopId = await resolveRealWorkshopId(workshopId);
-  const targetWid = realWorkshopId || workshopId;
+  const targetWid = (await getCurrentWorkshopId(workshopId)) || workshopId;
   const map = new Map<string, CloudMarketplaceProduct>();
 
   try {
@@ -691,7 +689,18 @@ export async function fetchPublicStorefrontBySlug(slug: string): Promise<PublicW
       .select('*');
 
     if (wsData && Array.isArray(wsData)) {
-      const found = wsData.find((w: any) => matchesWorkshopSlug(w, cleanSlug));
+      let found = wsData.find((w: any) => matchesWorkshopSlug(w, cleanSlug));
+      if (!found && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cleanSlug)) {
+        try {
+          const { data: wsDirect } = await supabase
+            .from('workshops')
+            .select('*')
+            .or(`id.eq.${cleanSlug},owner_id.eq.${cleanSlug},owner_uid.eq.${cleanSlug}`)
+            .limit(1)
+            .maybeSingle();
+          if (wsDirect) found = wsDirect;
+        } catch {}
+      }
 
       if (found) {
         const wid = found.id || found.workshop_id;
@@ -740,6 +749,64 @@ export async function fetchPublicStorefrontBySlug(slug: string): Promise<PublicW
           if (Array.isArray(pData)) {
             pData.forEach((p: any) => {
               prodsMap.set(p.id, { ...p, cost_price: 0 });
+            });
+          }
+        } catch {}
+
+        try {
+          const { data: catData } = await supabase
+            .from('products')
+            .select('*')
+            .eq('workshop_id', wid)
+            .eq('is_active', true)
+            .order('updated_at', { ascending: false })
+            .limit(250);
+          if (Array.isArray(catData)) {
+            catData.forEach((p: any) => {
+              const lr = p.local_record && typeof p.local_record === 'object' ? p.local_record : {};
+              const isHidden = p.is_active === false || lr.inStore === false || lr.isPublishedInStore === false;
+              const dedupeId = lr.id && prodsMap.has(lr.id) ? lr.id : p.id;
+              if (isHidden || prodsMap.has(dedupeId) || prodsMap.has(p.id)) return;
+              prodsMap.set(p.id, {
+                id: p.id,
+                workshop_id: p.workshop_id || wid,
+                brand_name: found.brand_name || found.brandName || 'ورشة الشمساوية',
+                artist_name: found.artist_name || found.artistName || 'فنان الشمساوية',
+                phone_number: phone,
+                logo_url: logo,
+                store_slug: storeSlug,
+                product_name: p.product_name || lr.productName || 'مشغولة يدوية',
+                category: p.category || lr.category || 'أعمال يدوية',
+                craft_name: p.craft_name || lr.craftName || p.category || 'أعمال يدوية',
+                decor_category: lr.decorCategory || 'all',
+                store_price: Number(lr.storePrice ?? p.retail_price ?? 0),
+                retail_price: Number(p.retail_price ?? lr.retailPrice ?? 0),
+                wholesale_price: Number(p.wholesale_price ?? lr.wholesalePrice ?? 0),
+                cost_price: 0,
+                current_stock: Number(lr.currentStock ?? 1),
+                image_url: p.image_url || lr.imageUrl || null,
+                store_description:
+                  p.specs?.marketingDescription ||
+                  p.specs?.materialsDescription ||
+                  lr.storeDescription ||
+                  p.product_name ||
+                  '',
+                available_colors: Array.isArray(lr.availableColors) ? lr.availableColors : [],
+                available_sizes: Array.isArray(lr.availableSizes) ? lr.availableSizes : [],
+                dimensions: {
+                  __artisanExt: {
+                    gallery_urls: Array.isArray(lr.galleryUrls) ? lr.galleryUrls : [],
+                    video_url: lr.videoUrl || '',
+                    size_variants: Array.isArray(lr.sizeVariants) ? lr.sizeVariants : [],
+                    source_currency: lr.sourceCurrency || 'EGP',
+                    product_discount: lr.productDiscount || undefined,
+                    is_custom_order_available: Boolean(lr.isCustomOrderAvailable),
+                  },
+                },
+                status: lr.marketStatus || 'pending_approval',
+                created_at: p.created_at,
+                updated_at: p.updated_at,
+              });
             });
           }
         } catch {}
@@ -926,7 +993,8 @@ export interface StoredWorkshopStoreLayout {
   updatedAt?: number;
 }
 
-export function getLocalWorkshopStoreLayout(workshopId?: string): StoredWorkshopStoreLayout {
+export function getLocalWorkshopStoreLayout(rawWorkshopId?: string): StoredWorkshopStoreLayout {
+  const workshopId = getCachedCurrentWorkshopId(rawWorkshopId) || rawWorkshopId;
   if (!workshopId || typeof window === 'undefined') {
     return { layoutCols: 2, productOrder: [] };
   }
@@ -951,11 +1019,12 @@ export function getLocalWorkshopStoreLayout(workshopId?: string): StoredWorkshop
 }
 
 export async function saveWorkshopStoreLayout(
-  workshopId: string,
+  rawWorkshopId: string,
   layoutCols: 1 | 2 | 3,
   productOrder: string[],
   userEmail?: string
 ): Promise<{ success: boolean; cloudSynced?: boolean; layoutCols: 1 | 2 | 3; productOrder: string[] }> {
+  const workshopId = (await getCurrentWorkshopId(rawWorkshopId)) || rawWorkshopId;
   const safeCols: 1 | 2 | 3 = layoutCols === 1 ? 1 : layoutCols === 3 ? 3 : 2;
   const safeOrder = Array.from(new Set(productOrder.filter((id) => typeof id === 'string' && id.trim())));
 
