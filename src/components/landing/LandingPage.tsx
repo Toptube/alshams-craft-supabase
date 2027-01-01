@@ -25,6 +25,7 @@ import { InjectedLandingRenderer } from './InjectedLandingRenderer';
 import { LandingBrandMark } from './LandingBrandMark';
 import { LandingSystemsDrawer, LandingSystemsExplorerSection } from './LandingSystemsShowcase';
 import { AppDownloadMenuButton } from '../layout/AppDownloadMenuButton';
+import { LiveSyncUpdateButton } from '../layout/LiveSyncUpdateButton';
 import { LanguageSwitcher } from '../layout/LanguageSwitcher';
 import { setStoredLanguage, useTranslation } from '../../lib/i18n';
 import { localizeCraftTerm, setStoredPublicLocale } from '../../lib/publicLocale';
@@ -632,6 +633,11 @@ ${
                 />
               </div>
             )}
+
+            <LiveSyncUpdateButton
+              buttonRadiusClass={theme.buttonRadius}
+              sizeClass="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9"
+            />
 
             <AppDownloadMenuButton
               buttonStyle={{

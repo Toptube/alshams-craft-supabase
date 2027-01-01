@@ -35,6 +35,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -114,6 +115,12 @@ public class ShamsForegroundService extends Service {
 
     // Fullscreen circular 11-action Radial Hub (exact visual & functional parity with in-app AlShamsJewel)
     private FrameLayout radialMenuRoot;
+
+    // Bottom-center circular ✕ dismiss target shown while dragging the floating Jewel
+    private LinearLayout dismissTargetRoot;
+    private TextView dismissCircleView;
+    private TextView dismissLabelView;
+    private boolean isHoveringDismissTarget = false;
 
     private volatile int currentBadgeCount = 0;
     private volatile int privateStoreCount = 0;
@@ -637,17 +644,35 @@ public class ShamsForegroundService extends Service {
                         if (!moved && Math.hypot(dx, dy) > dragThresholdPx) {
                             moved = true;
                             removeRadialMenuOverlay();
+                            showDismissTargetOverlay();
                         }
                         if (moved) {
                             DisplayMetrics currentDm = getResources().getDisplayMetrics();
                             overlayParams.x = Math.max(0, Math.min(initialX + Math.round(dx), Math.max(0, currentDm.widthPixels - sizePx)));
-                            overlayParams.y = Math.max(dpToPx(24), Math.min(initialY + Math.round(dy), Math.max(dpToPx(24), currentDm.heightPixels - sizePx - dpToPx(32))));
+                            overlayParams.y = Math.max(dpToPx(24), Math.min(initialY + Math.round(dy), Math.max(dpToPx(24), currentDm.heightPixels - sizePx - dpToPx(20))));
                             if (windowManager != null && overlayRoot != null) {
                                 windowManager.updateViewLayout(overlayRoot, overlayParams);
                             }
+                            boolean overDismiss = isOverlayInsideDismissTarget(overlayParams.x, overlayParams.y, sizePx);
+                            updateDismissTargetHover(overDismiss);
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
+                        boolean shouldDismiss = moved && isHoveringDismissTarget;
+                        removeDismissTargetOverlay();
+                        if (shouldDismiss) {
+                            saveVisibilityMode(ShamsForegroundService.this, isShowInsideAppEnabled(ShamsForegroundService.this), false);
+                            removeOverlayView();
+                            try {
+                                Toast.makeText(
+                                        getApplicationContext(),
+                                        "تم إخفاء الجوهرة العائمة — يمكنك إعادتها من الإعدادات والأذونات",
+                                        Toast.LENGTH_SHORT
+                                ).show();
+                            } catch (Exception ignored) {
+                            }
+                            return true;
+                        }
                         if (moved) {
                             prefs.edit()
                                     .putInt(KEY_POS_X, overlayParams.x)
@@ -668,6 +693,7 @@ public class ShamsForegroundService extends Service {
                         }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
+                        removeDismissTargetOverlay();
                         scheduleDim(IDLE_DELAY_MS);
                         return true;
                     default:
@@ -724,9 +750,10 @@ public class ShamsForegroundService extends Service {
         boolean goLeft = (overlayParams.x + sizePx / 2) < (dm.widthPixels / 2);
         isTuckedLeft = goLeft;
         isTuckedToEdge = true;
+        // Ultra-slim Android Accessibility-style edge peek (~20% / ~13dp sliver visible)
         int targetX = goLeft
-                ? -Math.round(sizePx * 0.62f)
-                : (dm.widthPixels - Math.round(sizePx * 0.38f));
+                ? -Math.round(sizePx * 0.80f)
+                : (dm.widthPixels - Math.round(sizePx * 0.20f));
 
         if (badgeView != null && badgeView.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) badgeView.getLayoutParams();
@@ -735,6 +762,133 @@ public class ShamsForegroundService extends Service {
         }
 
         animateOverlayX(targetX);
+    }
+
+    private void showDismissTargetOverlay() {
+        if (dismissTargetRoot != null || windowManager == null) return;
+        isHoveringDismissTarget = false;
+
+        LinearLayout wrapper = new LinearLayout(this);
+        wrapper.setOrientation(LinearLayout.VERTICAL);
+        wrapper.setGravity(Gravity.CENTER_HORIZONTAL);
+        wrapper.setClipChildren(false);
+        wrapper.setClipToPadding(false);
+
+        int circleSize = dpToPx(56);
+        TextView circle = new TextView(this);
+        GradientDrawable cBg = new GradientDrawable();
+        cBg.setShape(GradientDrawable.OVAL);
+        cBg.setColor(Color.parseColor("#CC0B2C2D"));
+        cBg.setStroke(dpToPx(2), Color.parseColor("#CCFFFFFF"));
+        circle.setBackground(cBg);
+        circle.setText("✕");
+        circle.setTextColor(Color.WHITE);
+        circle.setTypeface(Typeface.DEFAULT_BOLD);
+        circle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+        circle.setGravity(Gravity.CENTER);
+        wrapper.addView(circle, new LinearLayout.LayoutParams(circleSize, circleSize));
+
+        TextView label = new TextView(this);
+        GradientDrawable lBg = new GradientDrawable();
+        lBg.setShape(GradientDrawable.RECTANGLE);
+        lBg.setCornerRadius(dpToPx(12));
+        lBg.setColor(Color.parseColor("#E00B2C2D"));
+        label.setBackground(lBg);
+        label.setText("اسحب إلى ✕ للإخفاء");
+        label.setTextColor(Color.parseColor("#F7F3EA"));
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        label.setPadding(dpToPx(10), dpToPx(3), dpToPx(10), dpToPx(3));
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        lLp.topMargin = dpToPx(6);
+        wrapper.addView(label, lLp);
+
+        int layoutType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                layoutType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        params.y = dpToPx(28);
+
+        try {
+            windowManager.addView(wrapper, params);
+            dismissTargetRoot = wrapper;
+            dismissCircleView = circle;
+            dismissLabelView = label;
+        } catch (Exception ignored) {
+            dismissTargetRoot = null;
+            dismissCircleView = null;
+            dismissLabelView = null;
+        }
+    }
+
+    private boolean isOverlayInsideDismissTarget(int overlayX, int overlayY, int sizePx) {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float jewelCenterX = overlayX + (sizePx / 2f);
+        float jewelCenterY = overlayY + (sizePx / 2f);
+        float targetCenterX = dm.widthPixels / 2f;
+        float targetCenterY = dm.heightPixels - dpToPx(72);
+        return Math.hypot(jewelCenterX - targetCenterX, jewelCenterY - targetCenterY) <= dpToPx(68);
+    }
+
+    private void updateDismissTargetHover(boolean hovering) {
+        if (isHoveringDismissTarget == hovering) return;
+        isHoveringDismissTarget = hovering;
+        if (dismissCircleView != null) {
+            GradientDrawable cBg = new GradientDrawable();
+            cBg.setShape(GradientDrawable.OVAL);
+            cBg.setColor(Color.parseColor(hovering ? "#EBDC2626" : "#CC0B2C2D"));
+            cBg.setStroke(dpToPx(2), hovering ? Color.WHITE : Color.parseColor("#CCFFFFFF"));
+            dismissCircleView.setBackground(cBg);
+            dismissCircleView.animate()
+                    .scaleX(hovering ? 1.22f : 1.0f)
+                    .scaleY(hovering ? 1.22f : 1.0f)
+                    .setDuration(120)
+                    .start();
+        }
+        if (dismissLabelView != null) {
+            GradientDrawable lBg = new GradientDrawable();
+            lBg.setShape(GradientDrawable.RECTANGLE);
+            lBg.setCornerRadius(dpToPx(12));
+            lBg.setColor(Color.parseColor(hovering ? "#EBDC2626" : "#E00B2C2D"));
+            dismissLabelView.setBackground(lBg);
+            dismissLabelView.setText(hovering ? "أفلت لإخفاء الجوهرة" : "اسحب إلى ✕ للإخفاء");
+        }
+        if (iconGroup != null) {
+            iconGroup.animate()
+                    .scaleX(hovering ? 0.86f : 1.0f)
+                    .scaleY(hovering ? 0.86f : 1.0f)
+                    .setDuration(120)
+                    .start();
+        }
+    }
+
+    private void removeDismissTargetOverlay() {
+        isHoveringDismissTarget = false;
+        if (iconGroup != null) {
+            iconGroup.animate().scaleX(1.0f).scaleY(1.0f).setDuration(100).start();
+        }
+        if (dismissTargetRoot != null && windowManager != null) {
+            try {
+                windowManager.removeView(dismissTargetRoot);
+            } catch (Exception ignored) {
+            }
+        }
+        dismissTargetRoot = null;
+        dismissCircleView = null;
+        dismissLabelView = null;
     }
 
     private void untuckFromEdge() {
@@ -1026,6 +1180,7 @@ public class ShamsForegroundService extends Service {
         mainHandler.removeCallbacks(dimRunnable);
         cancelEdgeAnimator();
         removeRadialMenuOverlay();
+        removeDismissTargetOverlay();
         if (gearAnimator != null) {
             gearAnimator.cancel();
             gearAnimator = null;

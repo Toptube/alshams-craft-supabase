@@ -9,7 +9,9 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 
+import android.content.pm.PackageInfo;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -20,6 +22,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -315,6 +322,158 @@ public class ShamsNativePlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("opened", opened);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getAppVersionInfo(PluginCall call) {
+        Context ctx = getContext();
+        long versionCode = 1L;
+        String versionName = "1.0.0";
+        try {
+            PackageInfo pInfo = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                versionCode = pInfo.getLongVersionCode();
+            } else {
+                //noinspection deprecation
+                versionCode = pInfo.versionCode;
+            }
+            if (pInfo.versionName != null) {
+                versionName = pInfo.versionName;
+            }
+        } catch (Exception ignored) {
+        }
+        JSObject ret = new JSObject();
+        ret.put("packageName", ctx.getPackageName());
+        ret.put("versionCode", versionCode);
+        ret.put("versionName", versionName);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void downloadAndInstallUpdate(PluginCall call) {
+        final String rawUrl = call.getString("url", "");
+        if (rawUrl == null || !rawUrl.startsWith("https://")) {
+            JSObject ret = new JSObject();
+            ret.put("started", false);
+            ret.put("error", "invalid_url");
+            call.resolve(ret);
+            return;
+        }
+        final Context ctx = getContext();
+
+        // Android 8+: request unknown-sources install permission for this app once if needed
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            try {
+                Intent permIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + ctx.getPackageName())
+                );
+                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(permIntent);
+            } catch (Exception ignored) {
+            }
+            JSObject ret = new JSObject();
+            ret.put("started", false);
+            ret.put("needsInstallPermission", true);
+            call.resolve(ret);
+            return;
+        }
+
+        // Download APK into app cache & launch native PackageInstaller in-place (same com.alshams.craft package!)
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = rawUrl;
+                int redirects = 0;
+                while (redirects < 6) {
+                    URL url = new URL(currentUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(45000);
+                    conn.setRequestProperty("User-Agent", "AlShamsawya-Android-Updater");
+                    int code = conn.getResponseCode();
+                    if (code == HttpURLConnection.HTTP_MOVED_PERM
+                            || code == HttpURLConnection.HTTP_MOVED_TEMP
+                            || code == HttpURLConnection.HTTP_SEE_OTHER
+                            || code == 307
+                            || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) break;
+                        currentUrl = loc;
+                        redirects++;
+                        continue;
+                    }
+                    break;
+                }
+
+                if (conn == null || conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) {
+                    JSObject err = new JSObject();
+                    err.put("started", false);
+                    err.put("error", "download_failed");
+                    call.resolve(err);
+                    return;
+                }
+
+                File outFile = new File(ctx.getCacheDir(), "alshamsawya-update.apk");
+                if (outFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    outFile.delete();
+                }
+
+                long totalBytes = conn.getContentLengthLong();
+                long downloaded = 0L;
+                int lastReportedPct = -1;
+
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(outFile)) {
+                    byte[] buffer = new byte[16384];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, n);
+                        downloaded += n;
+                        if (totalBytes > 0) {
+                            int pct = (int) Math.min(100L, (downloaded * 100L) / totalBytes);
+                            if (pct >= lastReportedPct + 5 || pct == 100) {
+                                lastReportedPct = pct;
+                                JSObject prog = new JSObject();
+                                prog.put("percent", pct);
+                                notifyListeners("apkUpdateProgress", prog, false);
+                            }
+                        }
+                    }
+                    out.flush();
+                }
+
+                Uri apkUri = FileProvider.getUriForFile(
+                        ctx,
+                        ctx.getPackageName() + ".fileprovider",
+                        outFile
+                );
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                ctx.startActivity(installIntent);
+
+                JSObject ok = new JSObject();
+                ok.put("started", true);
+                call.resolve(ok);
+            } catch (Exception e) {
+                JSObject err = new JSObject();
+                err.put("started", false);
+                err.put("error", e.getMessage() != null ? e.getMessage() : "install_error");
+                call.resolve(err);
+            } finally {
+                if (conn != null) {
+                    try {
+                        conn.disconnect();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }).start();
     }
 
     @PluginMethod

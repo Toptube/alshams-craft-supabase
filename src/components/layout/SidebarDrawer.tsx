@@ -303,8 +303,8 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                 onOpenProfileSettings();
                 onClose();
               }}
-              aria-label="إعدادات الورشة والحساب"
-              title="إعدادات الورشة والبراند وكلمة المرور"
+              aria-label="الإعدادات والأذونات"
+              title="الإعدادات والأذونات"
               className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-[#0C1427] text-[#FBBF24] hover:bg-[#EA580C] hover:text-white dark:bg-[#132040] dark:text-[#FBBF24] dark:hover:bg-[#EA580C] dark:hover:text-white border border-[#0C1427] dark:border-[#2D4475] flex items-center justify-center transition-colors cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
             >
               <Settings className="w-4 h-4" />
@@ -357,6 +357,29 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
               <span className="truncate">صفحتي الشخصية</span>
             </button>
           </div>
+
+          {/* زر موحّد بالترس: الإعدادات والأذونات (كل الإعدادات في مكان واحد مثل فيسبوك) */}
+          <button
+            type="button"
+            onClick={() => {
+              onOpenProfileSettings();
+              onClose();
+            }}
+            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border border-[#EA580C]/45 dark:border-[#FBBF24]/40 bg-[#F7F3EA] hover:bg-[#E9E2D4] dark:bg-[#0D162E] dark:hover:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] flex items-center justify-between gap-2 text-right transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-[#0C1427] text-[#FBBF24] flex items-center justify-center shrink-0">
+                <Settings className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-xs font-black block truncate">الإعدادات والأذونات</span>
+                <span className="text-[10px] font-bold text-[#475569] dark:text-[#94A3B8] block truncate">
+                  الصفحة الشخصية · الأذونات · الجوهرة · المزامنة
+                </span>
+              </div>
+            </div>
+            <ChevronLeft className="w-4 h-4 shrink-0 text-[#EA580C] dark:text-[#FBBF24]" />
+          </button>
 
           {/* زر اشتراكاتي وباقات المنظومة + نسخ سريع لرابط الدعوة */}
           <div className="flex items-stretch gap-1.5">
@@ -576,23 +599,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             </button>
           )}
 
-          {/* مركز المزامنة والإشعارات الموحد (أيقونة واحدة لمزامنة الصور والخامات والبيانات + تجربة الإشعارات) */}
-          {onOpenSyncCenter && (
-            <button
-              type="button"
-              onClick={() => {
-                onOpenSyncCenter();
-                onClose();
-              }}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 text-right transition-colors cursor-pointer bg-emerald-50/90 text-emerald-950 border-emerald-500/40 hover:border-emerald-600 dark:bg-emerald-950/35 dark:text-emerald-200 dark:border-emerald-700/50 dark:hover:border-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <CloudUpload className="w-4 h-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
-                <span className="text-xs font-black truncate">مركز المزامنة والإشعارات</span>
-              </div>
-              <ChevronLeft className="w-4 h-4 shrink-0 opacity-75" />
-            </button>
-          )}
+          {/* الإعدادات والأذونات والمزامنة موحدة بالأعلى في زر الترس «الإعدادات والأذونات» */}
 
 
           {/* مجتمع عيلة الشمساويه في نهاية القائمة */}

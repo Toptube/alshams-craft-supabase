@@ -4,6 +4,7 @@ import { AlShamsAudioPlayer, type AlShamsAudioPlayerHandle } from './AlShamsAudi
 import { LandingBrandMark } from './LandingBrandMark';
 import { LandingSystemsDrawer } from './LandingSystemsShowcase';
 import { AppDownloadMenuButton } from '../layout/AppDownloadMenuButton';
+import { LiveSyncUpdateButton } from '../layout/LiveSyncUpdateButton';
 import {
   LandingCmsConfig,
   getStoredLandingCmsConfig,
@@ -286,6 +287,11 @@ export const SharedLandingTopBar: React.FC<SharedLandingTopBarProps> = ({
                 />
               </div>
             )}
+
+            <LiveSyncUpdateButton
+              buttonRadiusClass={theme.buttonRadius}
+              sizeClass="w-7 h-7 min-[375px]:w-8 min-[375px]:h-8 sm:w-9 sm:h-9"
+            />
 
             <AppDownloadMenuButton
               buttonStyle={{

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { AlShamsBrandIcon, AlShamsBrandLogo } from '../brand/BrandAssets';
 import { AppDownloadMenuButton } from './AppDownloadMenuButton';
+import { LiveSyncUpdateButton } from './LiveSyncUpdateButton';
 import { useFeatureFlags } from '../../types/featureFlags';
 import { useUiLayoutConfig } from '../../types/uiLayoutConfig';
 import { useUserSubscription, isActionUnlockedBySubscription } from '../../types/subscriptions';
@@ -67,6 +68,7 @@ export interface NavbarProps {
   onNavigateToExecutiveBrief?: () => void;
   onOpenPersonalProfile?: () => void;
   onOpenSyncCenter?: () => void;
+  onOpenSettingsHub?: () => void;
   activeView?: string;
 }
 
@@ -93,6 +95,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigateToExecutiveBrief,
   onOpenPersonalProfile,
   onOpenSyncCenter,
+  onOpenSettingsHub,
   activeView,
 }) => {
   const flags = useFeatureFlags();
@@ -529,6 +532,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           if (utilItem.id === 'notifications' && (isSuperAdminMode || utilItem.visible !== false)) {
             return (
               <React.Fragment key="notifications">
+                <LiveSyncUpdateButton />
                 <AppDownloadMenuButton />
                 <div className="relative" ref={bellWrapperRef}>
                 <button
@@ -633,13 +637,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           return null;
         })}
 
-        {/* زر الترس ⚙️: مركز الإعدادات والمزامنة السحابية */}
-        {onOpenSyncCenter && (
+        {/* زر الترس الموحّد ⚙️: الإعدادات والأذونات */}
+        {(onOpenSettingsHub || onOpenSyncCenter) && (
           <button
-            onClick={onOpenSyncCenter}
+            onClick={onOpenSettingsHub || onOpenSyncCenter}
             type="button"
-            aria-label="مركز الإعدادات والمزامنة السحابية"
-            title="مركز الإعدادات والمزامنة السحابية (الصور · تيليجرام · الخصوصية · العربون)"
+            aria-label="الإعدادات والأذونات"
+            title="الإعدادات والأذونات (الصفحة الشخصية · الأذونات · الجوهرة · المزامنة والخصوصية)"
             className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#E9E2D4] dark:bg-[#132040] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C] text-[#0C1427] dark:text-[#FBBF24] hover:text-[#EA580C] flex items-center justify-center transition cursor-pointer shrink-0 group"
           >
             <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4 group-hover:rotate-45 transition-transform duration-200" />

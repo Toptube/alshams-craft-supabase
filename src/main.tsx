@@ -81,6 +81,10 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
       immediate: true,
       onNeedRefresh() {
         try {
+          (window as any).__alshamsWebUpdatePending = true;
+          window.dispatchEvent(new CustomEvent('alshams-web-update-available'));
+        } catch {}
+        try {
           const lastReload = Number(sessionStorage.getItem(SW_RELOAD_COOLDOWN_KEY) || 0);
           if (lastReload && Date.now() - lastReload < SW_COOLDOWN_MS) return;
         } catch {}
@@ -88,6 +92,13 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
       },
       onRegisteredSW(_swUrl, r) {
         if (!r) return;
+        try {
+          (window as any).__alshamsSwRegistration = r;
+          if (r.waiting) {
+            (window as any).__alshamsWebUpdatePending = true;
+            window.dispatchEvent(new CustomEvent('alshams-web-update-available'));
+          }
+        } catch {}
         let lastCheckAt = Date.now();
         const safeCheckUpdate = () => {
           const now = Date.now();
@@ -103,6 +114,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
         });
       },
     });
+    (window as any).__alshamsTriggerSwUpdate = () => updateSW(true);
   } catch (swErr) {
     console.warn('[PWA] Safe SW bootstrap notice:', swErr);
   }

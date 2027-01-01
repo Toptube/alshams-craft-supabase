@@ -29,6 +29,7 @@ import {
   requestNotificationPermission,
   requestGeolocationPermission,
   requestPersistentStorage,
+  getInternalStorageQuotaSummary,
   subscribeToWebPush,
   getSavedWorkshopGeolocation,
   BrowserPermissionsState,
@@ -44,6 +45,7 @@ import {
   requestNativeBatteryExemption,
   ensureUnifiedNativeService,
   openNativeAppSettings,
+  openKeepAliveGuideModal,
   setNativeJewelVisibilityMode,
   NativePermissionsStatus,
 } from '../../lib/shamsNativeBridge';
@@ -72,6 +74,8 @@ interface PermissionsOnboardingModalProps {
   onClose: () => void;
   isInitialOnboarding?: boolean;
   profile?: UserProfile | null;
+  /** When true, renders inline inside the unified «الإعدادات والأذونات» hub without a modal overlay */
+  embedded?: boolean;
 }
 
 type PermissionRowStatus = 'granted' | 'denied' | 'prompt' | 'unsupported';
@@ -102,6 +106,7 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
   onClose,
   isInitialOnboarding = false,
   profile = null,
+  embedded = false,
 }) => {
   const isAndroidNative = isAndroidNativeApp();
 
@@ -130,6 +135,9 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
       return saved ? { lat: saved.lat, lng: saved.lng } : null;
     }
   );
+  const [storageQuota, setStorageQuota] = useState<{ usageMb: number; quotaMb: number } | null>(
+    null
+  );
 
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
   const [volumeLevel, setVolumeLevel] = useState<NotificationVolumeLevel>(() =>
@@ -151,12 +159,14 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
   );
 
   const refreshStatuses = useCallback(async () => {
-    const [browserState, nativeState] = await Promise.all([
+    const [browserState, nativeState, quota] = await Promise.all([
       checkBrowserPermissions(),
       isAndroidNative ? getNativePermissionsStatus() : Promise.resolve(null),
+      getInternalStorageQuotaSummary(),
     ]);
     setPermissions(browserState);
     setNativePerms(nativeState);
+    if (quota) setStorageQuota(quota);
     const savedGeo = getSavedWorkshopGeolocation();
     if (savedGeo) {
       setLocationDetails({ lat: savedGeo.lat, lng: savedGeo.lng });
@@ -242,11 +252,14 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
   };
 
   const resolveStorageStatus = (): PermissionRowStatus => {
-    // Native Android APK app storage is permanently owned by the OS app container
-    if (isAndroidNative) {
+    // Native Android APK & Desktop Electron own permanent app storage natively
+    if (
+      isAndroidNative ||
+      (typeof window !== 'undefined' && (window as any)?.alshamsDesktop?.isDesktop === true)
+    ) {
       return 'granted';
     }
-    if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
+    if (typeof window === 'undefined') {
       return 'unsupported';
     }
     return permissions.persistentStorage ? 'granted' : 'prompt';
@@ -296,10 +309,17 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     },
     {
       key: 'persistentStorage',
-      title: 'التخزين الدائم',
-      description: 'حماية مسودات الورشة وبيانات الأوفلاين من المسح التلقائي للمتصفح.',
+      title: 'التخزين الداخلي (حفظ الأوفلاين)',
+      description: 'تفعيل وحماية التخزين المحلي للورشة والمسودات والعمل بدون إنترنت.',
       status: resolveStorageStatus(),
       icon: <Database className="w-4 h-4 text-[#EA580C]" />,
+      extraMeta: storageQuota
+        ? `المساحة المتاحة: ${
+            storageQuota.quotaMb >= 1024
+              ? `${(storageQuota.quotaMb / 1024).toFixed(1)} جيجابايت`
+              : `${storageQuota.quotaMb} ميجابايت`
+          } (مستخدم: ${storageQuota.usageMb} ميجابايت)`
+        : undefined,
     },
     // Android-only native permissions — hidden completely on Web
     ...(isAndroidNative
@@ -461,19 +481,40 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
       }
 
       if (key === 'persistentStorage') {
-        if (isAndroidNative) return true;
-        const persisted = await requestPersistentStorage();
-        if (persisted) {
+        if (isAndroidNative) {
+          try {
+            localStorage.setItem('alshams_internal_storage_enabled_v1', 'true');
+          } catch {}
           if (!silent) {
             playSuccessSound();
-            showTempNotice('success', 'تم تأمين التخزين الدائم بنجاح.');
+            showTempNotice('success', 'التخزين الداخلي للتطبيق مفعّل ويعمل بالكامل للأوفلاين.');
+          }
+          return true;
+        }
+        const persisted = await requestPersistentStorage();
+        const quota = await getInternalStorageQuotaSummary();
+        if (quota) setStorageQuota(quota);
+        if (persisted) {
+          setPermissions((prev) => ({ ...prev, persistentStorage: true }));
+          if (!silent) {
+            playSuccessSound();
+            showTempNotice(
+              'success',
+              quota
+                ? `تم تفعيل التخزين الداخلي وحفظ الأوفلاين بنجاح (المتاح: ${
+                    quota.quotaMb >= 1024
+                      ? `${(quota.quotaMb / 1024).toFixed(1)} جيجابايت`
+                      : `${quota.quotaMb} ميجابايت`
+                  }).`
+                : 'تم تفعيل التخزين الداخلي وحماية بيانات الأوفلاين بنجاح.'
+            );
           }
           return true;
         }
         if (!silent) {
           showTempNotice(
-            'info',
-            'المتصفح يحفظ بياناتك تلقائياً — تثبيت التطبيق على الموبايل يمنح أعلى أولوية للتخزين الدائم.'
+            'warn',
+            'تعذر الكتابة في التخزين الداخلي — تأكد أنك لا تستخدم التصفح الخفي وأن هناك مساحة متاحة على الجهاز.'
           );
         }
         return false;
@@ -704,71 +745,32 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
     };
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#0B152B]/75 backdrop-blur-sm animate-fade-in"
-      dir="rtl"
-    >
-      <div className="relative w-full max-w-2xl bg-[#FAF6EE] dark:bg-stone-900 border border-[#EA580C]/30 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[93vh]">
-        {/* Header — Deep Royal Navy + Sun Orange */}
-        <div className="p-5 sm:p-6 bg-gradient-to-l from-[#0B152B] via-[#132240] to-[#0B152B] text-white relative border-b border-[#EA580C]/40">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="absolute left-4 top-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
-            title="إغلاق النافذة"
-            aria-label="إغلاق النافذة"
-          >
-            <X className="w-5 h-5" />
-          </button>
-
-          <div className="flex items-center gap-3.5 pl-10">
-            <div className="w-12 h-12 rounded-2xl bg-[#EA580C]/20 border border-[#EA580C]/50 flex items-center justify-center shrink-0">
-              <BellRing className="w-6 h-6 text-[#FB923C]" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-lg bg-[#EA580C] text-white">
-                  {isInitialOnboarding ? 'إعداد أذونات الورشة' : 'مركز الأذونات والإشعارات'}
-                </span>
-                <span className="text-xs text-amber-200 font-bold">
-                  {grantedCount} / {supportedRows.length} مفعّل
-                </span>
-              </div>
-              <h2 className="text-lg sm:text-xl font-black text-white mt-1">
-                أذونات التطبيق والتنبيهات في مكان واحد
-              </h2>
-            </div>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
-            تحكّم في كل إذن بسويتش واحد واضح، أو فعّل كل الأذونات بالتتابع خطوة بخطوة بدون أي تشويش.
-          </p>
+  const bodyContent = (
+    <>
+      {/* Live Notice Banner */}
+      {notice && (
+        <div
+          className={`px-4 py-3 rounded-2xl border text-xs font-bold flex items-center gap-2 ${
+            notice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-200'
+              : notice.type === 'warn'
+              ? 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-200'
+              : 'bg-white border-stone-200 text-stone-800 dark:bg-stone-800 dark:border-stone-700 dark:text-stone-200'
+          }`}
+        >
+          {notice.type === 'warn' ? (
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+          ) : notice.type === 'info' ? (
+            <Info className="w-4 h-4 shrink-0 text-[#EA580C]" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          )}
+          <span className="leading-relaxed">{notice.text}</span>
         </div>
+      )}
 
-        {/* Live Notice Banner */}
-        {notice && (
-          <div
-            className={`px-5 py-3 border-b text-xs font-bold flex items-center gap-2 ${
-              notice.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-200'
-                : notice.type === 'warn'
-                ? 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-200'
-                : 'bg-white border-stone-200 text-stone-800 dark:bg-stone-800 dark:border-stone-700 dark:text-stone-200'
-            }`}
-          >
-            {notice.type === 'warn' ? (
-              <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-            ) : notice.type === 'info' ? (
-              <Info className="w-4 h-4 shrink-0 text-[#EA580C]" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-            )}
-            <span className="leading-relaxed">{notice.text}</span>
-          </div>
-        )}
-
-        {/* Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
+      {/* Body */}
+      <div className={embedded ? 'space-y-4' : 'p-4 sm:p-6 overflow-y-auto space-y-4 flex-1'}>
           {/* 1. MASTER SWITCH CARD */}
           <div className="rounded-2xl bg-white dark:bg-stone-800/90 border-2 border-[#EA580C]/40 p-4 sm:p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between gap-3">
@@ -1077,14 +1079,89 @@ export const PermissionsOnboardingModal: React.FC<PermissionsOnboardingModalProp
                 </div>
               </div>
             </div>
+
+            {isAndroidNative && (
+              <button
+                type="button"
+                onClick={() => openKeepAliveGuideModal()}
+                className="w-full py-2.5 px-3.5 rounded-xl bg-[#0B152B] hover:bg-[#162749] text-white text-xs font-black flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <BatteryCharging className="w-4 h-4 text-[#FBBF24]" />
+                <span>دليل بقاء الجوهرة والإشعارات شغالة في الخلفية</span>
+              </button>
+            )}
           </div>
+      </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="space-y-4" dir="rtl">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2">
+            <BellRing className="w-4 h-4 text-[#EA580C]" />
+            <span className="text-xs sm:text-sm font-black text-[#0B152B] dark:text-white">
+              أذونات الجهاز والجوهرة والتنبيهات
+            </span>
+          </div>
+          <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+            {grantedCount} / {supportedRows.length} مفعّل
+          </span>
         </div>
+        {bodyContent}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#0B152B]/75 backdrop-blur-sm animate-fade-in"
+      dir="rtl"
+    >
+      <div className="relative w-full max-w-2xl bg-[#FAF6EE] dark:bg-stone-900 border border-[#EA580C]/30 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[93vh]">
+        {/* Header — Deep Royal Navy + Sun Orange */}
+        <div className="p-5 sm:p-6 bg-gradient-to-l from-[#0B152B] via-[#132240] to-[#0B152B] text-white relative border-b border-[#EA580C]/40">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="absolute left-4 top-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+            title="إغلاق النافذة"
+            aria-label="إغلاق النافذة"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <div className="flex items-center gap-3.5 pl-10">
+            <div className="w-12 h-12 rounded-2xl bg-[#EA580C]/20 border border-[#EA580C]/50 flex items-center justify-center shrink-0">
+              <BellRing className="w-6 h-6 text-[#FB923C]" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-lg bg-[#EA580C] text-white">
+                  {isInitialOnboarding ? 'إعداد أذونات الورشة' : 'مركز الأذونات والإشعارات'}
+                </span>
+                <span className="text-xs text-amber-200 font-bold">
+                  {grantedCount} / {supportedRows.length} مفعّل
+                </span>
+              </div>
+              <h2 className="text-lg sm:text-xl font-black text-white mt-1">
+                أذونات التطبيق والتنبيهات في مكان واحد
+              </h2>
+            </div>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
+            تحكّم في كل إذن بسويتش واحد واضح، أو فعّل كل الأذونات بالتتابع خطوة بخطوة بدون أي تشويش.
+          </p>
+        </div>
+
+        {bodyContent}
 
         {/* Footer */}
         <div className="p-4 bg-white dark:bg-stone-800/80 border-t border-stone-200 dark:border-stone-700 flex items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-stone-600 dark:text-stone-400">
             <Sparkles className="w-3.5 h-3.5 text-[#EA580C]" />
-            <span>يمكنك تعديل الأذونات والصوت في أي وقت</span>
+            <span>يمكنك تعديل الأذونات والصوت في أي وقت من «الإعدادات والأذونات»</span>
           </div>
           <button
             type="button"

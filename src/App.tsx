@@ -4040,6 +4040,7 @@ export const App: React.FC = () => {
         }}
         onToggleSidebar={() => setIsSidebarOpen(true)}
         onOpenSyncCenter={() => setIsSyncCenterOpen(true)}
+        onOpenSettingsHub={() => setIsProfileSettingsOpen(true)}
         onOpenGlobalSearch={() => {
           loadSearchCacheAndNotifications();
           setIsSearchOpen(true);
@@ -5183,7 +5184,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Profile Settings Modal */}
+      {/* Unified Settings & Permissions Hub Modal («الإعدادات والأذونات») */}
       {isProfileSettingsOpen && (
         <ProfileSettingsModal
           isOpen={isProfileSettingsOpen}
@@ -5197,6 +5198,8 @@ export const App: React.FC = () => {
           onTogglePerformanceMode={handleTogglePerformanceMode}
           themeMode={themeMode}
           onSelectThemeMode={setThemeMode}
+          onOpenSyncCenter={() => setIsSyncCenterOpen(true)}
+          onOpenPersonalProfile={() => navigateTo('personal_profile')}
         />
       )}
 

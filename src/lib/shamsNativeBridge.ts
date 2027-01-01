@@ -47,6 +47,12 @@ interface ShamsNativePluginInterface {
   requestBatteryOptimizationExemption(): Promise<{ granted?: boolean; openedSettings?: boolean }>;
   openAppSettings(): Promise<{ opened?: boolean }>;
   openExternalAuthUrl(options: { url: string }): Promise<{ opened?: boolean }>;
+  getAppVersionInfo(): Promise<{ packageName: string; versionCode: number; versionName: string }>;
+  downloadAndInstallUpdate(options: { url: string }): Promise<{
+    started?: boolean;
+    needsInstallPermission?: boolean;
+    error?: string;
+  }>;
   startUnifiedService(): Promise<{ started: boolean }>;
   setOverlayJewelVisible(options: { visible: boolean }): Promise<{ visible: boolean }>;
   setJewelVisibilityMode(options: {
@@ -60,6 +66,10 @@ interface ShamsNativePluginInterface {
   addListener(
     eventName: 'jewelOpenMenu',
     listenerFunc: (data: { open?: boolean; targetAction?: string }) => void
+  ): Promise<{ remove: () => Promise<void> }>;
+  addListener(
+    eventName: 'apkUpdateProgress',
+    listenerFunc: (data: { percent?: number }) => void
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
@@ -175,6 +185,59 @@ export async function openNativeExternalUrl(url: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+export interface NativeAppVersionInfo {
+  packageName: string;
+  versionCode: number;
+  versionName: string;
+}
+
+export async function getNativeAppVersionInfo(): Promise<NativeAppVersionInfo | null> {
+  if (!isAndroidNativeApp()) return null;
+  try {
+    const res = await ShamsNative.getAppVersionInfo();
+    if (res && typeof res.versionCode === 'number') {
+      return res;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function downloadAndInstallNativeApkUpdate(
+  url: string,
+  onProgress?: (percent: number) => void
+): Promise<{ started: boolean; needsInstallPermission?: boolean; fallbackExternal?: boolean }> {
+  if (!isAndroidNativeApp() || !url) return { started: false };
+  let progressHandle: { remove: () => Promise<void> } | null = null;
+  try {
+    if (onProgress) {
+      progressHandle = await ShamsNative.addListener('apkUpdateProgress', (data) => {
+        if (typeof data?.percent === 'number') {
+          onProgress(data.percent);
+        }
+      });
+    }
+    const res = await ShamsNative.downloadAndInstallUpdate({ url });
+    if (res?.needsInstallPermission) {
+      return { started: false, needsInstallPermission: true };
+    }
+    if (res?.started) {
+      return { started: true };
+    }
+    // Fallback on older APK builds where downloadAndInstallUpdate isn't compiled in yet
+    const opened = await openNativeExternalUrl(url);
+    return { started: opened, fallbackExternal: true };
+  } catch {
+    const opened = await openNativeExternalUrl(url);
+    return { started: opened, fallbackExternal: true };
+  } finally {
+    if (progressHandle) {
+      void progressHandle.remove().catch(() => {});
+    }
   }
 }
 

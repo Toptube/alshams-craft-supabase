@@ -325,14 +325,31 @@ export async function checkBrowserPermissions(): Promise<BrowserPermissionsState
     result.geolocation = 'granted';
   }
 
-  // 3. Persistent Storage
-  if (navigator.storage && navigator.storage.persisted) {
+  // 3. Internal Offline Storage (Persistent Storage + verified LocalStorage/IndexedDB)
+  let persisted = false;
+  if (typeof window !== 'undefined' && (window as any)?.alshamsDesktop?.isDesktop === true) {
+    persisted = true;
+  }
+  if (!persisted && navigator.storage && navigator.storage.persisted) {
     try {
-      result.persistentStorage = await navigator.storage.persisted();
+      persisted = await navigator.storage.persisted();
     } catch {
-      result.persistentStorage = false;
+      persisted = false;
     }
   }
+  if (!persisted) {
+    try {
+      if (localStorage.getItem('alshams_internal_storage_enabled_v1') === 'true') {
+        const probeKey = '__alshams_storage_probe__';
+        localStorage.setItem(probeKey, '1');
+        localStorage.removeItem(probeKey);
+        persisted = true;
+      }
+    } catch {
+      persisted = false;
+    }
+  }
+  result.persistentStorage = persisted;
 
   return result;
 }
@@ -443,20 +460,87 @@ export async function requestGeolocationPermission(): Promise<{ lat: number; lng
 }
 
 /**
- * تفعيل التخزين الدائم (Persistent Storage & IndexedDB Protection)
+ * فحص مساحة التخزين الداخلي المتاحة بالميجابايت (إن دعمها الجهاز)
+ */
+export async function getInternalStorageQuotaSummary(): Promise<{
+  usageMb: number;
+  quotaMb: number;
+} | null> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.estimate) {
+    return null;
+  }
+  try {
+    const est = await navigator.storage.estimate();
+    const usageMb = Math.round(((est.usage || 0) / (1024 * 1024)) * 10) / 10;
+    const quotaMb = Math.round((est.quota || 0) / (1024 * 1024));
+    if (quotaMb > 0) {
+      return { usageMb, quotaMb };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyIndexedDbWritable(): Promise<boolean> {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) return false;
+  return new Promise<boolean>((resolve) => {
+    try {
+      const req = window.indexedDB.open('alshams_storage_health_check', 1);
+      req.onerror = () => resolve(false);
+      req.onsuccess = () => {
+        try {
+          req.result.close();
+        } catch {}
+        resolve(true);
+      };
+      req.onupgradeneeded = () => {
+        // DB created successfully
+      };
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+/**
+ * تفعيل التخزين الداخلي الدائم (Persistent Storage + فحص فعلي لـ LocalStorage و IndexedDB)
  */
 export async function requestPersistentStorage(): Promise<boolean> {
-  if (typeof window === 'undefined' || !navigator.storage?.persist) {
+  if (typeof window === 'undefined') {
     return false;
   }
 
-  try {
-    const isPersisted = await navigator.storage.persist();
-    return isPersisted;
-  } catch (err) {
-    console.warn('Persistent storage request failed:', err);
-    return false;
+  let osPersisted = false;
+  if (navigator.storage?.persist) {
+    try {
+      osPersisted = await navigator.storage.persist();
+    } catch {
+      osPersisted = false;
+    }
   }
+
+  let localWritable = false;
+  try {
+    const probeKey = '__alshams_storage_verify__';
+    localStorage.setItem(probeKey, String(Date.now()));
+    const readBack = localStorage.getItem(probeKey);
+    localStorage.removeItem(probeKey);
+    localWritable = Boolean(readBack);
+  } catch {
+    localWritable = false;
+  }
+
+  const idbWritable = await verifyIndexedDbWritable();
+
+  if (osPersisted || localWritable || idbWritable) {
+    try {
+      localStorage.setItem('alshams_internal_storage_enabled_v1', 'true');
+    } catch {}
+    return true;
+  }
+
+  return false;
 }
 
 /**

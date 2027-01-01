@@ -14,7 +14,9 @@ const CHIP_MARGIN = 20;
 
 let chipWindow = null;
 let chipLoadListenerAttached = false;
-let currentUpdateState = { status: 'idle', percent: 0 };
+let currentUpdateState = { status: 'idle', percent: 0, version: '' };
+let activeMainWindowRef = null;
+let desktopAutoUpdaterRef = null;
 
 // Must be called before app.whenReady()
 protocol.registerSchemesAsPrivileged([
@@ -148,13 +150,36 @@ function createChipWindow() {
   return win;
 }
 
+function notifyRendererUpdateState() {
+  try {
+    if (
+      activeMainWindowRef &&
+      !activeMainWindowRef.isDestroyed() &&
+      !activeMainWindowRef.webContents.isDestroyed()
+    ) {
+      activeMainWindowRef.webContents.send('desktop-update-state', {
+        ...currentUpdateState,
+        currentVersion: app.getVersion(),
+      });
+    }
+  } catch {
+    // ignore IPC forward errors
+  }
+}
+
 function pushUpdateState(next) {
-  currentUpdateState = next || { status: 'idle', percent: 0 };
+  currentUpdateState = {
+    status: next?.status || 'idle',
+    percent: Number(next?.percent) || 0,
+    version: typeof next?.version === 'string' ? next.version : currentUpdateState.version || '',
+  };
+
+  notifyRendererUpdateState();
 
   // Silent chip only runs in packaged builds
   if (!app.isPackaged) return;
 
-  if (currentUpdateState.status === 'idle') {
+  if (currentUpdateState.status === 'idle' || currentUpdateState.status === 'checking') {
     if (chipWindow && !chipWindow.isDestroyed()) {
       chipWindow.hide();
     }
@@ -196,14 +221,78 @@ function pushUpdateState(next) {
 }
 
 function setupAutoUpdater() {
+  ipcMain.removeHandler('desktop-update-get-state');
+  ipcMain.handle('desktop-update-get-state', () => ({
+    ...currentUpdateState,
+    currentVersion: app.getVersion(),
+    isPackaged: app.isPackaged,
+  }));
+
+  ipcMain.removeHandler('desktop-update-check');
+  ipcMain.handle('desktop-update-check', async () => {
+    if (!app.isPackaged || !desktopAutoUpdaterRef) {
+      return { ok: true, status: 'idle', currentVersion: app.getVersion() };
+    }
+    try {
+      pushUpdateState({ status: 'checking', percent: 0 });
+      await desktopAutoUpdaterRef.checkForUpdates();
+      return { ok: true, ...currentUpdateState, currentVersion: app.getVersion() };
+    } catch {
+      pushUpdateState({ status: 'idle', percent: 0 });
+      return { ok: false, status: 'idle', currentVersion: app.getVersion() };
+    }
+  });
+
+  ipcMain.removeHandler('desktop-update-install');
+  ipcMain.handle('desktop-update-install', async () => {
+    if (!app.isPackaged || !desktopAutoUpdaterRef) {
+      return { ok: false };
+    }
+    try {
+      if (currentUpdateState.status === 'ready') {
+        setImmediate(() => {
+          try {
+            desktopAutoUpdaterRef.quitAndInstall(false, true);
+          } catch {
+            pushUpdateState({ status: 'idle', percent: 0 });
+          }
+        });
+        return { ok: true, installing: true };
+      }
+      if (currentUpdateState.status === 'available') {
+        pushUpdateState({ status: 'downloading', percent: 0 });
+        await desktopAutoUpdaterRef.downloadUpdate();
+        return { ok: true, downloading: true };
+      }
+      await desktopAutoUpdaterRef.checkForUpdates();
+      return { ok: true, checking: true };
+    } catch {
+      pushUpdateState({ status: 'idle', percent: 0 });
+      return { ok: false };
+    }
+  });
+
   if (!app.isPackaged) return;
   try {
     const { autoUpdater } = require('electron-updater');
+    desktopAutoUpdaterRef = autoUpdater;
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
 
-    autoUpdater.on('update-available', () => {
-      pushUpdateState({ status: 'downloading', percent: 0 });
+    autoUpdater.on('checking-for-update', () => {
+      pushUpdateState({ status: 'checking', percent: 0 });
+    });
+
+    autoUpdater.on('update-available', (info) => {
+      pushUpdateState({
+        status: 'downloading',
+        percent: 0,
+        version: typeof info?.version === 'string' ? info.version : '',
+      });
+    });
+
+    autoUpdater.on('update-not-available', () => {
+      pushUpdateState({ status: 'idle', percent: 0, version: '' });
     });
 
     autoUpdater.on('download-progress', (progress) => {
@@ -211,8 +300,12 @@ function setupAutoUpdater() {
       pushUpdateState({ status: 'downloading', percent });
     });
 
-    autoUpdater.on('update-downloaded', () => {
-      pushUpdateState({ status: 'ready', percent: 100 });
+    autoUpdater.on('update-downloaded', (info) => {
+      pushUpdateState({
+        status: 'ready',
+        percent: 100,
+        version: typeof info?.version === 'string' ? info.version : currentUpdateState.version,
+      });
     });
 
     autoUpdater.on('error', () => {
@@ -223,7 +316,7 @@ function setupAutoUpdater() {
     ipcMain.on('update-chip-action', () => {
       if (currentUpdateState.status !== 'ready') return;
       try {
-        autoUpdater.quitAndInstall();
+        autoUpdater.quitAndInstall(false, true);
       } catch {
         pushUpdateState({ status: 'idle', percent: 0 });
       }
@@ -292,6 +385,10 @@ function createMainWindow() {
   });
 
   win.loadURL(startUrl);
+  activeMainWindowRef = win;
+  win.webContents.on('did-finish-load', () => {
+    notifyRendererUpdateState();
+  });
   return win;
 }
 

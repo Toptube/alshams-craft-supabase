@@ -78,10 +78,15 @@ import {
   Plus,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ArrowRight,
+  Settings,
+  CloudUpload,
   Truck,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { PermissionsOnboardingModal } from '../permissions/PermissionsOnboardingModal';
 import { createClient } from '@supabase/supabase-js';
 import { supabase, supabaseConfig } from '../../lib/supabase';
 import { getArabicSupabaseError } from '../../db/supabaseService';
@@ -113,6 +118,16 @@ const SUPPLIER_PRICING_MODE_OPTIONS: { id: SupplierPricingMode; label: string }[
   { id: 'both', label: 'جملة وقطاعي' },
 ];
 
+export type SettingsHubTab =
+  | 'overview'
+  | 'profile'
+  | 'permissions'
+  | 'language'
+  | 'reminders'
+  | 'export_data'
+  | 'error_reports'
+  | 'factory_reset';
+
 interface ProfileSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -123,6 +138,9 @@ interface ProfileSettingsModalProps {
   onTogglePerformanceMode?: (enabled?: boolean) => void;
   themeMode?: ThemeMode;
   onSelectThemeMode?: (mode: ThemeMode) => void;
+  initialTab?: SettingsHubTab;
+  onOpenSyncCenter?: () => void;
+  onOpenPersonalProfile?: () => void;
 }
 
 export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
@@ -135,6 +153,9 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   onTogglePerformanceMode,
   themeMode = 'light',
   onSelectThemeMode,
+  initialTab = 'overview',
+  onOpenSyncCenter,
+  onOpenPersonalProfile,
 }) => {
   const [localPerfMode, setLocalPerfMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -168,7 +189,12 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     setMode: setExperienceMode,
     allowSwitch: allowExperienceModeSwitch,
   } = useExperienceMode(isSupplier ? 'supplier' : 'artisan', profile);
-  const [activeTab, setActiveTab] = useState<'profile' | 'language' | 'reminders' | 'export_data' | 'error_reports' | 'factory_reset'>('profile');
+  const [activeTab, setActiveTab] = useState<SettingsHubTab>(initialTab);
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
   const [errorReportsEnabled, setErrorReportsEnabled] = useState<boolean>(() => hasTelemetryConsent());
 
   const handleToggleErrorReports = () => {
@@ -961,128 +987,92 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#060B18]/75 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-[#F2ECE1] dark:bg-[#060B18] w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl shadow-2xl border border-[#D4CCBC] dark:border-[#22355E] text-[#0C1427] dark:text-[#F7F3EA] p-5 sm:p-7 relative text-right">
-        {/* Header */}
+        {/* Header — Unified Facebook-Style «الإعدادات والأذونات» Hub */}
         <div className="flex items-center justify-between pb-4 border-b border-[#D4CCBC] dark:border-[#22355E]">
           <button
             onClick={onClose}
-            aria-label="إغلاق الإعدادات"
+            aria-label="إغلاق الإعدادات والأذونات"
             className="p-2 rounded-xl bg-[#F7F3EA] dark:bg-[#132040] text-[#0C1427] dark:text-[#F7F3EA] hover:bg-[#DFD7C6] dark:hover:bg-[#1A2B54] border border-[#D4CCBC] dark:border-[#22355E] transition cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
           <div className="flex items-center gap-3">
             <div className="text-right">
-              <h2 className="text-base sm:text-lg font-black text-[#0C1427] dark:text-[#F7F3EA]">
-                {isSupplier
-                  ? 'إعدادات متجر وملف المورد'
-                  : `إعدادات البراند وملف ${getGenderArtistTitle(gender)}`}
-              </h2>
+              <div className="flex items-center justify-end gap-1.5">
+                <h2 className="text-base sm:text-lg font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                  الإعدادات والأذونات
+                </h2>
+                <Settings className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24]" />
+              </div>
               <p className="text-[11px] font-medium text-[#334155] dark:text-[#CBD5E1]">
-                {isSupplier
-                  ? 'بيانات المورد، الشعار الموحد، أقسام التوريد، وأمان الحساب'
-                  : 'بيانات الورشة، الشعار الموحد، الحِرف المختارة، وأمان الحساب'}
+                كل إعدادات صفحتك الشخصية والأذونات والجوهرة والخصوصية في مكان واحد
               </p>
             </div>
-            <AlShamsBrandLogo maxWidth={135} maxHeight={52} />
+            <AlShamsBrandLogo maxWidth={120} maxHeight={46} />
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="mt-4 flex items-center gap-2 border-b border-[#D4CCBC] dark:border-[#22355E] pb-2.5 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => {
-              playButtonClickSound();
-              setActiveTab('profile');
-            }}
-            className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer whitespace-nowrap ${
-              activeTab === 'profile'
-                ? 'bg-[#EA580C] text-white shadow-sm'
-                : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-            }`}
-          >
-            {isSupplier ? 'البيانات وأقسام التوريد' : 'البيانات والورش المختارة'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              playButtonClickSound();
-              setActiveTab('language');
-            }}
-            className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeTab === 'language'
-                ? 'bg-[#EA580C] text-white shadow-sm'
-                : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>اللغة والعملة</span>
-          </button>
-          {!isSupplier && (
+        {/* Back to Unified Hub Bar when inside any sub-section */}
+        {activeTab !== 'overview' && (
+          <div className="mt-3 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => {
                 playButtonClickSound();
-                setActiveTab('reminders');
+                setActiveTab('overview');
               }}
-              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                activeTab === 'reminders'
-                  ? 'bg-[#EA580C] text-white shadow-sm'
-                  : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-              }`}
+              className="px-3 py-1.5 rounded-xl bg-[#0C1427] text-[#FBBF24] hover:bg-[#EA580C] hover:text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
             >
-              <Bell className="w-3.5 h-3.5" />
-              <span>التنبيهات اليومية</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+              <span>كل الإعدادات والأذونات</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              playButtonClickSound();
-              setActiveTab('export_data');
-            }}
-            className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeTab === 'export_data'
-                ? 'bg-[#EA580C] text-white shadow-sm'
-                : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-            }`}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>تصدير البيانات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              playButtonClickSound();
-              setActiveTab('error_reports');
-            }}
-            className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeTab === 'error_reports'
-                ? 'bg-[#EA580C] text-white shadow-sm'
-                : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>تقارير الأعطال</span>
-          </button>
-          {!isSupplier && (
-            <button
-              type="button"
-              onClick={() => {
-                playButtonClickSound();
-                setActiveTab('factory_reset');
-              }}
-              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                activeTab === 'factory_reset'
-                  ? 'bg-[#0C1427] text-[#FBBF24] border border-[#EA580C] shadow-sm'
-                  : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#C2410C] dark:text-[#FB923C] border border-[#D4CCBC] dark:border-[#22355E] hover:border-[#EA580C]'
-              }`}
-            >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              <span>تصفير قاعدة البيانات</span>
-            </button>
-          )}
-        </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  playButtonClickSound();
+                  setActiveTab('profile');
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer whitespace-nowrap ${
+                  activeTab === 'profile'
+                    ? 'bg-[#EA580C] text-white'
+                    : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E]'
+                }`}
+              >
+                الحساب
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playButtonClickSound();
+                  setActiveTab('permissions');
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer whitespace-nowrap ${
+                  activeTab === 'permissions'
+                    ? 'bg-[#EA580C] text-white'
+                    : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E]'
+                }`}
+              >
+                الأذونات والجوهرة
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playButtonClickSound();
+                  setActiveTab('language');
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer whitespace-nowrap ${
+                  activeTab === 'language'
+                    ? 'bg-[#EA580C] text-white'
+                    : 'bg-[#F7F3EA] dark:bg-[#0D162E] text-[#0C1427] dark:text-[#F7F3EA] border border-[#D4CCBC] dark:border-[#22355E]'
+                }`}
+              >
+                اللغة والمظهر
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Alerts */}
         {validationError && (
@@ -1096,6 +1086,273 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
           <div className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2 font-bold">
             <Check className="w-4 h-4 flex-shrink-0" />
             <span>تم حفظ التعديلات وتحديث هوية البراند بنجاح!</span>
+          </div>
+        )}
+
+        {/* OVERVIEW: FACEBOOK-STYLE UNIFIED SETTINGS & PERMISSIONS HUB */}
+        {activeTab === 'overview' && (
+          <div className="mt-4 space-y-5" dir="rtl">
+            {/* Group 1: إعدادات الصفحة الشخصية والحساب */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-black text-[#475569] dark:text-[#94A3B8] px-1">
+                إعدادات الصفحة الشخصية والحساب
+              </h3>
+              <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] divide-y divide-[#D4CCBC]/70 dark:divide-[#22355E] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playButtonClickSound();
+                    setActiveTab('profile');
+                  }}
+                  className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#EA580C]/15 border border-[#EA580C]/30 flex items-center justify-center shrink-0">
+                      <User className="w-5 h-5 text-[#EA580C]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                        {isSupplier ? 'بيانات المورد وأقسام التوريد والأمان' : 'بيانات الحساب والبراند والورش وكلمة المرور'}
+                      </div>
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        الاسم، الشعار الموحد، روابط التواصل، الحِرف المختارة، وتغيير كلمة المرور
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronLeft className="w-4 h-4 text-[#64748B] shrink-0" />
+                </button>
+
+                {onOpenPersonalProfile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playButtonClickSound();
+                      onClose();
+                      onOpenPersonalProfile();
+                    }}
+                    className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+                        <Eye className="w-5 h-5 text-sky-700 dark:text-sky-400" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                          إعدادات صفحتي الشخصية وأذونات الظهور
+                        </div>
+                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                          التحكم في بيانات صفحتك العامة ومن يرى تفاصيلك
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronLeft className="w-4 h-4 text-[#64748B] shrink-0" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playButtonClickSound();
+                    setActiveTab('export_data');
+                  }}
+                  className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                      <Download className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                        تصدير البيانات والنسخ الاحتياطي
+                      </div>
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        تنزيل نسخة كاملة من بيانات الورشة والمنتجات والعملاء
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronLeft className="w-4 h-4 text-[#64748B] shrink-0" />
+                </button>
+              </div>
+            </div>
+
+            {/* Group 2: إعدادات الأذونات والجوهرة */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-black text-[#475569] dark:text-[#94A3B8] px-1">
+                إعدادات الأذونات والنظام
+              </h3>
+              <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border-2 border-[#EA580C]/45 dark:border-[#FBBF24]/35 divide-y divide-[#D4CCBC]/70 dark:divide-[#22355E] overflow-hidden shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playButtonClickSound();
+                    setActiveTab('permissions');
+                  }}
+                  className="w-full px-4 py-4 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-xl bg-[#EA580C] text-white flex items-center justify-center shrink-0 shadow-sm">
+                      <ShieldCheck className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                        أذونات الجهاز، التخزين الداخلي، والجوهرة العائمة
+                      </div>
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] leading-snug mt-0.5">
+                        الإشعارات · الميكروفون · الكاميرا · الموقع · التخزين الداخلي · الظهور فوق التطبيقات · البطارية · الصوت والجوهرة
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronLeft className="w-4 h-4 text-[#EA580C] dark:text-[#FBBF24] shrink-0" />
+                </button>
+              </div>
+            </div>
+
+            {/* Group 3: الإعدادات الخاصة والتفضيلات */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-black text-[#475569] dark:text-[#94A3B8] px-1">
+                الإعدادات الخاصة والمزامنة والمظهر
+              </h3>
+              <div className="rounded-2xl bg-[#F7F3EA] dark:bg-[#0D162E] border border-[#D4CCBC] dark:border-[#22355E] divide-y divide-[#D4CCBC]/70 dark:divide-[#22355E] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playButtonClickSound();
+                    setActiveTab('language');
+                  }}
+                  className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center shrink-0">
+                      <Globe className="w-5 h-5 text-indigo-700 dark:text-indigo-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                        اللغة والعملة وحجم الخط والمظهر
+                      </div>
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        الوضع الليلي/النهاري، وضع الأداء، العملة، ولغات التطبيق
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronLeft className="w-4 h-4 text-[#64748B] shrink-0" />
+                </button>
+
+                {!isSupplier && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playButtonClickSound();
+                      setActiveTab('reminders');
+                    }}
+                    className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+                        <Bell className="w-5 h-5 text-amber-700 dark:text-amber-400" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                          التنبيهات اليومية وتذكيرات الورشة
+                        </div>
+                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                          مواعيد التسليم، صيانة المعدات، وتنبيهات المخزون
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronLeft className="w-4 h-4 text-[#64748B] shrink-0" />
+                  </button>
+                )}
+
+                {onOpenSyncCenter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playButtonClickSound();
+                      onClose();
+                      onOpenSyncCenter();
+                    }}
+                    className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center shrink-0">
+                        <CloudUpload className="w-5 h-5 text-teal-700 dark:text-teal-400" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                          المزامنة السحابية والخصوصية وتنبيهات السحابة
+                        </div>
+                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                          مزامنة الصور والبيانات، تنبيهات تيليجرام وواتساب، وإعدادات الخصوصية
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronLeft className="w-4 h-4 text-[#64748B] shrink-0" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playButtonClickSound();
+                    setActiveTab('error_reports');
+                  }}
+                  className="w-full px-4 py-3.5 hover:bg-[#EAE2D3] dark:hover:bg-[#132040] flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-slate-500/15 border border-slate-500/30 flex items-center justify-center shrink-0">
+                      <Lock className="w-5 h-5 text-slate-700 dark:text-slate-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-black text-[#0C1427] dark:text-[#F7F3EA]">
+                        تقارير الأعطال والخصوصية
+                      </div>
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        التحكم في إرسال تقارير الأعطال التقنية (مغلقة افتراضياً)
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronLeft className="w-4 h-4 text-[#64748B] shrink-0" />
+                </button>
+
+                {!isSupplier && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playButtonClickSound();
+                      setActiveTab('factory_reset');
+                    }}
+                    className="w-full px-4 py-3.5 hover:bg-rose-50/70 dark:hover:bg-rose-950/30 flex items-center justify-between gap-3 text-right transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+                        <ShieldAlert className="w-5 h-5 text-rose-700 dark:text-rose-400" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-black text-rose-800 dark:text-rose-300">
+                          تصفير قاعدة البيانات
+                        </div>
+                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                          إعادة ضبط بيانات الورشة المحلية
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronLeft className="w-4 h-4 text-rose-500 shrink-0" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: EMBEDDED UNIFIED PERMISSIONS & JEWEL PANEL */}
+        {activeTab === 'permissions' && (
+          <div className="mt-4">
+            <PermissionsOnboardingModal
+              isOpen={true}
+              onClose={() => setActiveTab('overview')}
+              profile={profile}
+              embedded={true}
+            />
           </div>
         )}
 

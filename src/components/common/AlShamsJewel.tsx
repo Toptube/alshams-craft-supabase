@@ -29,6 +29,7 @@ import {
   getJewelVisibilityPrefs,
   JEWEL_VISIBILITY_CHANGED_EVENT,
   JewelVisibilityPrefs,
+  setJewelVisibilityPrefs,
 } from '../../lib/jewelVisibilityPrefs';
 import { KeepAliveGuideModal } from './KeepAliveGuideModal';
 
@@ -143,6 +144,8 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [isIdle, setIsIdle] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isOverDismissZone, setIsOverDismissZone] = useState(false);
+  const [showDismissUndo, setShowDismissUndo] = useState(false);
   const [iconSrc, setIconSrc] = useState('/jewel_falcon_icon.png');
   const [visibilityPrefs, setVisibilityPrefs] = useState<JewelVisibilityPrefs>(() =>
     getJewelVisibilityPrefs()
@@ -153,6 +156,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
   const isNative = useMemo(() => isAndroidNativeApp(), []);
   const lastSentNativeSummaryKeyRef = useRef<string>('');
   const idleTimerRef = useRef<number | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
 
@@ -221,8 +225,52 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
       if (idleTimerRef.current !== null) {
         window.clearTimeout(idleTimerRef.current);
       }
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
     };
   }, [resetIdleTimer]);
+
+  const isPointNearDismissZone = useCallback((jewelX: number, jewelY: number) => {
+    const { w, h } = getViewportSize();
+    const jewelCenterX = jewelX + JEWEL_SIZE / 2;
+    const jewelCenterY = jewelY + JEWEL_SIZE / 2;
+    const targetX = w / 2;
+    const targetY = h - 58;
+    return Math.hypot(jewelCenterX - targetX, jewelCenterY - targetY) <= 74;
+  }, []);
+
+  const triggerDismissJewel = useCallback(() => {
+    setIsDragging(false);
+    setIsOverDismissZone(false);
+    setIsOpen(false);
+    const next = setJewelVisibilityPrefs({ showInsideApp: false });
+    setVisibilityPrefs(next);
+    if (isNative) {
+      void setNativeJewelVisibilityMode(next);
+    }
+    setShowDismissUndo(true);
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    undoTimerRef.current = window.setTimeout(() => {
+      setShowDismissUndo(false);
+    }, 5200);
+  }, [isNative]);
+
+  const handleUndoDismiss = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setShowDismissUndo(false);
+    const next = setJewelVisibilityPrefs({ showInsideApp: true });
+    setVisibilityPrefs(next);
+    if (isNative) {
+      void setNativeJewelVisibilityMode(next);
+    }
+    resetIdleTimer();
+  }, [isNative, resetIdleTimer]);
 
   // Keep clamped on resize / orientation change
   useEffect(() => {
@@ -448,6 +496,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     if (st.moved) {
       const next = clampPosition({ x: st.startPosX + dx, y: st.startPosY + dy });
       setPosition(next);
+      setIsOverDismissZone(isPointNearDismissZone(next.x, next.y));
     }
   };
 
@@ -457,6 +506,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     dragStateRef.current.active = false;
     dragStateRef.current.pointerId = null;
     setIsDragging(false);
+    setIsOverDismissZone(false);
 
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -469,6 +519,10 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         x: st.startPosX + (e.clientX - st.startClientX),
         y: st.startPosY + (e.clientY - st.startClientY),
       });
+      if (isPointNearDismissZone(finalPos.x, finalPos.y)) {
+        triggerDismissJewel();
+        return;
+      }
       setPosition(finalPos);
       try {
         localStorage.setItem(STORAGE_POS_KEY, JSON.stringify(finalPos));
@@ -486,6 +540,7 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     dragStateRef.current.active = false;
     dragStateRef.current.pointerId = null;
     setIsDragging(false);
+    setIsOverDismissZone(false);
     resetIdleTimer();
   };
 
@@ -533,31 +588,50 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
     void setNativeJewelBadge(effectiveSummary.total);
   }, [isNativeOverlayAllowed, effectiveSummary]);
 
-  // Edge-peek tucking calculation on Web / In-App Jewel when idle
+  // Ultra-slim Edge-peek tucking on Web / In-App Jewel when idle (like Android Accessibility Assistant tab: ~18% sliver visible)
   const isTuckedToEdge = isIdle && !isDragging && !isOpen;
   const isNearLeftEdge = position.x + JEWEL_SIZE / 2 < vpW / 2;
   const displayX = isTuckedToEdge
     ? isNearLeftEdge
-      ? -Math.round(JEWEL_SIZE * 0.6)
-      : vpW - Math.round(JEWEL_SIZE * 0.4)
+      ? -Math.round(JEWEL_SIZE * 0.82)
+      : vpW - Math.round(JEWEL_SIZE * 0.18)
     : position.x;
 
   // Keep unread badge anchored on the visible inner side when tucked to either screen edge
   const badgeSideClass = isTuckedToEdge
     ? isNearLeftEdge
-      ? '-top-0.5 -right-0.5'
-      : '-top-0.5 -left-0.5'
+      ? '-top-1 -right-1.5'
+      : '-top-1 -left-1.5'
     : '-top-0.5 -right-0.5';
 
-  // If user turned OFF "إظهار جوهرة الشمساوية داخل التطبيق", keep KeepAliveGuideModal reachable from Settings but hide in-app orb
+  // If user turned OFF "إظهار جوهرة الشمساوية داخل التطبيق", keep KeepAliveGuideModal + dismiss undo toast reachable
   if (!visibilityPrefs.showInsideApp) {
-    return isNative ? (
-      <KeepAliveGuideModal
-        isOpen={showKeepAliveGuide}
-        manufacturer={nativePerms?.manufacturer}
-        onClose={() => setShowKeepAliveGuide(false)}
-      />
-    ) : null;
+    return (
+      <>
+        {isNative && (
+          <KeepAliveGuideModal
+            isOpen={showKeepAliveGuide}
+            manufacturer={nativePerms?.manufacturer}
+            onClose={() => setShowKeepAliveGuide(false)}
+          />
+        )}
+        {showDismissUndo && (
+          <div
+            dir="rtl"
+            className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[140] flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#0B2C2D]/95 text-[#F7F3EA] border border-[#FBBF24]/45 shadow-2xl backdrop-blur-md text-xs font-bold max-w-[92vw]"
+          >
+            <span>تم إخفاء الجوهرة — يمكنك إعادتها من الإعدادات والأذونات</span>
+            <button
+              type="button"
+              onClick={handleUndoDismiss}
+              className="px-2.5 py-1 rounded-lg bg-[#FBBF24] text-[#0B2C2D] font-black hover:bg-[#F59E0B] transition-colors shrink-0 cursor-pointer"
+            >
+              تراجع
+            </button>
+          </div>
+        )}
+      </>
+    );
   }
 
   return (
@@ -664,12 +738,39 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
         />
       )}
 
-      {/* Draggable Floating Jewel Orb — Instant Single-Tap Open + Edge-Peek Idle Tucking */}
+      {/* Bottom-Center Drag-to-X Dismiss Target (appears smoothly while dragging the Jewel) */}
+      {isDragging && !isOpen && (
+        <div
+          dir="rtl"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[122] pointer-events-none flex flex-col items-center gap-1.5 transition-all duration-150"
+        >
+          <div
+            className={`w-14 h-14 rounded-full flex items-center justify-center border-2 shadow-2xl backdrop-blur-md transition-all duration-150 ${
+              isOverDismissZone
+                ? 'bg-rose-600 border-white text-white scale-125 shadow-[0_0_28px_rgba(225,29,72,0.75)]'
+                : 'bg-[#0B2C2D]/85 border-white/60 text-white/95 scale-100'
+            }`}
+          >
+            <X className="w-7 h-7 stroke-[2.5]" />
+          </div>
+          <span
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-black shadow-md transition-colors ${
+              isOverDismissZone
+                ? 'bg-rose-600 text-white'
+                : 'bg-[#0B2C2D]/90 text-[#F7F3EA] border border-white/20'
+            }`}
+          >
+            {isOverDismissZone ? 'أفلت لإخفاء الجوهرة' : 'اسحب إلى ✕ للإخفاء'}
+          </span>
+        </div>
+      )}
+
+      {/* Draggable Floating Jewel Orb — Instant Single-Tap Open + Ultra-Slim Edge-Peek Idle Tucking */}
       {!isOpen && (
         <button
           type="button"
           aria-label="جوهرة الشمساوية"
-          title="جوهرة الشمساوية — ضغطة واحدة لفتح القائمة أو اسحب للتحريك"
+          title="جوهرة الشمساوية — ضغطة واحدة لفتح القائمة، اسحب للتحريك، أو اسحب لأسفل ✕ للإخفاء"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -685,16 +786,28 @@ export const AlShamsJewel: React.FC<AlShamsJewelProps> = ({
           }}
           className={`fixed z-[125] rounded-full flex items-center justify-center select-none focus:outline-none ${
             isDragging
-              ? 'cursor-grabbing scale-105'
+              ? isOverDismissZone
+                ? 'cursor-grabbing scale-90 opacity-85 ring-2 ring-rose-500/80'
+                : 'cursor-grabbing scale-105'
               : 'cursor-pointer transition-[left,transform] duration-300 ease-out'
           }`}
         >
-          {/* Icon + Gear Ring dim & tuck into edge in idle mode while notification badge remains legible */}
+          {/* Icon + Gear Ring dim & tuck deeply into edge in idle mode (slim Accessibility-style tab) */}
           <span
             className={`relative w-full h-full flex items-center justify-center transition-opacity duration-500 ${
-              isTuckedToEdge ? 'opacity-[0.42]' : 'opacity-100'
+              isTuckedToEdge ? 'opacity-[0.58]' : 'opacity-100'
             }`}
           >
+            {/* Subtle Golden Edge Handle Rim when deeply tucked so user can spot & tap it easily */}
+            {isTuckedToEdge && (
+              <span
+                aria-hidden="true"
+                className={`absolute top-1/2 -translate-y-1/2 w-1.5 h-8 rounded-full bg-[#FBBF24] shadow-[0_0_8px_rgba(251,191,36,0.85)] pointer-events-none ${
+                  isNearLeftEdge ? 'right-0.5' : 'left-0.5'
+                }`}
+              />
+            )}
+
             {/* Slowly Rotating Precision Gear Ring */}
             <svg
               viewBox="0 0 64 64"

@@ -24,7 +24,7 @@ for (const file of readdirSync(nativeJavaSrc)) {
   }
 }
 
-// 2. Copy native XML drawables + Falcon mascot & emblem PNGs
+// 2. Copy native XML drawables + Falcon mascot, emblem & launcher mipmaps
 mkdirSync(nativeDrawableDest, { recursive: true });
 if (existsSync(nativeDrawableSrc)) {
   for (const file of readdirSync(nativeDrawableSrc)) {
@@ -36,6 +36,22 @@ for (const imgName of ['jewel_falcon_icon.png', 'falcon_mascot_transparent.png',
   if (existsSync(srcImg)) {
     copyFileSync(srcImg, join(nativeDrawableDest, imgName));
   }
+}
+for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+  const mipmapSrc = resolve(rootDir, `android-native-src/res/mipmap-${density}`);
+  const mipmapDest = join(androidMainDir, `res/mipmap-${density}`);
+  if (existsSync(mipmapSrc)) {
+    mkdirSync(mipmapDest, { recursive: true });
+    for (const file of readdirSync(mipmapSrc)) {
+      copyFileSync(join(mipmapSrc, file), join(mipmapDest, file));
+    }
+  }
+}
+const launcherBgSrc = resolve(rootDir, 'android-native-src/res/values/ic_launcher_background.xml');
+if (existsSync(launcherBgSrc)) {
+  const valuesDest = join(androidMainDir, 'res/values');
+  mkdirSync(valuesDest, { recursive: true });
+  copyFileSync(launcherBgSrc, join(valuesDest, 'ic_launcher_background.xml'));
 }
 
 // 3. Ensure ALL 20 required permissions + single unified Foreground Service + BootReceiver + Watchdog JobService in AndroidManifest.xml
